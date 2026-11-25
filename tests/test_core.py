@@ -2320,13 +2320,15 @@ class TestMapTiles:
             def close(self):
                 seen["closed"] = True
 
-        def fake_get(url, headers=None, timeout=None):
-            seen["url"] = url
-            seen["headers"] = headers
-            seen["timeout"] = timeout
-            return Resp()
+        class Sess:
+            # Lot 5 : session HTTP réutilisée par fil (plus requests.get).
+            def get(self, url, headers=None, timeout=None):
+                seen["url"] = url
+                seen["headers"] = headers
+                seen["timeout"] = timeout
+                return Resp()
 
-        monkeypatch.setattr("requests.get", fake_get)
+        monkeypatch.setattr(gui_map, "_tile_session", lambda: Sess())
         data = gui_map.fetch_map_tile("https://tile.openstreetmap.org/6/32/22.png")
         assert data == b"\x89PNG-ok"
         assert seen["headers"]["User-Agent"] == gui_map.NOMINATIM_UA
@@ -2345,7 +2347,11 @@ class TestMapTiles:
             def close(self):
                 pass
 
-        monkeypatch.setattr("requests.get", lambda *a, **k: Resp())
+        class Sess:
+            def get(self, *a, **k):
+                return Resp()
+
+        monkeypatch.setattr(gui_map, "_tile_session", lambda: Sess())
         with pytest.raises(requests.HTTPError):
             gui_map.fetch_map_tile("https://tile.openstreetmap.org/6/32/22.png")
 
@@ -2360,7 +2366,11 @@ class TestMapTiles:
             def close(self):
                 pass
 
-        monkeypatch.setattr("requests.get", lambda *a, **k: Resp())
+        class Sess:
+            def get(self, *a, **k):
+                return Resp()
+
+        monkeypatch.setattr(gui_map, "_tile_session", lambda: Sess())
 
         class Dummy:
             tile_server = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -7340,6 +7350,220 @@ class TestRegistryLot4:
             "nom_contrat": "Autre", "n_serie": "2MU08016",
             "commentaires": "du Suivi", "analyzed": 1, "uploaded": 0})
         assert upd == {"n_serie": "2MU08016", "analyzed": 1}
+
+
+def _png_bytes(color=(10, 120, 200)):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (256, 256), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class TestTileCache:
+    """Lot 5 : tuiles gardées sur disque, compatibles tkintermapview."""
+
+    def test_put_get_fresh_and_stale(self, tmp_path):
+        from tile_cache import TileCache
+        c = TileCache(tmp_path / "map_cache.db", max_age_s=100)
+        assert c.get(6, 32, 22, "srv") is None
+        c.put(6, 32, 22, "srv", b"img", now=1000.0)
+        assert c.get(6, 32, 22, "srv", now=1050.0) == (b"img", True)
+        assert c.get(6, 32, 22, "srv", now=1200.0) == (b"img", False)
+        c.close()
+
+    def test_library_can_read_our_tiles(self, tmp_path):
+        import sqlite3
+        from tile_cache import TileCache
+        db = tmp_path / "map_cache.db"
+        c = TileCache(db)
+        c.put(6, 32, 22, "srv", b"img")
+        c.close()
+        # Même requête que tkintermapview.request_image
+        conn = sqlite3.connect(db)
+        row = conn.execute(
+            "SELECT t.tile_image FROM tiles t WHERE t.zoom=? AND t.x=? "
+            "AND t.y=? AND t.server=?;", (6, 32, 22, "srv")).fetchone()
+        conn.close()
+        assert bytes(row[0]) == b"img"
+
+    def test_offline_pack_tiles_count_as_fresh(self, tmp_path):
+        import sqlite3
+        from tile_cache import TileCache
+        db = tmp_path / "map_cache.db"
+        TileCache(db).close()
+        c0 = TileCache(db)
+        c0.get(0, 0, 0, "x")          # crée le schéma
+        c0.close()
+        conn = sqlite3.connect(db)
+        conn.execute("INSERT INTO tiles VALUES (5, 1, 1, 'srv', ?)", (b"pack",))
+        conn.commit()
+        conn.close()
+        c = TileCache(db)
+        assert c.get(5, 1, 1, "srv") == (b"pack", True)
+        c.close()
+
+    def test_empty_file_from_old_versions_is_reused(self, tmp_path):
+        from tile_cache import TileCache
+        db = tmp_path / "map_cache.db"
+        db.write_bytes(b"")            # état des versions précédentes
+        c = TileCache(db)
+        c.put(1, 1, 1, "srv", b"img")
+        assert c.get(1, 1, 1, "srv")[0] == b"img"
+        c.close()
+
+    def test_prune_keeps_newest(self, tmp_path):
+        from tile_cache import TileCache
+        c = TileCache(tmp_path / "map_cache.db")
+        for i in range(5):
+            c.put(1, i, 0, "srv", b"img", now=float(i))
+        assert c.prune(max_tiles=3) == 2
+        assert c.get(1, 0, 0, "srv") is None
+        assert c.get(1, 4, 0, "srv") is not None
+        c.close()
+
+    def test_unreadable_db_disables_cache(self, tmp_path):
+        from tile_cache import TileCache
+        bad = tmp_path / "map_cache.db"
+        bad.write_bytes(b"pas une base sqlite" * 50)
+        c = TileCache(bad)
+        assert c.get(1, 1, 1, "srv") is None
+        c.put(1, 1, 1, "srv", b"img")          # ne lève pas
+        c.close()
+
+    def test_host_slots_and_thread_sessions(self):
+        import threading as _th
+        from tile_cache import host_slots, thread_session
+        assert host_slots("https://tile.openstreetmap.org/1/1/1.png")._initial_value == 2
+        assert host_slots("https://data.geopf.fr/wmts?x=1")._initial_value == 4
+        s1 = thread_session("UA")
+        assert thread_session("UA") is s1
+        other = []
+        th = _th.Thread(target=lambda: other.append(thread_session("UA")))
+        th.start()
+        th.join()
+        assert other[0] is not s1
+        assert s1.headers["User-Agent"] == "UA"
+
+
+class TestRequestMapTile:
+    """Lot 5 : la fonction branchée sur la carte lit et écrit le cache."""
+
+    def _dummy(self, db):
+        class Dummy:
+            tile_server = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            overlay_tile_server = None
+            running = True
+            empty_tile_image = "empty"
+            tile_size = 256
+            use_database_only = False
+            max_zoom = 19
+
+        d = Dummy()
+        d.tile_image_cache = {}
+        d.database_path = str(db)
+        return d
+
+    def test_cached_tile_is_served_without_network(self, tk_root, tmp_path,
+                                                   monkeypatch):
+        import gui_map
+        from tile_cache import cache_for
+        db = tmp_path / "map_cache.db"
+        dummy = self._dummy(db)
+        cache_for(db).put(6, 32, 22, dummy.tile_server, _png_bytes())
+
+        def no_network(url):
+            raise AssertionError("réseau appelé pour une tuile en cache")
+
+        monkeypatch.setattr(gui_map, "fetch_map_tile", no_network)
+        out = gui_map._request_map_tile(dummy, 6, 32, 22)
+        assert out != "empty"
+        assert dummy.tile_image_cache["63222"] is out
+
+    def test_downloaded_tile_is_written_to_disk(self, tk_root, tmp_path,
+                                                monkeypatch):
+        import gui_map
+        from tile_cache import cache_for
+        db = tmp_path / "map_cache.db"
+        dummy = self._dummy(db)
+        png = _png_bytes()
+        monkeypatch.setattr(gui_map, "fetch_map_tile", lambda url: png)
+        assert gui_map._request_map_tile(dummy, 7, 1, 2) != "empty"
+        assert cache_for(db).get(7, 1, 2, dummy.tile_server) == (png, True)
+
+    def test_stale_tile_is_served_when_network_fails(self, tk_root, tmp_path,
+                                                     monkeypatch):
+        import requests
+        import gui_map
+        from tile_cache import cache_for
+        db = tmp_path / "map_cache.db"
+        dummy = self._dummy(db)
+        cache_for(db).put(6, 3, 3, dummy.tile_server, _png_bytes(), now=0.0)
+
+        def down(url):
+            raise requests.ConnectionError("hors ligne")
+
+        monkeypatch.setattr(gui_map, "fetch_map_tile", down)
+        assert gui_map._request_map_tile(dummy, 6, 3, 3) != "empty"
+
+    def test_blocked_tile_is_never_written(self, tmp_path, monkeypatch):
+        import requests
+        import gui_map
+        from tile_cache import cache_for
+        db = tmp_path / "map_cache.db"
+        dummy = self._dummy(db)
+
+        def blocked(url):
+            raise requests.HTTPError("tuile refusee HTTP 200")
+
+        monkeypatch.setattr(gui_map, "fetch_map_tile", blocked)
+        assert gui_map._request_map_tile(dummy, 6, 4, 4) == "empty"
+        assert cache_for(db).get(6, 4, 4, dummy.tile_server) is None
+
+
+class TestMapSitesCache:
+    """Lot 5 : les sites s'affichent tout de suite, liés au jeton."""
+
+    def test_roundtrip_bound_to_token(self, tmp_path, monkeypatch):
+        import json as _json
+        import gui_map
+        monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+        sites = [{"id": "s1", "numero": "130286", "is_mine": True,
+                  "points": [{"nom": "Z5", "lat": 47.1, "lon": 4.9}]}]
+        gui_map.save_sites_cache("TOKEN_A" * 4, sites)
+        assert gui_map.load_sites_cache("TOKEN_A" * 4) == sites
+        assert gui_map.load_sites_cache("TOKEN_B" * 4) is None
+        assert gui_map.load_sites_cache(None) is None
+        raw = gui_map._sites_cache_path().read_text(encoding="utf-8")
+        assert "TOKEN_A" not in raw            # le jeton n'est pas écrit
+        assert _json.loads(raw)["token"] == gui_map.token_fingerprint(
+            "TOKEN_A" * 4)
+
+    def test_cache_expires(self, tmp_path, monkeypatch):
+        import time as _time
+        import gui_map
+        monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+        gui_map.save_sites_cache("T" * 32, [{"id": "s"}])
+        later = _time.time() + (gui_map.SITES_CACHE_MAX_AGE_DAYS + 1) * 86400
+        assert gui_map.load_sites_cache("T" * 32, now=later) is None
+
+    def test_add_point_without_reload(self):
+        import gui_map
+        sites = [{"id": "s1", "numero": "130286", "is_mine": True,
+                  "points": [{"nom": "Z5", "lat": 1.0, "lon": 2.0}]}]
+        gui_map.add_point_to_sites(sites, site_id="s1", numero="130286",
+                                   point_name="Z6", lat=1.1, lon=2.1,
+                                   is_mine=True)
+        assert [p["nom"] for p in sites[0]["points"]] == ["Z5", "Z6"]
+        gui_map.add_point_to_sites(sites, site_id="s1", numero="130286",
+                                   point_name="z6", lat=1.1, lon=2.1,
+                                   is_mine=True)
+        assert len(sites[0]["points"]) == 2        # pas de doublon
+        gui_map.add_point_to_sites(sites, site_id="s9", numero="12345",
+                                   point_name="A1", lat=3.0, lon=4.0,
+                                   is_mine=False)
+        assert sites[1]["numero"] == "012345"
+        assert sites[1]["is_mine"] is False
 
 
 class TestPrepActionLines:

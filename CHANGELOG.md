@@ -108,6 +108,23 @@ Sur `main`, pas dans l'exe 0.8.5.
   sans site/point/date n'est retirée que si elle est vide (ni
   participation, ni commentaire, ni colonne personnalisée, ni dossier).
   Les colonnes personnalisées des doublons sont reprises.
+- **Carte : tuiles.** Une connexion réutilisée par fil au lieu d'une
+  connexion neuve par tuile (mesuré : 1,4 s contre 24 ms la tuile), au
+  plus 2 téléchargements simultanés vers OpenStreetMap. Les tuiles sont
+  gardées sur le disque (`map_cache.db`, qui restait vide) : au 2e
+  lancement, une vue déjà vue s'affiche presque sans réseau. Une tuile de
+  plus de 7 jours est retéléchargée, et resservie si le réseau manque.
+  Le cache est plafonné à 20 000 tuiles.
+- **Carte : points.** Les sites déjà connus s'affichent tout de suite
+  (cache lié au jeton, un autre compte ne les voit pas), puis sont
+  actualisés en arrière-plan sans recentrer la carte. Les carrés d'autres
+  observateurs se chargent en parallèle. Un point créé apparaît sans
+  recharger toute la carte. Un jeton expiré est annoncé comme tel, les
+  points en cache restent.
+- **Carte : choix d'un point.** Le filtre 5 km reste appliqué quand le
+  zoom change ou que les sites arrivent. Valider un point ne fige plus
+  l'interface en attendant le nom de la commune. Les boucles de
+  surveillance du zoom ne s'accumulent plus.
 - **Messages perdus** : cinq erreurs (ajout de point, carte, recherche de
   commune, téléchargement depuis le Registre, vérification de mise à
   jour) ne disparaissaient plus en silence. L'ajout de point ne reste

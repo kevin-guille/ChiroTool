@@ -46,6 +46,7 @@ hidden = [
     "keyring.backends.Windows",   # backend keyring Windows
     "win32timezone",        # sous-dépendance keyring
     "PIL.ImageTk",          # pastilles de synchro (gouttière validation)
+    "tile_cache",           # cache des tuiles, importé dans gui_map (fonctions)
 ]
 # Tous les sous-modules tkintermapview (certains sont chargés dynamiquement)
 hidden += collect_submodules("tkintermapview")

@@ -227,6 +227,15 @@ Schéma inchangé (version 3), pas de migration.
 | Doublons | La simulation compte les fusions. Plusieurs participations différentes : signalées dans `conflicts`, pas fusionnées. Orpheline retirée seulement si vide (`_orphan_is_disposable`). Colonnes personnalisées des doublons reprises par la gagnante. |
 | Commentaire | Clic droit et double-clic : même éditeur pré-rempli. |
 
+### 0.15 Lot 5 : carte (non publié, 25 novembre 2026)
+
+| Sujet | Règle |
+|---|---|
+| Tuiles | `tile_cache` : session HTTP par fil (`thread_session`), `host_slots` (OSM 2, autres 4). User-Agent ChiroTool et refus `x-blocked` inchangés (`fetch_map_tile`). Écriture dans `map_cache.db`, table `tiles` de tkintermapview, date dans `chirotool_tile_fetch`. Fraîche moins de 7 jours, ancienne resservie hors réseau, refusée jamais écrite. Plafond 20 000 au démarrage (`prune`). |
+| Sites | `map_sites_cache.json`, lié à l'empreinte du jeton (le jeton n'est pas écrit), 30 jours. Affichage immédiat, actualisation en fond (`_on_sites_refreshed`, sans recentrer). Carrés étrangers : 4 appels à la fois. Jeton expiré : message, points en cache gardés. Point créé : `add_point_to_sites`, puis actualisation. |
+| Choix de point | `_pick_center` : le filtre 5 km survit aux redessins. Commune lue seulement si déjà en cache (pas d'appel Nominatim sur le fil de l'interface). |
+| Zoom | Une seule boucle `_check_zoom` (`_zoom_watch_on`). |
+
 ---
 
 ## 0. Décisions actées
@@ -705,6 +714,7 @@ Le tutoriel **ne décrit pas** les features non livrées comme déjà disponible
 | 2026-11-25 | lot 2 | §0.12 : erreurs affichées et journalisées, arrière-plan selon la phase, bilan du lot, fermeture réelle. Non publié. |
 | 2026-11-25 | lot 3 | §0.13 : Vérifier / Réparer sur une nuit préparée, diagnostic sans écriture (sonde reportée), rapport d'une nuit analysée, drapeau analysé, état portail conservé. Non publié. |
 | 2026-11-25 | lot 4 | §0.14 : registre, scan partiel, dossier renommé suivi, import et fusion sans perte, doublons protégés. Non publié. |
+| 2026-11-25 | lot 5 | §0.15 : carte, tuiles en session et sur disque, sites en cache liés au jeton, filtre 5 km, une boucle de zoom. Non publié. |
 
 ---
 

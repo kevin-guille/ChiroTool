@@ -113,18 +113,28 @@ def tile_response_blocked(status_code: int, headers) -> bool:
     return bool(headers.get("x-blocked"))
 
 
+def _tile_session():
+    """Session HTTP du fil courant (connexion réutilisée). Point d'appui des tests."""
+    from tile_cache import thread_session
+    return thread_session(NOMINATIM_UA)
+
+
 def fetch_map_tile(url: str) -> bytes:
     """Télécharge une tuile en s'identifiant comme ChiroTool.
 
-    Lève ``requests.HTTPError`` si le serveur refuse (403, ou HTTP 200 avec
+    Connexion réutilisée par fil, nombre de téléchargements simultanés
+    limité par serveur (``tile_cache.host_slots``). Lève
+    ``requests.HTTPError`` si le serveur refuse (403, ou HTTP 200 avec
     l'en-tête ``x-blocked``). L'appelant ne doit pas afficher ce contenu.
     """
     import requests
-    response = requests.get(
-        url,
-        headers={"User-Agent": NOMINATIM_UA},
-        timeout=_TILE_TIMEOUT_S,
-    )
+    from tile_cache import host_slots
+    with host_slots(url):
+        response = _tile_session().get(
+            url,
+            headers={"User-Agent": NOMINATIM_UA},
+            timeout=_TILE_TIMEOUT_S,
+        )
     try:
         if tile_response_blocked(response.status_code, response.headers):
             raise requests.HTTPError(
@@ -139,46 +149,58 @@ def fetch_map_tile(url: str) -> bytes:
 def _request_map_tile(self, zoom: int, x: int, y: int, db_cursor=None):
     """Remplace ``TkinterMapView.request_image``.
 
-    Même lecture du cache SQLite que la librairie. Le téléchargement réseau
-    passe par :func:`fetch_map_tile` pour ne plus envoyer le User-Agent
-    « TkinterMapView », que les serveurs OSM refusent.
+    1. Tuile en cache disque et de moins de 7 jours : servie sans réseau.
+    2. Sinon téléchargée (``fetch_map_tile``), puis écrite sur disque.
+    3. Réseau indisponible : une tuile en cache, même ancienne, est servie.
+    Une tuile refusée (« Access blocked ») n'est jamais affichée ni écrite.
+    ``db_cursor`` (curseur de la bibliothèque) n'est plus utilisé : la
+    lecture passe par ``tile_cache``, sur la même table.
     """
     import io
-    import sqlite3
 
     import requests
     from PIL import Image, ImageTk, UnidentifiedImageError
 
-    if db_cursor is not None:
+    key = f"{zoom}{x}{y}"
+    server = self.tile_server
+    overlay = getattr(self, "overlay_tile_server", None)
+    cache = None
+    cached = None
+    if overlay is None:
         try:
-            db_cursor.execute(
-                "SELECT t.tile_image FROM tiles t "
-                "WHERE t.zoom=? AND t.x=? AND t.y=? AND t.server=?;",
-                (zoom, x, y, self.tile_server),
-            )
-            result = db_cursor.fetchone()
-            if result is not None:
-                image = Image.open(io.BytesIO(result[0]))
-                image_tk = ImageTk.PhotoImage(image)
-                self.tile_image_cache[f"{zoom}{x}{y}"] = image_tk
-                return image_tk
-            if self.use_database_only:
-                return self.empty_tile_image
-        except sqlite3.OperationalError:
-            if self.use_database_only:
-                return self.empty_tile_image
+            from tile_cache import cache_for
+            cache = cache_for(getattr(self, "database_path", None))
+            if cache is not None:
+                cached = cache.get(zoom, x, y, server)
         except Exception:
+            cache, cached = None, None
+
+    def _photo(data: bytes):
+        image = Image.open(io.BytesIO(data))
+        if not self.running:
             return self.empty_tile_image
+        image_tk = ImageTk.PhotoImage(image)
+        self.tile_image_cache[key] = image_tk
+        return image_tk
+
+    if cached is not None and cached[1]:
+        try:
+            return _photo(cached[0])
+        except Exception:
+            cached = None          # tuile illisible : on la retélécharge
+    if getattr(self, "use_database_only", False):
+        return self.empty_tile_image
 
     try:
-        url = (self.tile_server
+        url = (server
                .replace("{x}", str(x))
                .replace("{y}", str(y))
                .replace("{z}", str(zoom)))
-        image = Image.open(io.BytesIO(fetch_map_tile(url)))
+        data = fetch_map_tile(url)
+        image = Image.open(io.BytesIO(data))
 
-        if self.overlay_tile_server is not None:
-            url = (self.overlay_tile_server
+        if overlay is not None:
+            url = (overlay
                    .replace("{x}", str(x))
                    .replace("{y}", str(y))
                    .replace("{z}", str(zoom)))
@@ -190,24 +212,32 @@ def _request_map_tile(self, zoom: int, x: int, y: int, db_cursor=None):
                 image_overlay = image_overlay.resize(
                     (self.tile_size, self.tile_size), resample)
             image.paste(image_overlay, (0, 0), image_overlay)
+        elif cache is not None:
+            cache.put(zoom, x, y, server, data,
+                      max_zoom=getattr(self, "max_zoom", 19) or 19)
 
         if not self.running:
             return self.empty_tile_image
         image_tk = ImageTk.PhotoImage(image)
-        self.tile_image_cache[f"{zoom}{x}{y}"] = image_tk
+        self.tile_image_cache[key] = image_tk
         return image_tk
 
     except UnidentifiedImageError:
-        self.tile_image_cache[f"{zoom}{x}{y}"] = self.empty_tile_image
+        self.tile_image_cache[key] = self.empty_tile_image
         return self.empty_tile_image
     except requests.HTTPError:
         # Refus stable (politique d'usage). On mémorise la tuile vide pour
         # ne pas marteler le serveur depuis le préchargement de la librairie.
-        self.tile_image_cache[f"{zoom}{x}{y}"] = self.empty_tile_image
-        return self.empty_tile_image
-    except requests.ConnectionError:
+        self.tile_image_cache[key] = self.empty_tile_image
         return self.empty_tile_image
     except Exception:
+        # Réseau indisponible ou lent : une tuile ancienne vaut mieux que
+        # rien. Sans cache, la case reste vide et sera redemandée.
+        if cached is not None:
+            try:
+                return _photo(cached[0])
+            except Exception:
+                pass
         return self.empty_tile_image
 
 
@@ -310,6 +340,95 @@ def _remember_external_site_id(site_id: str) -> None:
             _external_sites_path().write_text(json.dumps(ids), encoding="utf-8")
     except Exception:
         pass
+
+
+# -- Cache des sites (affichage immédiat) -----------------------------------
+# Les sites et points du compte sont gardés sur le poste. À l'ouverture de
+# la carte, ils s'affichent tout de suite, puis sont actualisés en
+# arrière-plan. Le cache est lié au jeton (empreinte, jamais le jeton) : un
+# autre compte sur le même poste ne voit pas ces points.
+
+SITES_CACHE_MAX_AGE_DAYS = 30
+
+
+def _sites_cache_path():
+    from gui_config import config_dir
+    return config_dir() / "map_sites_cache.json"
+
+
+def token_fingerprint(token: str | None) -> str:
+    """Empreinte courte du jeton (le jeton lui-même n'est jamais écrit)."""
+    import hashlib
+    if not token:
+        return ""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+
+
+def save_sites_cache(token: str | None, sites: list[dict]) -> None:
+    import json
+    import time
+    fp = token_fingerprint(token)
+    if not fp:
+        return
+    try:
+        path = _sites_cache_path()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(
+            {"token": fp, "saved_at": time.time(), "sites": sites},
+            ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        logging.getLogger("chirotool.map").exception("cache des sites")
+
+
+def load_sites_cache(token: str | None, *, now: float | None = None
+                     ) -> list[dict] | None:
+    """Sites en cache pour ce jeton, ou None (autre jeton, trop vieux, absent)."""
+    import json
+    import time
+    fp = token_fingerprint(token)
+    if not fp:
+        return None
+    try:
+        path = _sites_cache_path()
+        if not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict) or data.get("token") != fp:
+        return None
+    age = (now if now is not None else time.time()) - float(data.get("saved_at") or 0)
+    if age > SITES_CACHE_MAX_AGE_DAYS * 86400:
+        return None
+    sites = data.get("sites")
+    return sites if isinstance(sites, list) else None
+
+
+def add_point_to_sites(sites: list[dict], *, site_id: str, numero,
+                       point_name: str, lat: float, lon: float,
+                       is_mine: bool) -> list[dict]:
+    """Ajoute un point créé à la liste en mémoire, sans recharger le portail.
+
+    Le carré existe : le point y est ajouté s'il n'y est pas déjà. Sinon une
+    entrée de carré est créée. Retourne la liste (modifiée en place).
+    """
+    name = (point_name or "").strip()
+    for s in sites:
+        if s.get("id") == site_id:
+            pts = s.setdefault("points", [])
+            if not any((p.get("nom") or "").upper() == name.upper() for p in pts):
+                pts.append({"nom": name, "lat": float(lat), "lon": float(lon)})
+            return sites
+    digits = "".join(c for c in str(numero or "") if c.isdigit())
+    sites.append({
+        "id": site_id,
+        "numero": digits.zfill(6) if digits else None,
+        "titre": "",
+        "points": [{"nom": name, "lat": float(lat), "lon": float(lon)}],
+        "is_mine": bool(is_mine),
+    })
+    return sites
 
 
 # -- Point actif (continuité carte → wizard meta) ---------------------------
@@ -638,12 +757,14 @@ class MapPanel(ctk.CTkFrame):
         try:
             from datetime import datetime
             year = datetime.now().year
-            conn = self._registry._get_conn()
-            rows = conn.execute(
-                "SELECT api_etat, date_debut FROM sessions "
-                "WHERE n_site_tadarida=? AND api_etat IS NOT NULL",
-                (numero,),
-            ).fetchall()
+            lock = getattr(self._registry, "_lock", None)
+            with (lock if lock is not None else threading.Lock()):
+                conn = self._registry._get_conn()
+                rows = conn.execute(
+                    "SELECT api_etat, date_debut FROM sessions "
+                    "WHERE n_site_tadarida=? AND api_etat IS NOT NULL",
+                    (numero,),
+                ).fetchall()
             etats_this_year = []
             for r in rows:
                 d = r["date_debut"] or ""
@@ -767,6 +888,16 @@ class MapPanel(ctk.CTkFrame):
         )
         self.map.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
 
+        def _prune_tiles(path=str(cache_path)):
+            try:
+                from tile_cache import cache_for
+                cache = cache_for(path)
+                if cache is not None:
+                    cache.prune()
+            except Exception:
+                logging.getLogger("chirotool.tiles").exception("plafond du cache")
+        threading.Thread(target=_prune_tiles, daemon=True).start()
+
         self.attrib_lbl = ctk.CTkLabel(
             self.map, text="",
             font=ctk.CTkFont(size=9),
@@ -801,105 +932,153 @@ class MapPanel(ctk.CTkFrame):
 
     # -- Chargement des sites ----------------------------------------------
 
-    def load_sites_async(self):
-        """Charge les sites en arrière-plan (API si token, sinon manifests)."""
-        if self._sites_loaded:
+    def load_sites_async(self, *, force: bool = False):
+        """Affiche les sites connus tout de suite, puis les actualise.
+
+        Les sites en cache (même jeton) sont dessinés immédiatement. Le
+        portail est relu en arrière-plan. Le résultat remplace le cache
+        sans recentrer une carte déjà affichée. Jeton expiré : les points
+        en cache restent, et la barre d'état le dit.
+        """
+        if self._sites_loaded and not force:
             return
         self._sites_loaded = True
-        self.status_lbl.configure(text="chargement…")
+        token = load_token()
+        shown_from_cache = False
+        if token and not self._sites_cache:
+            cached = load_sites_cache(token)
+            if cached:
+                self._on_sites_loaded(cached)
+                shown_from_cache = True
+        recenter = not (shown_from_cache or self._sites_cache)
+        self.status_lbl.configure(
+            text=("actualisation des sites…" if not recenter
+                  else "chargement des sites…"),
+            text_color=("gray40", "gray60"))
 
         def _worker():
             try:
-                sites = self._fetch_sites()
+                sites = self._fetch_sites(token)
             except Exception as e:
-                # « e » est effacé à la fin du bloc : on garde le texte.
-                msg = f"erreur : {e}"
-                logging.getLogger("chirotool.map").exception("chargement des sites")
+                from vigiechiro_api import TokenExpiredError
+                log = logging.getLogger("chirotool.map")
+                if isinstance(e, TokenExpiredError):
+                    msg = ("jeton Vigie-Chiro expiré : Préférences, API "
+                           "Vigie-Chiro. Les points affichés viennent du cache.")
+                    log.warning("chargement des sites : jeton expiré")
+                else:
+                    msg = (f"portail injoignable ({e}). Les points affichés "
+                           "viennent du cache." if self._sites_cache
+                           else f"chargement impossible : {e}")
+                    log.exception("chargement des sites")
                 self.after(0, lambda m=msg: self.status_lbl.configure(
                     text=m, text_color=("#cf222e", "#f85149")))
                 return
-            self.after(0, lambda: self._on_sites_loaded(sites))
+            if token:
+                save_sites_cache(token, sites)
+            self.after(0, lambda: self._on_sites_refreshed(sites, recenter))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _fetch_sites(self) -> list[dict]:
+    def _on_sites_refreshed(self, sites: list[dict], recenter: bool) -> None:
+        """Résultat du portail. Redessine seulement si quelque chose a changé."""
+        if sites == self._sites_cache:
+            n_pts = sum(len(s.get("points") or []) for s in sites)
+            self.status_lbl.configure(
+                text=f"{len(sites)} site(s) · {n_pts} point(s)",
+                text_color=("gray40", "gray60"))
+            return
+        self._site_states_cache.clear()
+        self._on_sites_loaded(sites, recenter=recenter)
+
+    def _fetch_sites(self, token: str | None = None) -> list[dict]:
         """
         Retourne une liste de dicts avec :
             {id, numero, titre, protocole, points: [{nom, lat, lon}, ...]}
+
+        Lève ``TokenExpiredError`` (jeton expiré) et les erreurs réseau :
+        l'appelant garde alors les points en cache et le dit.
         """
-        token = load_token()
+        if token is None:
+            token = load_token()
         if not token:
             # Fallback : à partir des manifests connus dans le workspace courant
             return self._fetch_from_manifests()
 
+        from vigiechiro_api import VigieChiroClient
+        client = VigieChiroClient(token)
+        out = []
+        import re
+        for raw in client.iter_sites(mine_only=True):
+            titre = raw.get("titre") or ""
+            m = re.search(r"-(\d{5,6})\s*$", titre)   # n° Tadarida depuis le titre
+            out.append({
+                "id": raw.get("_id") or "",
+                "numero": m.group(1).zfill(6) if m else None,
+                "titre": titre,
+                "points": _points_from_raw(raw),
+                "is_mine": True,
+            })
+
+        # Récupère aussi les participations de l'utilisateur pour nourrir
+        # les fiches récap au clic sur un marker. Mis en cache indexé
+        # par site_id pour retrouver vite. Sans ça, la fiche dirait
+        # "aucune nuit enregistrée" alors que le site a bien un
+        # historique côté serveur (mais pas encore dans le registre local).
+        self._api_participations_by_site: dict[str, list[dict]] = {}
         try:
-            from vigiechiro_api import VigieChiroClient
-            client = VigieChiroClient(token)
-            out = []
-            import re
-            for raw in client.iter_sites(mine_only=True):
-                titre = raw.get("titre") or ""
-                m = re.search(r"-(\d{5,6})\s*$", titre)   # n° Tadarida depuis le titre
-                out.append({
-                    "id": raw.get("_id") or "",
-                    "numero": m.group(1).zfill(6) if m else None,
-                    "titre": titre,
-                    "points": _points_from_raw(raw),
-                    "is_mine": True,
-                })
-
-            # Récupère aussi les participations de l'utilisateur pour nourrir
-            # les fiches récap au clic sur un marker. Mis en cache indexé
-            # par site_id pour retrouver vite. Sans ça, la fiche dirait
-            # "aucune nuit enregistrée" alors que le site a bien un
-            # historique côté serveur (mais pas encore dans le registre local).
-            self._api_participations_by_site: dict[str, list[dict]] = {}
-            try:
-                for p in client.iter_participations(mine_only=True):
-                    site_ref = p.get("site")
-                    # "site" peut être soit un string (ObjectId) soit un dict
-                    # embedded selon l'état de la réponse Eve
-                    if isinstance(site_ref, dict):
-                        sid = site_ref.get("_id") or ""
-                    else:
-                        sid = str(site_ref) if site_ref else ""
-                    if not sid:
-                        continue
-                    self._api_participations_by_site.setdefault(sid, []).append(p)
-            except Exception:
-                # Fetch participations non critique : la carte marche
-                # sans (on tombera sur le fallback registre local).
-                pass
-
-            # Carrés d'autres observateurs. /moi/sites ne les liste pas.
-            # On recharge par id : ceux déjà mémorisés, et ceux où j'ai une
-            # participation. Pas d'écriture du fichier à chaque affichage.
-            own_ids = {s["id"] for s in out}
-            flat_parts = [
-                p for parts in self._api_participations_by_site.values()
-                for p in parts
-            ]
-            for ext_id in foreign_square_ids(
-                    own_ids,
-                    site_ids_from_participations(flat_parts),
-                    _load_external_site_ids()):
-                try:
-                    raw = client.get_site_raw(ext_id)
-                except Exception:
+            for p in client.iter_participations(mine_only=True):
+                site_ref = p.get("site")
+                # "site" peut être soit un string (ObjectId) soit un dict
+                # embedded selon l'état de la réponse Eve
+                if isinstance(site_ref, dict):
+                    sid = site_ref.get("_id") or ""
+                else:
+                    sid = str(site_ref) if site_ref else ""
+                if not sid:
                     continue
-                titre = raw.get("titre") or ""
-                m = re.search(r"-(\d{5,6})\s*$", titre)
-                out.append({
-                    "id": raw.get("_id") or ext_id,
-                    "numero": m.group(1).zfill(6) if m else None,
-                    "titre": titre,
-                    "points": _points_from_raw(raw),
-                    "is_mine": False,
-                })
-            return out
-        except Exception as e:
-            # Fallback silencieux si l'API échoue
-            return self._fetch_from_manifests()
+                self._api_participations_by_site.setdefault(sid, []).append(p)
+        except Exception:
+            # Fetch participations non critique : la carte marche
+            # sans (on tombera sur le fallback registre local).
+            pass
+
+        # Carrés d'autres observateurs. /moi/sites ne les liste pas.
+        # On recharge par id : ceux déjà mémorisés, et ceux où j'ai une
+        # participation. Pas d'écriture du fichier à chaque affichage.
+        own_ids = {s["id"] for s in out}
+        flat_parts = [
+            p for parts in self._api_participations_by_site.values()
+            for p in parts
+        ]
+        ext_ids = foreign_square_ids(
+            own_ids,
+            site_ids_from_participations(flat_parts),
+            _load_external_site_ids())
+
+        def _one(ext_id):
+            try:
+                return ext_id, client.get_site_raw(ext_id)
+            except Exception:
+                return ext_id, None
+
+        # Un appel par carré, 4 à la fois au lieu de l'un après l'autre.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fetched = list(pool.map(_one, ext_ids))
+        for ext_id, raw in fetched:
+            if not raw:
+                continue
+            titre = raw.get("titre") or ""
+            m = re.search(r"-(\d{5,6})\s*$", titre)
+            out.append({
+                "id": raw.get("_id") or ext_id,
+                "numero": m.group(1).zfill(6) if m else None,
+                "titre": titre,
+                "points": _points_from_raw(raw),
+                "is_mine": False,
+            })
+        return out
 
     def _fetch_from_manifests(self) -> list[dict]:
         """Tente de récupérer les sites depuis les manifests + API sans points GPS."""
@@ -985,6 +1164,12 @@ class MapPanel(ctk.CTkFrame):
         ``precomputed`` : si fourni, évite de recalculer les clusters (gain
         sur gros volumes). Passé par _check_zoom après vérification signature.
         """
+        # Choix de point centré sur une commune : le filtre 5 km reste
+        # appliqué quand le zoom change ou que les sites arrivent.
+        center = getattr(self, "_pick_center", None)
+        if getattr(self, "_pick_mode", False) and center:
+            self._apply_pick_radius_filter(*center)
+            return
         self._clear_markers()
         if precomputed is not None:
             clusters, singletons = precomputed
@@ -1119,7 +1304,7 @@ class MapPanel(ctk.CTkFrame):
             return f"★ {code} · {n} nuits"
         return f"★ {code}"
 
-    def _on_sites_loaded(self, sites: list[dict]):
+    def _on_sites_loaded(self, sites: list[dict], recenter: bool = True):
         self._sites_cache = sites
 
         total_points = sum(len(s["points"]) for s in sites)
@@ -1153,8 +1338,11 @@ class MapPanel(ctk.CTkFrame):
         lons = [pt["lon"] for s in sites for pt in s["points"]]
 
         # Auto-centrer sur l'ensemble AVANT de dessiner (pour que le clustering
-        # utilise le bon zoom) — uniquement hors mode FOCUS
-        if lats and lons:
+        # utilise le bon zoom), hors mode FOCUS. Pas pendant un choix de
+        # point centré sur une commune, ni à l'actualisation d'une carte
+        # déjà affichée (l'utilisateur a pu la déplacer).
+        if (recenter and lats and lons
+                and not getattr(self, "_pick_center", None)):
             avg_lat = sum(lats) / len(lats)
             avg_lon = sum(lons) / len(lons)
             self.map.set_position(avg_lat, avg_lon)
@@ -1198,7 +1386,14 @@ class MapPanel(ctk.CTkFrame):
     # Le re-render se fait une seule fois après relâchement prolongé.
 
     def _schedule_zoom_watch(self):
-        """Démarre (ou relance) la boucle de surveillance du zoom."""
+        """Démarre la boucle de surveillance du zoom, une seule fois.
+
+        Chaque chargement de sites en relançait une de plus : après quelques
+        ajouts de points, plusieurs boucles recalculaient les regroupements.
+        """
+        if getattr(self, "_zoom_watch_on", False):
+            return
+        self._zoom_watch_on = True
         if not hasattr(self, "_last_rendered_zoom"):
             self._last_rendered_zoom = None
             self._last_observed_zoom = None
@@ -1973,8 +2168,7 @@ class MapPanel(ctk.CTkFrame):
     def _on_reload_sites(self):
         """Recharge tous les sites et sort du mode FOCUS (vue d'ensemble)."""
         self.clear_focus()
-        self._sites_loaded = False
-        self.load_sites_async()
+        self.load_sites_async(force=True)
 
     # -- Recherche d'adresse / commune avec autocomplétion -----------------
 
@@ -2089,6 +2283,7 @@ class MapPanel(ctk.CTkFrame):
         points du carré en cours de création (autre chemin).
         """
         from point_selection import PICK_RADIUS_KM, filter_points_within_radius
+        self._pick_center = (lat, lon)
         flat = []
         for s in self._sites_cache or []:
             for pt in s.get("points") or []:
@@ -2572,10 +2767,17 @@ class MapPanel(ctk.CTkFrame):
         )
 
         if not reused:
-            self._sites_loaded = False
-            self.load_sites_async()
+            # Le point apparaît tout de suite. Le portail est relu ensuite
+            # en arrière-plan, sans recentrer la carte.
+            add_point_to_sites(
+                self._sites_cache, site_id=site_id, numero=numero,
+                point_name=point_name, lat=lat, lon=lon,
+                is_mine=bool(is_mine))
+            self._site_states_cache.clear()
+            self._render_markers()
+            self.load_sites_async(force=True)
             self.status_lbl.configure(
-                text=suite + " (rechargement carte…)",
+                text=suite,
                 text_color=("#2ea043", "#3fb950"),
             )
             return
@@ -2864,6 +3066,7 @@ class MapPanel(ctk.CTkFrame):
 
     def _exit_pick_mode_state(self):
         self._pick_mode = False
+        self._pick_center = None
         self._pick_on_result = None
         self._pick_on_cancel = None
         try:
@@ -2902,11 +3105,9 @@ class MapPanel(ctk.CTkFrame):
         if not getattr(self, "_pick_mode", False):
             return False
         from point_selection import PointSelection, format_point_label
-        commune = None
-        try:
-            commune = reverse_commune(lat, lon)
-        except Exception:
-            pass
+        # Commune seulement si déjà connue : l'interroger ici bloquait
+        # l'interface jusqu'à 8 s (Nominatim, verrou partagé).
+        commune = _reverse_cache.get((round(float(lat), 4), round(float(lon), 4)))
         prov = provenance
         if provenance == "reuse":
             prov = "mine" if is_mine else "other"
