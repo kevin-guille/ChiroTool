@@ -308,7 +308,7 @@ class ValidationView(ctk.CTkToplevel):
         self.chirosurf_path = chirosurf_path
         self.initiales = initiales
 
-        self.title(f"Validation — {self.session_path.name}")
+        self.title(f"Validation · {self.session_path.name}")
         self.geometry("1280x780")
         self.minsize(1100, 640)
 
@@ -1110,7 +1110,7 @@ class ValidationView(ctk.CTkToplevel):
         persistait après de nouvelles éditions."""
         self._dirty = True
         try:
-            self.title(f"● Validation — {self.session_path.name}")
+            self.title(f"● Validation · {self.session_path.name}")
             self.save_btn.configure(text="● Enregistrer", fg_color="#c9700f")
             self.header_info.configure(text="modifications non enregistrées")
         except Exception:
@@ -1587,7 +1587,7 @@ class ValidationView(ctk.CTkToplevel):
         self.xlsx_path = out_path
         self._dirty = False
         try:
-            self.title(f"Validation — {self.session_path.name}")
+            self.title(f"Validation · {self.session_path.name}")
             self.save_btn.configure(text="Enregistrer", fg_color=self._save_btn_fg)
         except Exception:
             pass

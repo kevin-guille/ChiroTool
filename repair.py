@@ -438,8 +438,8 @@ def format_repair_report(report: dict[str, Any] | RepairReport) -> str:
 
     lines: list[str] = []
     lines.append("═══ Diagnostic session ═══")
-    lines.append(f"Session          : {r.get('session') or '—'}")
-    lines.append(f"Participation ID : {r.get('participation_id') or '— (absente)'}")
+    lines.append(f"Session          : {r.get('session') or '-'}")
+    lines.append(f"Participation ID : {r.get('participation_id') or '(absente)'}")
     lines.append("")
     lines.append("── Couverture WAV (Data_k ↔ serveur) ──")
     lines.append(f"  Local  (Data_k) : {r.get('local_wav_count', 0)} fichier(s)")
@@ -477,7 +477,7 @@ def format_repair_report(report: dict[str, Any] | RepairReport) -> str:
         more = f" … (+{len(missing) - 8})" if len(missing) > 8 else ""
         lines.append(
             f"  À uploader       : {len(missing)} encore dans Data_k, "
-            f"absents serveur — {preview}{more}"
+            f"absents serveur : {preview}{more}"
         )
     extra = r.get("extra_on_server") or []
     if extra and listing_ok:
@@ -485,7 +485,7 @@ def format_repair_report(report: dict[str, Any] | RepairReport) -> str:
         why = " (normal après nettoyage)" if cleaned else ""
         lines.append(
             f"  Sur serveur seul : {len(extra)} fichier(s) absents de Data_k"
-            f"{why} — ce n'est PAS un échec d'upload"
+            f"{why} : ce n'est PAS un échec d'upload"
         )
     if r.get("listing_error"):
         err = str(r["listing_error"])
@@ -544,7 +544,7 @@ def format_repair_report(report: dict[str, Any] | RepairReport) -> str:
         for s in r["skipped_actions"]:
             if isinstance(s, dict):
                 lines.append(
-                    f"  · {s.get('action', '?')} — {s.get('reason', '')}"
+                    f"  · {s.get('action', '?')} : {s.get('reason', '')}"
                 )
             else:
                 lines.append(f"  · {s}")
@@ -864,7 +864,7 @@ def diagnose_and_repair_session(
     if report.local_flags.get("cleaned") and report.extra_on_server:
         report.notes.append(
             f"{len(report.extra_on_server)} fichier(s) encore sur le serveur "
-            "mais absents de Data_k/ (supprimés au nettoyage) — normal, "
+            "mais absents de Data_k/ (supprimés au nettoyage) : normal, "
             "ce ne sont pas des manquants d'upload."
         )
     if (report.listing_ok
@@ -1037,11 +1037,11 @@ def diagnose_and_repair_session(
     if ACTION_RESUME_UPLOAD in actions_planned:
         _skip(
             ACTION_RESUME_UPLOAD,
-            "non exécuté par repair — relancer run_phase_upload / Upload UI",
+            "non exécuté par repair, relancer run_phase_upload / Upload UI",
         )
         report.notes.append(
             f"{len(report.missing_on_server)} WAV manquant(s) sur le serveur "
-            f"— relancer l'upload pour reprise automatique."
+            f": relancer l'upload pour reprise automatique."
         )
 
     # --- trigger_compute --------------------------------------------------
@@ -1097,7 +1097,7 @@ def diagnose_and_repair_session(
             if etat_u not in _ETAT_DONE:
                 _skip(
                     ACTION_FETCH,
-                    f"état non terminal ({etat!r}) — fetch refusé",
+                    f"état non terminal ({etat!r}), fetch refusé",
                 )
             else:
                 try:
@@ -1187,7 +1187,7 @@ def diagnose_and_repair_session(
                 report.notes.append(f"registry mis à jour (id={sid}).")
             else:
                 report.notes.append(
-                    f"registry : session id={sid!r} absente — update ignoré."
+                    f"registry : session id={sid!r} absente, update ignoré."
                 )
         except Exception as e:
             report.errors.append(f"registry.update_fields : {e}")

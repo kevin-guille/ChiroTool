@@ -1,5 +1,5 @@
 """
-build_pdf.py — convertit TUTORIEL.md en un beau PDF partageable.
+build_pdf.py : convertit TUTORIEL.md en un beau PDF partageable.
 
 Pipeline : Markdown → HTML (avec template CSS soigné) → PDF via Chrome headless.
 
@@ -286,7 +286,7 @@ def build_html() -> str:
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>ChiroTool — Tutoriel utilisateur</title>
+<title>ChiroTool · Tutoriel utilisateur</title>
 <style>{css}</style>
 </head>
 <body>
@@ -316,7 +316,7 @@ def clean_pdf_metadata(pdf_path: Path) -> None:
     for page in reader.pages:
         writer.add_page(page)
     writer.add_metadata({
-        "/Title": "ChiroTool — Tutoriel utilisateur",
+        "/Title": "ChiroTool · Tutoriel utilisateur",
         "/Author": "Kevin Guille",
         "/Subject": "Protocole Vigie-Chiro Point Fixe (MNHN)",
         "/Creator": "ChiroTool",
@@ -346,7 +346,7 @@ def main() -> int:
 
     chrome = find_chrome()
     if not chrome:
-        print("⚠ Chrome/Edge introuvable — le HTML est prêt, convertis-le "
+        print("⚠ Chrome/Edge introuvable : le HTML est prêt, convertis-le "
               "manuellement (Imprimer → PDF dans le navigateur).")
         return 1
 

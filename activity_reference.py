@@ -42,7 +42,7 @@ CLASS_FORTE = "Forte"
 CLASS_TRES_FORTE = "Très forte"
 CLASSES_ORDER = (CLASS_FAIBLE, CLASS_MOYENNE, CLASS_FORTE, CLASS_TRES_FORTE)
 
-CITATION = ("Bas, Kerbiriou, Roemer & Julien 2020 — référentiel Vigie-Chiro "
+CITATION = ("Bas, Kerbiriou, Roemer & Julien 2020, référentiel Vigie-Chiro "
             "Point Fixe (contacts/nuit)")
 UNITE = "contacts/nuit"
 

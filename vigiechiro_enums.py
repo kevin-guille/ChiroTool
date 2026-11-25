@@ -29,10 +29,10 @@ VENT_VALUES = [
 
 # meteo.couverture (nuageuse, en %)
 COUVERTURE_VALUES = [
-    ("0-25", "0 – 25 %"),
-    ("25-50", "25 – 50 %"),
-    ("50-75", "50 – 75 %"),
-    ("75-100", "75 – 100 %"),
+    ("0-25", "0 à 25 %"),
+    ("25-50", "25 à 50 %"),
+    ("50-75", "50 à 75 %"),
+    ("75-100", "75 à 100 %"),
 ]
 
 # meteo.temperature_debut / fin : INTEGER (pas de décimales)

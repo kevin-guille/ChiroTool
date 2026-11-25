@@ -366,7 +366,7 @@ class PreferencesDialog(ctk.CTkToplevel):
             old = self.token_status_lbl.cget("text") if hasattr(self, "token_status_lbl") else ""
             if hasattr(self, "token_status_lbl"):
                 self.token_status_lbl.configure(
-                    text="✓ commande copiée — colle-la dans la Console DevTools (F12)",
+                    text="✓ commande copiée, colle-la dans la Console DevTools (F12)",
                     text_color=("#2ea043", "#3fb950"),
                 )
                 # Restaure l'ancien message après 3 s
@@ -396,7 +396,7 @@ class PreferencesDialog(ctk.CTkToplevel):
                 if client.ping():
                     me = client.me()
                     pseudo = me.get("pseudo") or me.get("email") or "?"
-                    msg = f"✓ token valide — connecté en tant que {pseudo}"
+                    msg = f"✓ token valide, connecté en tant que {pseudo}"
                     color = ("#2ea043", "#2ea043")
                 else:
                     msg = "✗ token invalide ou expiré"
@@ -1089,7 +1089,7 @@ class PreferencesDialog(ctk.CTkToplevel):
             text=(
                 "Contacts dont le tadarida_taxon n'est ni chiro, ni orthoptère, "
                 "ni micromam, ni oiseau, ni noise (nouveaux taxons MNHN, "
-                "tadarida_taxon_autre atypique). Ce N'EST PAS du bruit — juste "
+                "tadarida_taxon_autre atypique). Ce N'EST PAS du bruit, juste "
                 "un taxon que ChiroTool ne sait pas ranger dans un groupe."
             ),
             font=ctk.CTkFont(size=11),

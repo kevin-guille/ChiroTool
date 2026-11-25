@@ -39,7 +39,7 @@ INTERNAL_DIR_NAME = "_chirotool"
 INTERNAL_BACKUPS_SUBDIR = "backups"
 
 INTERNAL_README = """\
-Dossier interne à ChiroTool — NE PAS MODIFIER MANUELLEMENT
+Dossier interne à ChiroTool : NE PAS MODIFIER MANUELLEMENT
 ============================================================
 
 Contenu :
@@ -48,12 +48,12 @@ Contenu :
       Base SQLite contenant l'index de toutes tes sessions, leur état
       (renommé, TE×10 fait, uploadé, nettoyé), les commentaires, les
       participations Vigie-Chiro synchronisées, etc. C'est le coeur de
-      ChiroTool — sa perte impose un re-scan complet du workspace.
+      ChiroTool : sa perte impose un re-scan complet du workspace.
 
   registry.db-shm, registry.db-wal
       Fichiers techniques SQLite (mode WAL = Write-Ahead Logging). Ils
       contiennent les écritures en attente de commit et de la mémoire
-      partagée pour les accès concurrents. Inutile d'y toucher — SQLite
+      partagée pour les accès concurrents. Inutile d'y toucher : SQLite
       les gère automatiquement. Si tu les supprimes alors que ChiroTool
       est fermé, ils seront re-créés (avec perte potentielle des dernières
       écritures non commitées).

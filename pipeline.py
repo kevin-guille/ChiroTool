@@ -1,5 +1,5 @@
 """
-pipeline.py — orchestrateur du traitement complet d'une session.
+pipeline.py : orchestrateur du traitement complet d'une session.
 
 Chaîne les briques dans le bon ordre, en s'arrêtant proprement aux points
 d'interaction humaine non-automatisables.
@@ -848,7 +848,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                 if part_id_existing:
                     print(
                         f"  ⚠ participation existante détectée "
-                        f"(ID={part_id_existing}) — réutilisée au lieu d'en "
+                        f"(ID={part_id_existing}), réutilisée au lieu d'en "
                         f"créer une seconde.",
                         flush=True,
                     )
@@ -1019,7 +1019,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             if n_skipped > 0:
                 print(
                     f"  ↻ reprise : {n_skipped}/{wavs_before} WAV déjà sur le "
-                    f"serveur — saut de l'upload pour ceux-là",
+                    f"serveur, saut de l'upload pour ceux-là",
                     flush=True,
                 )
                 out["steps"].append({
@@ -1162,7 +1162,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
         # nouveau clic Upload reprendra les WAV manquants (reprise d'upload).
         if failed:
             print(
-                f"  ⚠ {len(failed)} WAV en échec — analyse Tadarida NON déclenchée "
+                f"  ⚠ {len(failed)} WAV en échec : analyse Tadarida NON déclenchée "
                 f"(éviter une analyse sur données incomplètes).",
                 flush=True,
             )
@@ -1191,7 +1191,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                                    "uploaded_now": len(uploaded),
                                    "already_present": n_local - len(wavs),
                                    "failed": len(failed)},
-                            notes=f"{len(failed)} échecs — compute non déclenché",
+                            notes=f"{len(failed)} échecs, compute non déclenché",
                             tool_version=TOOL_VERSION)
             m.save(session)
             log_to_campaign(session, phase="upload", action="upload_wavs",
@@ -1374,7 +1374,7 @@ def run_phase_wait(session: Path, token: str | None, poll_interval: int = 60,
         # (EN_COURS). On NE poursuit PAS vers fetch/cleanup — éviter d'analyser
         # ou de nettoyer sur un xlsx absent/incomplet (un échec PARTIEL passe
         # sous le garde-fou mass-delete >80 %). L'utilisateur relancera plus tard.
-        out["error"] = (f"analyse Tadarida non terminée (état={etat}) — "
+        out["error"] = (f"analyse Tadarida non terminée (état={etat}), "
                         f"fetch/cleanup non lancés")
     return out
 

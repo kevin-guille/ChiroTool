@@ -36,7 +36,7 @@ Sur une nuit Point Fixe, le parcours manuel est long et fragile :
 
 | Avant | Avec ChiroTool |
 |-------|----------------|
-| 5–6 logiciels pour les fichiers | **1 application** pour préparer, envoyer, suivre |
+| 5 à 6 logiciels pour les fichiers | **1 application** pour préparer, envoyer, suivre |
 | Kaleidoscope pour le TE×10 | **TE×10 intégré** (Python, accélération Rust optionnelle) |
 | Upload manuel, fragile | **Upload parallèle + reprise** sur coupure |
 | Nettoyage « à la main » risqué | **Aperçu chiffré + garde-fous** avant toute suppression |
@@ -44,7 +44,7 @@ Sur une nuit Point Fixe, le parcours manuel est long et fragile :
 
 Idéal pour les **bureaux d’études**, **associations** et **observateurs** qui livrent des campagnes Vigie-Chiro fiables, traçables et plus rapides.
 
-> ⚠️ **Outil indépendant** — ChiroTool utilise l’API publique Vigie-Chiro mais **n’est pas un outil officiel du MNHN**. Vos données restent sur votre poste ; le token ne quitte pas votre machine hors appels API légitimes.
+> ⚠️ **Outil indépendant** : ChiroTool utilise l’API publique Vigie-Chiro mais **n’est pas un outil officiel du MNHN**. Vos données restent sur votre poste ; le token ne quitte pas votre machine hors appels API légitimes.
 
 ---
 
@@ -106,7 +106,7 @@ remplace la [v0.8.0](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8
 | ☁️ | **Upload unitaire** | Assistant visible tout de suite, plus de fenêtre noire sur un gros Data_k ([#9](https://github.com/kevin-guille/ChiroTool/issues/9)) |
 | 📈 | **Activité** | Tableurs en mémoire ; relecture d'un `_Vu` et filtre chiros sans rescan ; `_Vu` racine et Data_k ; les autres carrés restent ([#10](https://github.com/kevin-guille/ChiroTool/issues/10)) |
 | 🔌 | **Suivi d'upload** | Fermer la fenêtre = arrière-plan ; recliquer Upload la rouvre. Fermeture de l'exe et historique pendant l'envoi : pré-release 0.8.2 ([#11](https://github.com/kevin-guille/ChiroTool/issues/11)) |
-| 📊 | **Relecture d'un `_Vu`** (dès 0.8.0) | Case dans la Synthèse et l'Activité. Le fichier est produit dans le logiciel externe. Ce n'est pas la validation Vigie-Chiro ([#7](https://github.com/kevin-guille/ChiroTool/issues/7)) |
+| 📊 | **Relecture d'un `_Vu`** (dès 0.8.0) | Case dans la Synthèse et l'Activité. Le fichier est produit dans le logiciel externe ([#7](https://github.com/kevin-guille/ChiroTool/issues/7)) |
 | 🏷️ | **Titley TE×10** (dès 0.8.0) | WAV > 5 s découpé **en entier** ([#4](https://github.com/kevin-guille/ChiroTool/issues/4)) |
 
 Après un `_Vu`, « Identifications validées seulement » = contacts **écoutés**.
@@ -189,7 +189,7 @@ Vérifier / Réparer, export USB, pick + FOCUS carte, CSV multi-nuits, synthèse
 
 ### Après l’analyse
 
-- **Validation contact par contact** (optionnelle, distincte de la procédure du logiciel externe) : raccourcis, tri, filtres, écoute dans un logiciel externe, envoi des identifications
+- **Validation contact par contact** (optionnelle) : raccourcis, tri, filtres, écoute dans un logiciel externe, envoi des identifications
 - **Vue session** : bilan `X / Y` ; **Valider** · **Nettoyer** · **Synthèse**
 - **Synthèse** de campagne par espèce + classes d'activité ChiroTool (`_Vu` optionnel ; menu Nuit seulement si plusieurs soirs)
 - **CSV nuits** (optionnel) : CSV `chirosurf/Nuit{n}_…csv` pour l'ouvrir dans le logiciel externe
@@ -227,7 +227,7 @@ Les fichiers compressés Wildlife **`.wac`** (SM2, parfois SM3) et **`.w4v`** ne
 
 ## Installation
 
-### Option A — Exe portable (recommandé sur le terrain)
+### Option A : Exe portable (recommandé sur le terrain)
 
 1. Téléchargez **`ChiroTool.exe`** depuis la
    [release v0.8.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.1).
@@ -244,7 +244,7 @@ Au premier lancement : choisissez le **dossier de travail**, puis renseignez le
 
 ---
 
-### Option B — Depuis les sources (Python 3.11+)
+### Option B : Depuis les sources (Python 3.11+)
 
 #### PowerShell
 
@@ -273,7 +273,7 @@ Le token s’obtient après connexion au
 
 **Via l’interface** (le plus simple) : *Préférences → API Vigie-Chiro*.
 
-**Via la CLI** — saisie **masquée** (recommandé) :
+**Via la CLI** : saisie **masquée** (recommandé) :
 
 ```powershell
 # PowerShell
@@ -307,7 +307,7 @@ Le token est stocké via le **Gestionnaire d’identifiants Windows** (ou DPAPI 
 
 Pour de gros volumes sur disque local rapide, compilez l’extension
 `chirotool_fast` (gain typique ~×2 à ×10 selon le support).  
-Sans elle, le TE×10 reste en **Python pur** — aucune action requise.
+Sans elle, le TE×10 reste en **Python pur**, aucune action requise.
 
 Voir [`rust_ext/README.md`](rust_ext/README.md).
 
@@ -366,13 +366,13 @@ Vous avez une saison Point Fixe devant vous ? **ChiroTool est fait pour ça.**
 
 1. **[Téléchargez la v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)** (exe ou sources).
 2. Traitez une nuit test de bout en bout
-3. Envoyez un retour — bug, idée, besoin de formation —
+3. Envoyez un retour (bug, idée, besoin de formation)
    via une [**issue GitHub**](https://github.com/kevin-guille/ChiroTool/issues)
    ou en contactant l’auteur
 
 Les retours terrain (BE, assos, observateurs) orientent directement la roadmap.
-Le code est **libre (MIT)** : audit, adaptation interne, contribution bienvenus —
-voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Le code est **libre (MIT)** : audit, adaptation interne, contribution bienvenus.
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ---
 
@@ -380,13 +380,13 @@ voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 - Token chiffré localement (Credential Manager / DPAPI)
 - Pas d’envoi du token ailleurs que vers l’API Vigie-Chiro (HTTPS)
-- Signalement de vulnérabilité **en privé** — voir [`SECURITY.md`](SECURITY.md)
+- Signalement de vulnérabilité **en privé**, voir [`SECURITY.md`](SECURITY.md)
 
 ---
 
 ## Licence
 
-Distribué sous licence **[MIT](LICENSE)** — usage, modification et redistribution libres.
+Distribué sous licence **[MIT](LICENSE)** : usage, modification et redistribution libres.
 
 ---
 

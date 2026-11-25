@@ -107,7 +107,7 @@ administrateur requis.
 2. Placez-le où vous voulez (Bureau, clé USB, disque dur externe…).
 3. Double-cliquez pour le lancer.
 
-> 📸 **[Capture 01 — `ChiroTool.exe` dans l'explorateur Windows, avec son icône
+> 📸 **[Capture 01 · `ChiroTool.exe` dans l'explorateur Windows, avec son icône
 > bleue]**
 
 > **Note Windows** : au premier lancement, Windows SmartScreen peut afficher un
@@ -135,9 +135,9 @@ administrateur requis.
 Au tout premier démarrage, un **assistant d'accueil** s'ouvre automatiquement. Il
 vous guide en 3 étapes.
 
-> 📸 **[Capture 02 — Assistant d'accueil, étape 1 : Token Vigie-Chiro]**
+> 📸 **[Capture 02 · Assistant d'accueil, étape 1 : Token Vigie-Chiro]**
 
-### Étape 1 — Votre token Vigie-Chiro
+### Étape 1 : Votre token Vigie-Chiro
 
 Le **token** est votre clé d'accès personnelle à l'API Vigie-Chiro. Il permet à
 ChiroTool de créer des participations et d'uploader vos enregistrements **à votre
@@ -152,13 +152,13 @@ Pour le récupérer :
    console et appuyez sur **Entrée**.
 4. Une suite de 32 caractères s'affiche. Copiez-la et collez-la dans le champ
    **Token** de ChiroTool.
-5. Cliquez sur **« Tester »** : vous devriez voir *« ✓ token valide — connecté en
+5. Cliquez sur **« Tester »** : vous devriez voir *« ✓ token valide, connecté en
    tant que [votre pseudo] »*.
 
 > 💡 Le token est valable ~30 jours. Quand il expire, refaites cette manipulation
 > (Préférences → API Vigie-Chiro).
 
-### Étape 2 — Votre dossier de travail
+### Étape 2 : Votre dossier de travail
 
 Choisissez (ou créez) un **dossier racine** où vous déposerez vos campagnes. Par
 exemple : `D:\Chiros-2026\`. À l'intérieur, vous aurez un sous-dossier par
@@ -170,16 +170,16 @@ le dossier est scanné tout de suite. **Aux lancements suivants**, le chemin
 peut être réaffiché sans scan automatique (voir [§5](#5--comprendre-linterface)
 et Préférences → **Garder en mémoire le dernier dossier**).
 
-> 📸 **[Capture 03 — Assistant d'accueil, étape 2 : Dossier de travail]**
+> 📸 **[Capture 03 · Assistant d'accueil, étape 2 : Dossier de travail]**
 
-### Étape 3 — Votre parc de matériel (optionnel mais recommandé)
+### Étape 3 : Votre parc de matériel (optionnel mais recommandé)
 
 Saisissez vos enregistreurs (numéro, marque, modèle, n° de série, micro…). Une
 fois renseignés, ils seront proposés automatiquement dans les menus déroulants
 lors de la saisie des métadonnées : plus besoin de retaper les séries à chaque
 nuit, et **zéro faute de frappe**.
 
-> 📸 **[Capture 04 — Préférences → onglet « Mes matériels »]**
+> 📸 **[Capture 04 · Préférences → onglet « Mes matériels »]**
 
 > 💡 **Astuce équipe** : si votre structure a déjà un fichier de parc
 > (`materiels.json`), posez-le simplement dans votre dossier de travail :
@@ -189,12 +189,12 @@ nuit, et **zéro faute de frappe**.
 
 ## 5 · Comprendre l'interface
 
-> 📸 **[Capture 05 — Fenêtre principale : barre du haut, liste des sessions à
+> 📸 **[Capture 05 · Fenêtre principale : barre du haut, liste des sessions à
 > gauche, onglets à droite]**
 
 La fenêtre se compose de trois zones :
 
-**① La barre du haut** — choisir le dossier de travail (`Parcourir…`), le
+**① La barre du haut** : choisir le dossier de travail (`Parcourir…`), le
 scanner (`🔄 Scanner`), accéder aux préférences (`⚙`) et aux informations
 (`ℹ`). Aux lancements suivants, ChiroTool **ne rescane pas** tout seul le
 dernier dossier (un SSD EXFAT endormi bloquait l'interface). Si
@@ -202,17 +202,17 @@ dernier dossier (un SSD EXFAT endormi bloquait l'interface). Si
 (défaut), le chemin est réaffiché : `Scanner` pour le recharger, `Parcourir`
 pour un autre. Décochez la case pour partir de `(aucun)`.
 
-**② La liste des sessions (à gauche)** — toutes vos nuits, regroupées par
+**② La liste des sessions (à gauche)** : toutes vos nuits, regroupées par
 campagne. Une pastille de couleur indique l'état de chaque nuit :
 
 | Pastille | Signification |
 |---|---|
 | 🔴 rouge | Brut (rien n'a encore été fait) |
 | 🟡 jaune | En cours de traitement |
-| 🟠 orange ⏳ | Participation connue mais tableur d'observations pas encore local — **à reprendre** (Upload, ou **🔧 Vérifier / Réparer**) |
+| 🟠 orange ⏳ | Participation connue mais tableur d'observations pas encore local : **à reprendre** (Upload, ou **🔧 Vérifier / Réparer**) |
 | 🟢 vert | Nuit complètement traitée |
 
-**③ Le panneau de détail (à droite)** — 6 onglets :
+**③ Le panneau de détail (à droite)**, 6 onglets :
 
 - **Vue session** : les infos de la nuit sélectionnée, le bilan de validation
   (`X / Y` contacts avec taxon observateur) + la barre d'actions
@@ -248,7 +248,7 @@ Deux repères visuels vous guident :
 
 Prenons un exemple concret : vous revenez du terrain avec une nuit d'un SM Mini.
 
-### Étape 0 — Déposer les fichiers
+### Étape 0 : Déposer les fichiers
 
 Copiez votre dossier de nuit dans votre dossier de travail, sous le bon contrat :
 
@@ -263,7 +263,7 @@ D:\Chiros-2026\
             └── ...
 ```
 
-### Étape 1 — Scanner
+### Étape 1 : Scanner
 
 Dans ChiroTool, vérifiez que le dossier de travail est le bon, puis cliquez sur
 **« 🔄 Scanner »**. Vos nuits apparaissent dans la liste de gauche.
@@ -274,9 +274,9 @@ d'observations récupéré, le bloc **Détection** montre aussi
 un envoi, le nombre d'identifications remontées à Vigie-Chiro). Inutile d'ouvrir
 **🔍 Valider** juste pour ce décompte.
 
-> 📸 **[Capture 06 — Vue session : progression du pipeline et barre d'actions]**
+> 📸 **[Capture 06 · Vue session : progression du pipeline et barre d'actions]**
 
-### Étape 2 — Préparer (renommage + expansion temporelle)
+### Étape 2 : Préparer (renommage + expansion temporelle)
 
 Cliquez sur **« ▶ Préparer »**.
 
@@ -290,7 +290,7 @@ aux WAV (carte SD non formatée : l'ancienne nuit reste dans le Summary), un
 - **Si tout est trouvé** : une fenêtre de confirmation s'affiche, vous validez.
 - **Si une info manque** : l'assistant de saisie des métadonnées s'ouvre.
 
-> 📸 **[Capture 07 — Assistant « Métadonnées de la session »]**
+> 📸 **[Capture 07 · Assistant « Métadonnées de la session »]**
 
 Dans cet assistant :
 
@@ -346,9 +346,9 @@ ChiroTool exécute alors :
 
 Une **barre de progression** vous indique l'avancement en temps réel.
 
-> 📸 **[Capture 08 — Fenêtre de progression avec la barre et l'ETA]**
+> 📸 **[Capture 08 · Fenêtre de progression avec la barre et l'ETA]**
 
-### Étape 3 — Upload + Tadarida
+### Étape 3 : Upload + Tadarida
 
 Cliquez sur **« ▶ Upload + Tadarida »**.
 
@@ -361,7 +361,7 @@ pas aux WAV, un **avertissement** le dit : dates (et T° sur la fenêtre des
 fichiers) prises sur les WAV. Vous pouvez encore corriger ; une
 participation déjà créée au mauvais jour n'est pas réutilisée.
 
-> 📸 **[Capture 09 — Assistant « Nouvelle participation Vigie-Chiro »]**
+> 📸 **[Capture 09 · Assistant « Nouvelle participation Vigie-Chiro »]**
 
 - **Conditions météo** (optionnel) : températures (log Titley ou
   `Summary.txt`), vent, couverture nuageuse
@@ -369,26 +369,26 @@ participation déjà créée au mauvais jour n'est pas réutilisée.
 - Complétez ce qui est utile, puis **« Valider »**.
 
 > 💡 **Météo non bloquante** : vent et couverture ne sont **pas** mesurés par
-> les enregistreurs. Vous pouvez les laisser à **« — à renseigner — »** et
-> uploader quand même — le portail web permet de les compléter **après**
+> les enregistreurs. Vous pouvez les laisser à **« (à renseigner) »** et
+> uploader quand même : le portail web permet de les compléter **après**
 > l'analyse. Les températures du Summary sont préremplies quand le fichier
 > est présent ; sans Summary, les laisser vides est accepté.
 
 > ⚠️ **Ce que ChiroTool ne fait volontairement pas** : inventer une valeur à votre
-> place. Les listes vent / couverture démarrent sur **« — à renseigner — »**
+> place. Les listes vent / couverture démarrent sur **« (à renseigner) »**
 > plutôt que sur « nul » ou « 0-25 » par défaut. C'est délibéré : ces données
 > partent sur le portail national **à votre nom**. Mieux vaut un champ vide
 > qu'une fausse observation pré-cochée et jamais relue.
 
 ChiroTool enchaîne alors **trois phases automatiques** :
 
-1. **Upload** — envoi des WAV vers Vigie-Chiro (en parallèle, donc rapide).
+1. **Upload** : envoi des WAV vers Vigie-Chiro (en parallèle, donc rapide).
 2. **Attente Tadarida** : l'analyse tourne **sur les serveurs Vigie-Chiro**.
    Cela peut prendre de quelques minutes à quelques heures. **Vous pouvez fermer
    la fenêtre dès l'envoi** : **« 🔌 Arrière-plan »** (ou la croix). Recliquer
    **Upload** sur la même nuit **rouvre le suivi**. L'analyse continue
    côté serveur.
-3. **Téléchargement** — dès que c'est prêt, le tableur d'observations est récupéré
+3. **Téléchargement** : dès que c'est prêt, le tableur d'observations est récupéré
    automatiquement.
 
 > 💡 **Si vous avez fermé l'app** : il suffira de re-cliquer « Upload + Tadarida »
@@ -432,11 +432,11 @@ seul.
 > re-upload massif de tout Data_k. Allez dans **Préférences → API Vigie-Chiro**,
 > collez un nouveau token (F12 sur le portail), puis relancez le diagnostic.
 > Avec un bon token, le listing de milliers de fichiers peut prendre
-> **quelques dizaines de secondes** (pagination API) — c'est attendu.
+> **quelques dizaines de secondes** (pagination API), c'est attendu.
 
-> 🛡️ **Une nuit à la fois** — pour ne pas saturer les serveurs.
+> 🛡️ **Une nuit à la fois**, pour ne pas saturer les serveurs.
 
-### Étape 4 — Nettoyer
+### Étape 4 : Nettoyer
 
 Une fois le tableur récupéré, cliquez sur **« 🧹 Nettoyer »** (à **droite** de
 **🔍 Valider** : vous pouvez identifier d'abord, puis purger). Le bouton reste
@@ -445,7 +445,7 @@ grisé tant que Tadarida n'a pas rendu le tableur.
 ChiroTool applique vos **seuils de confiance** (réglables dans Préférences →
 Nettoyage) pour décider quels WAV garder :
 
-> 📸 **[Capture 10 — Préférences → onglet « Nettoyage »]**
+> 📸 **[Capture 10 · Préférences → onglet « Nettoyage »]**
 
 - Un **contact** est conservé si sa probabilité Tadarida ≥ votre seuil pour ce
   groupe (chiros, orthos, etc.).
@@ -460,27 +460,27 @@ Nettoyage) pour décider quels WAV garder :
 Le nettoyage efface des WAV : c'est irréversible. ChiroTool procède donc
 **toujours en deux temps**.
 
-1. **Simulation** — une fenêtre « Analyse du nettoyage » calcule ce qui *serait*
+1. **Simulation** : une fenêtre « Analyse du nettoyage » calcule ce qui *serait*
    supprimé, **sans rien toucher**.
-2. **Récapitulatif chiffré** — vous voyez exactement :
+2. **Récapitulatif chiffré** : vous voyez exactement :
 
    > *« 182 / 255 WAV seront supprimés (~712 Mo). Cette action est irréversible.
    > Continuer ? »*
 
    Le bouton par défaut est **Non** : une validation distraite ne supprime rien.
 
-3. **Suppression** — seulement après votre confirmation explicite.
+3. **Suppression** : seulement après votre confirmation explicite.
 
 > 🛡️ **Double garde-fou** : si plus de **80 %** des WAV allaient disparaître
 > (seuil mal réglé, mauvais tableur…), une **seconde confirmation** distincte est
-> demandée. C'est le cas légitime d'une nuit très bruitée — mais aussi le
+> demandée. C'est le cas légitime d'une nuit très bruitée, mais aussi le
 > symptôme classique d'une erreur de réglage.
 
 À la fin, un **récapitulatif visuel** s'affiche : volume avant/après, espace
 disque libéré, et la possibilité de supprimer aussi les WAV bruts d'origine
 (`Data/`) si vous voulez libérer encore plus de place.
 
-> 📸 **[Capture 11 — Récapitulatif du nettoyage avec le graphe avant/après]**
+> 📸 **[Capture 11 · Récapitulatif du nettoyage avec le graphe avant/après]**
 
 ✅ **La nuit est traitée.** La pastille passe au vert.
 
@@ -496,7 +496,7 @@ nuits dans **une** instance.
 2. Des **cases à cocher** apparaissent sur chaque nuit. Cochez celles à traiter.
 3. Cliquez sur l'action voulue : **▶ Préparer**, **▶ Upload** ou **▶ Nettoyer**.
 
-> 📸 **[Capture 12 — Mode Batch activé, plusieurs nuits cochées + barre
+> 📸 **[Capture 12 · Mode Batch activé, plusieurs nuits cochées + barre
 > d'actions]**
 
 ChiroTool traite alors **toutes les nuits sélectionnées** :
@@ -539,16 +539,16 @@ L'identification de Tadarida est automatique. ChiroTool prépare les fichiers,
 les envoie, suit l'analyse et archive. Deux usages restent **distincts** :
 
 - **Dans ChiroTool, en option** : une validation contact par contact, puis
-  l'envoi de ces identifications vers le portail. Ce n'est pas la procédure
-  de validation Vigie-Chiro.
-- **Dans le logiciel externe, en option** : la procédure de validation
-  Vigie-Chiro. ChiroTool peut préparer un CSV par nuit et l'ouvrir dans le logiciel externe. Il ne fait pas cette validation.
+  l'envoi de ces identifications vers le portail.
+- **Hors de ChiroTool, en option** : ChiroTool peut préparer un CSV par nuit
+  et l'ouvrir dans le logiciel externe. Pour ce type d'analyse, se reporter
+  à ChiroSurf.
 
 ### A · Validation contact par contact (ChiroTool, optionnelle)
 
 1. Sur une nuit dont le tableur est récupéré, cliquez sur **« 🔍 Valider »**.
 2. Un tableau filtrable des contacts s'affiche :
-   - **Clic sur un en-tête** pour trier (A–Z ou petit–grand). Un 2e clic inverse ;
+   - **Clic sur un en-tête** pour trier (A à Z ou petit à grand). Un 2e clic inverse ;
      un 3e revient à l'ordre d'origine. Pratique pour ramener en haut les plus
      fortes probas d'une espèce.
    - **« Taxon observateur renseigné uniquement »** : n'afficher que les lignes
@@ -556,8 +556,7 @@ les envoie, suit l'analyse et archive. Deux usages restent **distincts** :
      se cumulent pas).
    - **« Chiros seulement »** : masquer orthoptères, bruit, oiseaux.
    - **CSV nuits** : ouvre la fenêtre **🌊 CSV nuits** (préparer un CSV
-     par nuit pour le logiciel externe, optionnel). Ce n'est pas la Synthèse, et ce
-     n'est pas la validation.
+     par nuit pour le logiciel externe, optionnel). Ce n'est pas la Synthèse.
 3. Sélectionnez un contact, puis :
    - Utilisez les **raccourcis clavier** `O` / `P` / `S` pour indiquer votre
      niveau de confiance (pOssible / Probable / Sûr).
@@ -574,9 +573,8 @@ pont optionnel vers le logiciel externe. Ce ne sont pas deux étapes d'une même
 
 | | **📊 Synthèse** | **🌊 CSV nuits** |
 |---|---|---|
-| Pour qui | Récapitulatif de campagne | Personnes qui valident dans le logiciel externe |
+| Pour qui | Récapitulatif de campagne | Personnes qui utilisent le logiciel externe |
 | Rôle | Comptages et graphes ChiroTool | Préparer un CSV par nuit pour l'ouvrir dans le logiciel externe |
-| Où se fait la validation Vigie-Chiro ? | Pas ici | Dans le logiciel externe |
 
 ### Règle de la nuit (ne plus la recasser)
 
@@ -586,7 +584,7 @@ Une **nuit d'enregistrement** va de **midi à midi**, pas de minuit à minuit.
 |---|---|---|
 | Pose **21 h le 16 → 6 h le 17** | **1** (nuit du 16) | **absent** |
 | Deux soirs (16 au soir **et** 17 au soir) | **2** | Nuit 1 / Nuit 2 |
-| Découpage calendaire 16 / 17 à **minuit** | **interdit** | — |
+| Découpage calendaire 16 / 17 à **minuit** | **interdit** | - |
 
 Le matin du 17 (2 h, 6 h…) appartient à la nuit commencée le 16 au soir.
 Deux lignes n'apparaissent que s'il y a une **deuxième soirée** (fichiers
@@ -598,10 +596,9 @@ Si vous **n'utilisez pas** le logiciel externe : ignorez cette section. Le réca
 ChiroTool est **📊 Synthèse**
 ([§9](#9--la-synthèse-dune-nuit-et-les-niveaux-dactivité)).
 
-Pour ce type d'analyse, se reporter à ChiroSurf. ChiroTool
-ne la lance pas et ne la refait pas. Il peut seulement préparer un CSV par
-nuit biologique, puis ouvrir ce CSV dans le logiciel externe. Le logiciel externe travaille sur
-une **nuit unique** : d'où la découpe.
+Pour ce type d'analyse, se reporter à ChiroSurf. ChiroTool peut seulement
+préparer un CSV par **nuit biologique**, puis ouvrir ce CSV dans le
+logiciel externe.
 
 1. Cliquez sur **« 🌊 CSV nuits »** (aussi depuis **🔍 Valider** →
    **CSV nuits**). Inutile pour la Synthèse.
@@ -618,15 +615,13 @@ une **nuit unique** : d'où la découpe.
    la participation, pas le nombre de nuits. Une pose d'un soir qui passe
    **minuit** reste **une** ligne. Deux lignes = fichiers **après midi** le
    lendemain (deuxième soirée, relevé tardif, carte SD non formatée).
-3. **Ouvrir le CSV** ouvre le CSV **brut** (sans `_Vu`) dans le logiciel externe. C'est là que se fait la validation. Le logiciel externe (version 4.x) cherche les
-   sons **dans le même dossier** que le tableur : ChiroTool **copie** donc
-   le CSV dans `Data_k/` (sinon `Data/`) avant l'ouverture. S'il n'y a plus
-   de WAV (nuit déjà nettoyée), l'ouverture est refusée avec un message.
-4. Après la validation dans le logiciel externe, le fichier `…_Vu.csv` apparaît
+3. **Ouvrir le CSV** ouvre le CSV **brut** (sans `_Vu`) dans le logiciel
+   externe. ChiroTool **copie** d'abord le CSV dans `Data_k/` (sinon
+   `Data/`), **dans le même dossier** que les sons. S'il n'y a plus de WAV
+   (nuit déjà nettoyée), l'ouverture est refusée avec un message.
+4. Le fichier `…_Vu.csv` produit dans le logiciel externe apparaît
    **à côté** du CSV ouvert (donc dans `Data_k/`). ChiroTool le
-   **rapatrie** vers `chirosurf/`. **📈 _Vu** rouvre ce fichier. Pour
-   poursuivre la validation, rouvrez toujours le CSV **sans** `_Vu`
-   **dans le logiciel externe**.
+   **rapatrie** vers `chirosurf/`. **📈 _Vu** rouvre ce fichier.
    Un `_Vu` déjà produit (nomenclature `Nuit_1_…` ou collé à la main dans
    `chirosurf/` / `Data_k/`) est reconnu.
 5. **📊 Synthèse** peut relire ce `_Vu`. Cochez **« Interprétation _Vu »**. C'est une relecture du fichier produit dans le logiciel externe
@@ -641,7 +636,6 @@ une **nuit unique** : d'où la découpe.
 > `_Vu` ne sont **jamais** écrasés automatiquement.
 
 > 💡 La validation contact par contact (**🔍 Valider**) reste disponible.
-> Elle est distincte de la procédure du logiciel externe.
 
 ### Saisir une espèce : le champ vous guide
 
@@ -653,7 +647,7 @@ Un indicateur vous dit si le code est **accepté par le serveur** Vigie-Chiro :
 | Indicateur | Signification |
 |---|---|
 | ✓ connu | Le code existe côté Vigie-Chiro, il pourra être envoyé |
-| ⚠ inconnu | Le code n'est pas reconnu par le portail — il **ne partira pas** |
+| ⚠ inconnu | Le code n'est pas reconnu par le portail : il **ne partira pas** |
 
 > 💡 C'est utile : le portail n'accepte qu'une **partie** des codes produits par
 > Tadarida. Vous le voyez maintenant *au moment de la saisie*, plus au moment de
@@ -684,7 +678,7 @@ Une **pastille** dans la colonne de gauche vous indique l'état de chaque contac
 |---|---|
 | ○ gris | Validé, pas encore envoyé |
 | ● vert | Envoyé à Vigie-Chiro |
-| ● orange | Modifié depuis l'envoi — à renvoyer |
+| ● orange | Modifié depuis l'envoi, à renvoyer |
 | ● rouge | Échec de l'envoi |
 
 *(Passez la souris sur une pastille pour lire sa signification.)*
@@ -692,7 +686,7 @@ Une **pastille** dans la colonne de gauche vous indique l'état de chaque contac
 En bas, un compteur suit l'avancement : **« ⬆ 12 / 15 identifications envoyées »**.
 Le Registre affiche aussi, par nuit, ce qui reste à remonter.
 
-> 💡 **Une identification n'est envoyable qu'avec un taxon ET une confiance** —
+> 💡 **Une identification n'est envoyable qu'avec un taxon ET une confiance** :
 > c'est ce qu'exige le portail.
 
 > 🌍 **Pourquoi ça compte** : en pratique, la quasi-totalité des observateurs
@@ -736,13 +730,13 @@ Nuit. Le menu n'apparaît que si la participation couvre **plusieurs soirs**
 **nuit par nuit**. Un `_Vu`, s'il existe, est utilisé pour cette nuit ;
 sinon le tableur Tadarida suffit.
 
-> 📸 **[Capture 15 — Synthèse d'une nuit : le niveau d'activité par espèce
+> 📸 **[Capture 15 · Synthèse d'une nuit : le niveau d'activité par espèce
 > (colonne de droite) et le sélecteur « Milieu » qui affine le référentiel.]**
 
 ### Ce que vous lisez
 
 En haut : **« X contacts détectés · Y identifiés (validés) · Z espèces de chiros »**,
-plus la **source** (xlsx de la nuit, ou `_Vu` si vous avez validé dans le logiciel externe).
+plus la **source** (xlsx de la nuit, ou `_Vu` produit dans le logiciel externe).
 
 Filtres utiles :
 
@@ -750,8 +744,7 @@ Filtres utiles :
   **taxon observateur** est renseigné (ignore Tadarida seul). Après un `_Vu`, ce sont les contacts **écoutés**.
 - **« Interprétation _Vu »** : relit un fichier `_Vu` déjà
   produit dans le logiciel externe (bandes de confiance Tadarida, pas le temps).
-  ChiroTool n'applique pas la procédure de validation. Distinct de
-  « validées seulement ». Les deux cases s'excluent. L'export CSV ajoute
+  Distinct de « validées seulement ». Les deux cases s'excluent. L'export CSV ajoute
   alors `Atteint_75`, `F75`, la taille du pool Tadarida et le nombre de
   **proba illisibles** (hors pool ; virgule ou point acceptés). Une colonne
   **Seuil _Vu** indique si le seuil de l'espèce est atteint.
@@ -789,19 +782,19 @@ autour du point**. Si une déclinaison est trop peu échantillonnée pour être
 fiable, ChiroTool **revient tout seul** au référentiel national et l'indique.
 
 > 📊 Le référentiel utilisé est affiché en bas de la fenêtre (ex. *« été ·
-> Occitanie »*), et l'export CSV le reprend — pour que votre rapport soit traçable.
+> Occitanie »*), et l'export CSV le reprend, pour que votre rapport soit traçable.
 
 ### ⚠️ Trois choses à ne jamais oublier
 
 1. **On ne compare pas les contacts entre espèces.** Un Grand rhinolophe
    s'entend à ~5 m, une Noctule à plus de 100 m. 20 contacts de Barbastelle et
-   600 de Pipistrelle commune peuvent tous deux être « Forte » — c'est normal.
+   600 de Pipistrelle commune peuvent tous deux être « Forte », c'est normal.
    **Raisonnez espèce par espèce.**
 2. **Une classe d'activité n'est pas un niveau d'enjeu.** Une activité « faible »
    ne veut pas dire un enjeu faible : une espèce rare et discrète reste un enjeu
    majeur. Activité et patrimonialité sont deux lectures distinctes.
 3. **C'est une aide à l'interprétation**, valable si le protocole est respecté
-   (matériel conforme, micro < 6 m, métropole, bonne saison) — pas un verdict.
+   (matériel conforme, micro < 6 m, métropole, bonne saison), pas un verdict.
    L'expertise du chiroptérologue reste souveraine.
 
 > **Référentiel cité par ChiroTool** : Bas Y., Kerbiriou C., Roemer C. & Julien J.-F. (2020),
@@ -860,7 +853,7 @@ disponibles, puis les passages, puis les nuits.
 Deux modes :
 
 - **Cumulé** : une courbe par espèce, somme de tous les points/nuits sélectionnés.
-- **« Détailler par point »** : une courbe par couple espèce × point — idéal pour
+- **« Détailler par point »** : une courbe par couple espèce × point, idéal pour
   comparer Z4 et Z5 d'un même carré sur la même nuit.
 
 > 💡 La « nuit biologique » est gérée correctement : un contact à 2h du matin est
@@ -881,7 +874,7 @@ terrain.
 L'onglet **« Registre »** affiche **toutes vos nuits, toutes campagnes
 confondues**, avec leur état d'avancement.
 
-> 📸 **[Capture 13 — Onglet Registre, vue groupée par contrat]**
+> 📸 **[Capture 13 · Onglet Registre, vue groupée par contrat]**
 
 Vous pouvez :
 - Filtrer par année, contrat, état, ou rechercher
@@ -910,8 +903,8 @@ et les métadonnées sur une clé ou un disque, en laissant les **bruts Data/**
 1. Onglet **Registre** → **« 📤 Exporter »** → **« 🌙 Sessions (USB) »**.
 2. Cochez le(s) **contrat(s)** et les **nuits** voulues.
 3. Options audio :
-   - **Data_k (TE×10)** — coché par défaut (recommandé pour le partage) ;
-   - **Data (bruts)** — décoché par défaut ;
+   - **Data_k (TE×10)** : coché par défaut (recommandé pour le partage) ;
+   - **Data (bruts)** : décoché par défaut ;
    - les **métadonnées** (manifest, xlsx d'observations, Summary, etc.) sont
      **toujours** incluses ;
    - le dossier **`chirosurf/`** (CSV multi-nuits / `_Vu`) est emporté s’il
@@ -991,7 +984,7 @@ Certains antivirus d'entreprise (Trend Micro, etc.) coupent l'application quand
 elle crée beaucoup de fichiers d'un coup (renommage/expansion), qu'ils prennent
 à tort pour un rançongiciel. Deux solutions :
 - **Placez votre dossier de travail hors du Bureau / Documents / Images** (ces
-  dossiers sont « protégés » par défaut) — par exemple `C:\ChiroData\`.
+  dossiers sont « protégés » par défaut), par exemple `C:\ChiroData\`.
 - Activez **Préférences → Général → Mode compatible antivirus** : le renommage
   est alors *lissé* (plus lent, mais passe souvent sous le radar de l'antivirus).
 - En dernier recours, demandez à votre service informatique d'**autoriser
@@ -1028,7 +1021,7 @@ ChiroTool **ne décompresse pas** les formats Wildlife **`.wac`** (SM2, parfois
 SM3) et **`.w4v`**. Un `.wac` SM2 peut coller **toute une heure de triggers**
 dans un seul fichier : le traiter tel quel produirait des milliers de tranches
 de 5 s vides. Convertissez **avant** Préparer, sur une **copie** (gardez les
-WAC d'archive) — même logique que l'AudioMoth `T.WAV` à expander.
+WAC d'archive). Même logique que l'AudioMoth `T.WAV` à expander.
 
 1. **Kaleidoscope Lite** (conversion batch **sans licence Pro**) ou l'ancien
    **WAC2WAV** avec **Split Triggers**.
@@ -1058,7 +1051,7 @@ fait (rename + upload seulement).
 **« L'upload refuse, ou les dates de participation sont fausses. »**
 Si le `Summary.txt` ne correspond pas aux WAV du dossier, ChiroTool **prévient
 dès la préparation** et **avant l'upload**. Les fichiers WAV font foi.
-Cause fréquente : carte SD **non formatée** entre deux nuits — le Summary
+Cause fréquente : carte SD **non formatée** entre deux nuits : le Summary
 garde l'ancienne pose et y ajoute la nouvelle. Les dates (et, si possible,
 les T°) sont prises sur la fenêtre des WAV. Une participation déjà créée au
 mauvais jour n'est plus réutilisée.
@@ -1125,15 +1118,15 @@ déjà enregistrés (code 409, pas un re-upload). Le journal complet peut être
 collé dans une [issue GitHub](https://github.com/kevin-guille/ChiroTool/issues).
 
 **« Comment préparer une participation multi-nuits pour le logiciel externe ? »**
-La validation se fait dans le logiciel externe. **🌊 CSV nuits** → **Ouvrir le CSV** sur le CSV brut (sans `_Vu`) → le `_Vu` apparaît à côté →
+**🌊 CSV nuits** → **Ouvrir le CSV** sur le CSV brut (sans `_Vu`) → le `_Vu` apparaît à côté →
 **📈 _Vu** pour rouvrir ce fichier. La Synthèse ChiroTool peut ensuite le
 relire. Voir [§8 B](#b--préparer-un-csv-par-nuit-pour-le-logiciel-externe-optionnel).
 
 **« Le logiciel externe s'ouvre puis affiche *Error in startup script* / *no files matched glob pattern*. »**
-Le logiciel externe (version 4.x) cherche les WAV **dans le dossier du CSV**. La v0.7.1 copie
-le CSV dans `Data_k/` avant l'ouverture. Si le message persiste : (1) la
-version du logiciel externe est bien 4.6+ ; (2) `Data_k/` contient encore des
-`.wav` (une nuit déjà nettoyée n'a plus de sons). Voir [§8 B](#b--préparer-un-csv-par-nuit-pour-le-logiciel-externe-optionnel).
+Depuis la v0.7.1, ChiroTool copie le CSV dans `Data_k/`, à côté des sons,
+avant l'ouverture. Si le message persiste : (1) le logiciel externe est à
+jour ; (2) `Data_k/` contient encore des `.wav` (une nuit déjà nettoyée n'a
+plus de sons). Voir [§8 B](#b--préparer-un-csv-par-nuit-pour-le-logiciel-externe-optionnel).
 
 **« J'ai collé un `_Vu` dans chirosurf/ et ChiroTool ne le voit pas. »**
 Les noms `Nuit1_…_Vu.csv` **et** `Nuit_1-…_Vu.csv` (nomenclature manuelle /
@@ -1162,7 +1155,7 @@ Ce n'est plus le cas depuis la **v0.7.2**. Une pose 21 h → 6 h = **une**
 nuit (coupure à **midi**, pas à minuit). Le menu Nuit n'apparaît que s'il y
 a **deux soirs**. Si vous voyez encore deux nuits : des fichiers sont
 horodatés **après midi** le lendemain (deuxième soirée réelle, ou carte SD
-non formatée). Voir [§8 — Règle de la nuit](#règle-de-la-nuit-ne-plus-la-recasser).
+non formatée). Voir [§8, Règle de la nuit](#règle-de-la-nuit-ne-plus-la-recasser).
 
 **« CSV nuits affiche 2 lignes alors que je n'ai posé qu'une nuit. »**
 Même règle : le matin du 17 reste la nuit du 16. Deux lignes = fichiers
@@ -1179,8 +1172,8 @@ sont **sous** le nom de la nuit.
 **« Où est la relecture d'un fichier _Vu ? »**
 Case **« Interprétation _Vu »** dans **📊 Synthèse** et dans
 l'onglet **Activité**, distincte de **« Identifications validées seulement »**
-(lignes écoutées). Elle relit un `_Vu` déjà produit dans le logiciel externe. Elle
-n'applique pas la procédure de validation Vigie-Chiro. Voir
+(lignes écoutées). Elle relit un `_Vu` déjà produit dans le logiciel
+externe. Voir
 [§8 B](#b--préparer-un-csv-par-nuit-pour-le-logiciel-externe-optionnel) et l'issue
 [#7](https://github.com/kevin-guille/ChiroTool/issues/7).
 
@@ -1245,11 +1238,10 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
 - **Participation multi-nuits** : **📊 Synthèse** n'affiche le menu Nuit
   que s'il y a **plusieurs soirs** (une pose qui passe minuit = une nuit).
   **🌊 CSV nuits** prépare un CSV pour l'ouvrir dans le logiciel externe
-  (voir [§8](#règle-de-la-nuit-ne-plus-la-recasser)). La validation
-  Vigie-Chiro se fait dans le logiciel externe. La Synthèse et l'onglet Activité
+  (voir [§8](#règle-de-la-nuit-ne-plus-la-recasser)). Pour ce type
+  d'analyse, se reporter à ChiroSurf. La Synthèse et l'onglet Activité
   peuvent relire le `_Vu` avec **« Interprétation _Vu »**.
-  La validation contact par contact dans ChiroTool reste disponible, et
-  elle est distincte de la procédure du logiciel externe.
+  La validation contact par contact dans ChiroTool reste disponible.
 - **Bouton 📍 Carte** : si les GPS n’ont jamais été mémorisés pour la session,
   choisissez une fois le point (pick carte ou create/reuse) pour les enregistrer.
 - **SSD / disques EXFAT sous Windows** : le renommage et le TE×10 y sont

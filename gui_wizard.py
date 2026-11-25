@@ -291,7 +291,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
         # Conséquence : le wizard plantait silencieusement à la validation
         # avec AttributeError sur self.serie_var. Restauré ici dans _build_ui.
         self._add_field_label(form, row, "N° série enregistreur",
-                               help="Auto-rempli depuis Mes matériels — modifiable")
+                               help="Auto-rempli depuis Mes matériels, modifiable")
         self.serie_var = ctk.StringVar()
         self.serie_entry = ctk.CTkEntry(form, textvariable=self.serie_var,
                                           placeholder_text="ex: SMU03126",
@@ -465,7 +465,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
                 return
             if not auto.n_site_tadarida:
                 self.err_lbl.configure(
-                    text="✓ Série et date détectées — complète le n° de carré "
+                    text="✓ Série et date détectées : complète le n° de carré "
                          "et le point (liste ou points récents).",
                     text_color=("#bf8700", "#d29922"))
             else:
@@ -517,7 +517,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
             tag = "autre obs." if not ap.get("is_mine", True) else "carte"
             self.err_lbl.configure(
                 text=(f"✓ Point actif ({tag}) : carré {ap.get('numero')} · "
-                      f"{ap.get('point')} — vérifie le passage."),
+                      f"{ap.get('point')}. Vérifie le passage."),
                 text_color=("#2ea043", "#3fb950"))
         except Exception:
             pass
@@ -542,7 +542,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
                 self._on_recent_loaded(pts)
             else:
                 self._set_recent_menu(
-                    ["(token API requis — ou choisis un point sur la carte)"])
+                    ["(token API requis, ou choisis un point sur la carte)"])
             return
 
         def _worker():
@@ -641,7 +641,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
 
     def _on_recent_loaded(self, pts):
         if not pts:
-            self._set_recent_menu(["(aucun point — crée-en un sur la carte)"])
+            self._set_recent_menu(["(aucun point : crée-en un sur la carte)"])
             return
         self._recent_points = pts
         self._refresh_recent_labels()
@@ -650,7 +650,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
         if not self._safe_widget(self._recent_menu):
             return
         self._recent_label_map = {}
-        values = ["— choisir un point récent —"]
+        values = ["(choisir un point récent)"]
         for p in self._recent_points:
             label = self._label_for_recent(p)
             self._recent_label_map[label] = p
@@ -790,7 +790,7 @@ class SessionMetaWizard(ctk.CTkToplevel):
             )
             self.err_lbl.configure(
                 text=f"✓ Carré {p.get('numero')} · point {p.get('point')} "
-                     f"({origin}) — renseigne le passage.",
+                     f"({origin}). Renseigne le passage.",
                 text_color=("#2ea043", "#3fb950"))
         except Exception:
             pass

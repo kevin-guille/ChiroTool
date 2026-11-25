@@ -1,5 +1,5 @@
 """
-scan.py — scanner de dossiers de sessions chiroptères.
+scan.py : scanner de dossiers de sessions chiroptères.
 
 Usage :
     python scan.py [dossier-racine]

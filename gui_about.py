@@ -137,7 +137,7 @@ class AboutDialog(ctk.CTkToplevel):
         self._linked_label(
             body, 9,
             text=f"Licence {LICENSE_NAME}",
-            sub="Code source ouvert — usage et contributions libres",
+            sub="Code source ouvert, usage et contributions libres",
             url=LICENSE_URL,
             link_label="Texte de la licence",
         )
@@ -327,7 +327,7 @@ class AboutDialog(ctk.CTkToplevel):
                 else:
                     self.after(0, lambda: self._show_update_result(
                         f"✓ Tu es à jour (version {__version__} ; "
-                        f"dernière publiée : {latest_tag or '—'})",
+                        f"dernière publiée : {latest_tag or '-'})",
                         is_error=False))
             except Exception as e:
                 self.after(0, lambda: self._show_update_result(

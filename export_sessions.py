@@ -469,7 +469,7 @@ def _write_text(path: Path, content: str) -> None:
 
 def _build_readme(plan: ExportPlan, result_stats: dict) -> str:
     lines = [
-        "ChiroTool — paquet d'export de sessions",
+        "ChiroTool : paquet d'export de sessions",
         "======================================",
         "",
         f"Créé le        : {plan.created_at}",
@@ -507,8 +507,8 @@ def _build_readme(plan: ExportPlan, result_stats: dict) -> str:
         "",
         "Fichiers de contrôle",
         "--------------------",
-        "  export_manifest.json — inventaire machine-readable",
-        "  EXPORT_README.txt    — ce fichier",
+        "  export_manifest.json : inventaire machine-readable",
+        "  EXPORT_README.txt    : ce fichier",
         "",
         f"Résultat copie : {result_stats.get('n_copied', 0)} copiés, "
         f"{result_stats.get('n_skipped', 0)} ignorés, "

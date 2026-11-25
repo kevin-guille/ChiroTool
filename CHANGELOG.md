@@ -3,6 +3,26 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
+## [Non publié]
+
+Sur `main`, pas dans l'exe 0.8.5.
+
+### Modifié
+
+- **Libellés** : plus de tiret cadratin ni demi-cadratin dans les textes
+  de l'application, du journal, de l'aide en ligne de commande, du
+  tutoriel, du README et de la page Pages. Titres de fenêtres en
+  « Préparation · nuit ». Menus « (à renseigner) », « (choisir un point
+  récent) », « (national) ». Couverture « 0 à 25 % » (la valeur envoyée
+  au portail ne change pas).
+- **Validation et logiciel externe** : la validation Vigie-Chiro n'est
+  plus décrite. Une seule phrase : « Pour ce type d'analyse, se reporter
+  à ChiroSurf. » Le fonctionnement interne du logiciel externe n'est plus
+  détaillé. La validation contact par contact et l'envoi des
+  identifications restent dans ChiroTool.
+- Le PDF du tutoriel est régénéré. `docs/sitemap.xml` date la page et le
+  PDF au 2026-11-25.
+
 ## [0.8.5] - 2026-10-26
 
 `version.py` = `0.8.5` (build 2026-10-26). **Release GitHub Latest**
@@ -299,12 +319,11 @@ du suivi livrée ; fermeture de l'exe et historique live restent ouverts.
   (2026-09-19). SHA-256 `14C620BC40BC1E2DB9059653B6830E5B107A1726DCF0107DB3D16BD4123B19AE`.
   Note : [`docs/RELEASE_v0.8.1.md`](docs/RELEASE_v0.8.1.md).
 
-## [0.8.0] — 2026-09-06
+## [0.8.0] - 2026-09-06
 
 Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7) : relecture
 d'un fichier `_Vu` produit dans le logiciel externe, dans la Synthèse **et** l'onglet
-Activité (bandes de confiance Tadarida). Ce n'est pas la procédure de
-validation Vigie-Chiro. Issue [#4](https://github.com/kevin-guille/ChiroTool/issues/4) :
+Activité (bandes de confiance Tadarida). Issue [#4](https://github.com/kevin-guille/ChiroTool/issues/4) :
 TE×10 Titley, tout le son. Exe reconstruit le 2026-09-08 et le 2026-09-09
 (version inchangée). **Publiée** GitHub le 2026-09-09 en pre-release
 ([v0.8.0](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.0),
@@ -320,7 +339,7 @@ Bilan issues : SPEC §0.1 (#4) et §0.2 (#7).
   atteint la bande qui couvre 75 % des contacts de l'espèce, toute
   l'espèce est retenue ; sinon, seulement les bandes qui contiennent un
   contact écouté. « Identifications validées seulement » reste les lignes
-  écoutées. SPEC P8. La procédure de validation Vigie-Chiro se fait dans le logiciel externe.
+  écoutées. SPEC P8.
 - **Activité, même relecture** (issue #7 / P8, rebuild 2026-09-09) :
   même case que la Synthèse (`iter_mnhn_contacts`). Distinct de « Validés
   humains seulement ». Sans `_Vu`, rappel dans la barre de statut.
@@ -367,7 +386,7 @@ Bilan issues : SPEC §0.1 (#4) et §0.2 (#7).
   (2026-09-09). Remplacée par [v0.8.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.1)
   (Latest).
 
-## [0.7.2] — 2026-09-01
+## [0.7.2] - 2026-09-01
 
 Correctifs terrain après 0.7.0 / pre-release 0.7.1
 ([#7](https://github.com/kevin-guille/ChiroTool/issues/7)).
@@ -393,7 +412,7 @@ Correctifs terrain après 0.7.0 / pre-release 0.7.1
 - SPEC D12 (règle de nuit, anti-patterns) ; tutoriel §8/§9/FAQ ; README ;
   landing ; note [`docs/RELEASE_v0.7.2.md`](docs/RELEASE_v0.7.2.md).
 
-## [0.7.1] — 2026-08-31
+## [0.7.1] - 2026-08-31
 
 Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7)
 (Benjamin : liaison avec le logiciel externe).
@@ -401,10 +420,9 @@ Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7)
 ### Corrigé
 
 - **Ouvrir le CSV** (fenêtre nuits) : le CSV est copié à côté des WAV
-  (`Data_k/` sinon `Data/`) avant lancement. Le logiciel externe (version 4.x) glob
-  `*.{wav,mp3}` dans le dossier du tableur ; un CSV isolé dans
-  `chirosurf/` faisait planter le script de démarrage (Tcl
-  *no files matched glob pattern*). S'il n'y a aucun WAV, l'ouverture
+  (`Data_k/` sinon `Data/`) avant lancement. Un CSV isolé dans
+  `chirosurf/`, sans les sons, ne s'ouvrait pas
+  (*no files matched glob pattern*). S'il n'y a aucun WAV, l'ouverture
   est refusée avec un message clair (nuit déjà nettoyée).
 - **`_Vu` hors ChiroTool** : reconnaissance de `Nuit1_`, `Nuit_1_` et
   `Nuit_1-` ; un `_Vu` collé dans `chirosurf/` ou écrit par le logiciel externe
@@ -423,7 +441,7 @@ Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7)
 - Note de pre-release [`docs/RELEASE_v0.7.1.md`](docs/RELEASE_v0.7.1.md)
   (SHA-256 de l'exe).
 
-## [0.7.0] — 2026-08-30
+## [0.7.0] - 2026-08-30
 
 Retours issues [#4](https://github.com/kevin-guille/ChiroTool/issues/4),
 [#5](https://github.com/kevin-guille/ChiroTool/issues/5),
@@ -444,7 +462,7 @@ Retours issues [#4](https://github.com/kevin-guille/ChiroTool/issues/4),
   **Optionnel** : préparer l'ouverture dans le logiciel externe, pas une validation
   faite par ChiroTool. Distinct de la Synthèse.
 - **Activité** : filtres **Chiros seulement** et **Taxons observateur** ;
-  lecture des CSV `_Vu` (issue #4.9–10).
+  lecture des CSV `_Vu` (issue #4.9 et #4.10).
 - **Titley Swift / Ranger** (issue #4) : noms usine `YYYY-MM-DD HH-MM-SS`
   (espace ou underscore, ± n° d'enregistreur) lus au renommage ; TE×10
   incrémente l'heure des tranches ; **Préparer s'arrête** si aucun nom
@@ -484,7 +502,7 @@ Retours issues [#4](https://github.com/kevin-guille/ChiroTool/issues/4),
 - Dates Jeanne : Summary multi-jours → WAV ; participation périmée non réutilisée.
 - Nuit biologique : coupure midi ; sélecteur Synthèse (Nuit 1 / toutes).
 
-## [0.6.0] — 2026-08-07
+## [0.6.0] - 2026-08-07
 
 Issue [#3](https://github.com/kevin-guille/ChiroTool/issues/3) (retours terrain)
 + SPEC [`docs/SPEC_v06_parcours.md`](docs/SPEC_v06_parcours.md).
@@ -547,7 +565,7 @@ dans une instance.
   n'alimente pas l'envoi Vigie-Chiro aujourd'hui).
 - Modes export formalisés Léger / Travail / Complet.
 
-## [0.5.0] — 2026-07-19
+## [0.5.0] - 2026-07-19
 
 Voir la [release GitHub](https://github.com/kevin-guille/ChiroTool/releases) et
 le message de tag `v0.5.0` (token sécurisé, nettoyage renforcé, envoi des

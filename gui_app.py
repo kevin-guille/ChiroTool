@@ -425,9 +425,9 @@ class ChiroToolApp(ctk.CTk):
             "Mise à jour disponible",
             f"✨ Une nouvelle version de ChiroTool est disponible : {tag}{pre}\n"
             f"(tu utilises la version {__version__}).\n\n"
-            f"  • Oui — ouvrir la page de téléchargement\n"
-            f"  • Non — plus tard\n"
-            f"  • Annuler — ignorer cette version\n",
+            f"  • Oui : ouvrir la page de téléchargement\n"
+            f"  • Non : plus tard\n"
+            f"  • Annuler : ignorer cette version\n",
             parent=self,
         )
         if resp is True:
@@ -732,7 +732,7 @@ class ChiroToolApp(ctk.CTk):
     def _run_batch_serial(self, phase: str, sessions: list):
         """Lance le batch en série : une session traitée, puis la suivante."""
         from gui_runner import RunDialog
-        title = f"Batch {phase} — {len(sessions)} session(s)"
+        title = f"Batch {phase} · {len(sessions)} session(s)"
         # On met le compteur (i/N) dans le titre live, et on chaîne les phases
         # via un worker qui itère sur les sessions.
 
@@ -755,7 +755,7 @@ class ChiroToolApp(ctk.CTk):
             for i, s in enumerate(sessions, 1):
                 log("")
                 log(f"────────  Session {i}/{total} : {s.name}  ────────")
-                _log.info("Batch %s : session %d/%d START — %s",
+                _log.info("Batch %s : session %d/%d START : %s",
                           phase, i, total, s.name)
                 if progress:
                     progress(i - 1, total, f"session {i}/{total}")
@@ -786,7 +786,7 @@ class ChiroToolApp(ctk.CTk):
                         break
                 except Exception as e:
                     log(f"⚠ Erreur sur {s.name} : {e}")
-                    _log.exception("Batch %s : session %d/%d EXCEPTION — %s",
+                    _log.exception("Batch %s : session %d/%d EXCEPTION : %s",
                                     phase, i, total, s.name)
                     results.append({"session": s.name, "session_obj": s,
                                      "error": str(e)})
@@ -853,7 +853,7 @@ class ChiroToolApp(ctk.CTk):
 
         token = load_token()
         if not token:
-            log("⚠ token API absent — wait/fetch impossible")
+            log("⚠ token API absent, wait/fetch impossible")
             return
 
         # Lock pour interleaver les logs proprement
@@ -928,7 +928,7 @@ class ChiroToolApp(ctk.CTk):
                               f"wait/fetch {n_done[0]}/{total}")
 
         log("")
-        log(f"✓ Phase 2 terminée — {n_done[0]}/{total} sessions finalisées")
+        log(f"✓ Phase 2 terminée : {n_done[0]}/{total} sessions finalisées")
 
     @staticmethod
     def _meta_is_complete(meta) -> bool:
@@ -1584,7 +1584,7 @@ class ChiroToolApp(ctk.CTk):
             ("Chemin", str(s.path)),
             ("Noms WAV", self._naming_summary(s)),
             ("Sample rates échantillonnés",
-             ", ".join(f"{sr/1000:.1f} kHz" for sr in s.sr_samples) or "—"),
+             ", ".join(f"{sr/1000:.1f} kHz" for sr in s.sr_samples) or "-"),
             ("Time-expanded ?",
              "oui (TE probable)" if s.looks_time_expanded else
              "non (brut)" if s.looks_time_expanded is False else "indéterminé"),
@@ -1605,7 +1605,7 @@ class ChiroToolApp(ctk.CTk):
                 extra.append(f"T {sm.temp_start:.0f}→{sm.temp_end:.0f}°C")
             if sm.lat:
                 extra.append(f"GPS {sm.lat:.4f},{sm.lon:.4f}")
-            rows.append(("Summary details", "  ·  ".join(extra) or "—"))
+            rows.append(("Summary details", "  ·  ".join(extra) or "-"))
 
         for i, (k, v) in enumerate(rows):
             ctk.CTkLabel(meta_frame, text=k,
@@ -1702,7 +1702,7 @@ class ChiroToolApp(ctk.CTk):
             )
             if pending:
                 repair_tip = (
-                    "⏳ Participation connue mais xlsx absent — diagnostique "
+                    "⏳ Participation connue mais xlsx absent : diagnostique "
                     "et réaligne l'état avec le serveur (une nuit)."
                 )
             _btn("🔧 Vérifier / Réparer", lambda: self._run_repair(s),
@@ -1713,9 +1713,9 @@ class ChiroToolApp(ctk.CTk):
         has_obs = find_observations_xlsx(s.path) is not None
         if has_obs:
             _btn("🔍 Valider", lambda: self._open_validation_view(s),
-                 "Validation contact par contact dans ChiroTool, distincte "
-                 "de la procédure du logiciel externe. Ouvrir le son lance le logiciel "
-                 "externe (écoute seulement).", accent="#1f6feb")
+                 "Validation contact par contact dans ChiroTool (optionnelle). "
+                 "Ouvrir le son lance le logiciel externe configuré "
+                 "pour l'écoute.", accent="#1f6feb")
         # Nettoyer à droite de Valider (issue #4.5) : on identifie d'abord,
         # on purge ensuite. Le bouton reste grisé tant que Tadarida n'a pas
         # rendu le tableur.
@@ -1819,7 +1819,7 @@ class ChiroToolApp(ctk.CTk):
             parts.append(f"{s.n_wav_raw} bruts")
         if s.n_wav_unknown:
             parts.append(f"{s.n_wav_unknown} inconnus")
-        return "  ·  ".join(parts) if parts else "—"
+        return "  ·  ".join(parts) if parts else "-"
 
     def _next_step_name(self, s: SessionState) -> str:
         """Retourne le nom de la prochaine étape logique : prep / upload / cleanup / done.
@@ -1973,7 +1973,7 @@ class ChiroToolApp(ctk.CTk):
         except Exception:
             pass
         worker = run_prep(s.path, meta, dry_run=False, force=False)
-        dlg = RunDialog(self, title=f"Préparation — {s.name}",
+        dlg = RunDialog(self, title=f"Préparation · {s.name}",
                         worker=worker, on_done=self._after_phase_done)
         self._run_dialogs[f"prep:{s.path}"] = dlg
 
@@ -2016,7 +2016,7 @@ class ChiroToolApp(ctk.CTk):
 
         dry_dialog = RunDialog(
             self,
-            title=f"Diagnostic — {s.name}",
+            title=f"Diagnostic · {s.name}",
             worker=dry,
             on_done=_after_diag,
         )
@@ -2057,7 +2057,7 @@ class ChiroToolApp(ctk.CTk):
             )
             if auth_issue:
                 messagebox.showwarning(
-                    "Diagnostic — token / API",
+                    "Diagnostic : token / API",
                     f"Session : {s.name}\n\n"
                     f"{formatted}\n\n"
                     "Aucune correction automatique (listing serveur impossible).\n"
@@ -2094,12 +2094,12 @@ class ChiroToolApp(ctk.CTk):
                 f"  → pas de re-upload massif proposé ; voir le journal"
             )
         elif diag.get("coverage_ok"):
-            cov = f"OK — {n_loc} locaux tous en ligne"
+            cov = f"OK : {n_loc} locaux tous en ligne"
             if extra_n:
-                cov += f"\n  ({extra_n} encore sur serveur hors Data_k — souvent nettoyage)"
+                cov += f"\n  ({extra_n} encore sur serveur hors Data_k, souvent nettoyage)"
         else:
             cov = (
-                f"incomplète — {missing_n} fichier(s) encore dans Data_k "
+                f"incomplète : {missing_n} fichier(s) encore dans Data_k "
                 f"absents du serveur\n"
                 f"  (local {n_loc} · serveur listé {n_srv})"
             )
@@ -2121,7 +2121,7 @@ class ChiroToolApp(ctk.CTk):
             "tu n'as pas validé) ?"
         )
         if not messagebox.askyesno(
-            "Diagnostic — continuer ?",
+            "Diagnostic : continuer ?",
             summary,
             default=messagebox.YES,
         ):
@@ -2275,7 +2275,7 @@ class ChiroToolApp(ctk.CTk):
         )
         dlg = RunDialog(
             self,
-            title=f"Réparation — {s.name}",
+            title=f"Réparation · {s.name}",
             worker=worker,
             on_done=self._after_phase_done,
         )
@@ -2380,7 +2380,7 @@ class ChiroToolApp(ctk.CTk):
             return
         worker = run_upload_flow(s.path, meta, token, dry_run=False,
                                    participation_payload=participation_payload)
-        dlg = RunDialog(self, title=f"Upload + Tadarida — {s.name}",
+        dlg = RunDialog(self, title=f"Upload + Tadarida · {s.name}",
                         worker=worker, on_done=self._after_phase_done)
         self._run_dialogs[key] = dlg
 
@@ -2416,7 +2416,7 @@ class ChiroToolApp(ctk.CTk):
                 return
             self._confirm_and_run_cleanup(s, meta, result["stats"])
 
-        dry_dialog = RunDialog(self, title=f"Analyse du nettoyage — {s.name}",
+        dry_dialog = RunDialog(self, title=f"Analyse du nettoyage · {s.name}",
                                worker=dry, on_done=_after_dry)
         self._run_dialogs[f"cleanup-dry:{s.path}"] = dry_dialog
 
@@ -2432,7 +2432,7 @@ class ChiroToolApp(ctk.CTk):
         pct = (n_del / n_tot * 100) if n_tot else 0.0
         t = self.settings
         mass = pct > 80
-        warn = ("\n\n⚠ Proportion inhabituellement élevée (> 80 %) — vérifie tes "
+        warn = ("\n\n⚠ Proportion inhabituellement élevée (> 80 %). Vérifie tes "
                 "seuils dans Préférences.") if mass else ""
         if not messagebox.askyesno(
             "Confirmer la suppression",
@@ -2454,7 +2454,7 @@ class ChiroToolApp(ctk.CTk):
         if mass:
             if not messagebox.askyesno(
                 "Suppression de masse",
-                f"{n_del} des {n_tot} fichiers ({pct:.0f} %) seraient supprimés — "
+                f"{n_del} des {n_tot} fichiers ({pct:.0f} %) seraient supprimés, "
                 "c'est beaucoup.\n\n"
                 "Si c'est bien voulu (nuit quasi exclusivement du bruit), confirme "
                 "explicitement.\nSinon, annule et ajuste tes seuils dans Préférences.\n\n"
@@ -2476,7 +2476,7 @@ class ChiroToolApp(ctk.CTk):
                 except Exception:
                     pass
 
-        dlg = RunDialog(self, title=f"Nettoyage — {s.name}",
+        dlg = RunDialog(self, title=f"Nettoyage · {s.name}",
                         worker=worker, on_done=_on_cleanup_done)
         self._run_dialogs[f"cleanup:{s.path}"] = dlg
 
@@ -2566,13 +2566,12 @@ class ChiroToolApp(ctk.CTk):
             font=ctk.CTkFont(size=14, weight="bold"), anchor="w",
         ).pack(fill="x", padx=14, pady=(12, 4))
         ctk.CTkLabel(
-            dlg, text="La validation Vigie-Chiro se fait dans le logiciel externe, "
-                      "pas dans ChiroTool. Coupure à midi : le matin du 17 "
-                      "reste la nuit du 16. Ouvrir le CSV copie le "
-                      "CSV à côté des WAV (Data_k) : le logiciel externe (version 4.x) cherche "
-                      "les sons dans le même dossier que le tableur. Un _Vu "
-                      "déjà produit (Nuit_1_…, dossier des CSV ou Data_k/) est "
-                      "reconnu. Le récapitulatif ChiroTool, c'est Synthèse.",
+            dlg, text="Coupure à midi : le matin du 17 reste la nuit du 16. "
+                      "Ouvrir le CSV le copie à côté des WAV (Data_k), "
+                      "dans le même dossier que les sons. Un _Vu déjà "
+                      "produit (Nuit_1_…, dossier des CSV ou Data_k/) est "
+                      "reconnu. Le récapitulatif ChiroTool, c'est Synthèse. "
+                      "Pour ce type d'analyse, se reporter à ChiroSurf.",
             font=ctk.CTkFont(size=11), text_color=("gray40", "gray70"),
             wraplength=600, anchor="w", justify="left",
         ).pack(fill="x", padx=14, pady=(0, 8))
@@ -2646,8 +2645,8 @@ class ChiroToolApp(ctk.CTk):
                 if not has or not p.is_file():
                     messagebox.showinfo(
                         "Pas encore de _Vu",
-                        "Ouvrez d'abord le CSV dans le logiciel externe et faites-y "
-                        "la validation. Le _Vu apparaît à côté du CSV "
+                        "Ouvrez d'abord le CSV dans le logiciel externe. "
+                        "Le _Vu apparaît à côté du CSV "
                         "(dans Data_k/ après ouverture depuis ChiroTool).",
                         parent=dlg,
                     )
@@ -3012,14 +3011,14 @@ class ChiroToolApp(ctk.CTk):
 
         _section("Session")
         _kv("Nom", s.name)
-        _kv("Campagne", s.campaign or "—")
+        _kv("Campagne", s.campaign or "-")
         _kv("Chemin", str(s.path), mono=True)
 
         _section("Flags")
-        _kv("renamed", "✓ oui" if s.flag_renamed else "— non")
-        _kv("TE×10 fait", "✓ oui" if s.flag_te10_done else "— non")
-        _kv("analysé (xlsx)", "✓ oui" if s.flag_analyzed else "— non")
-        _kv("nettoyé", "✓ oui" if s.flag_cleaned else "— non")
+        _kv("renamed", "✓ oui" if s.flag_renamed else "non")
+        _kv("TE×10 fait", "✓ oui" if s.flag_te10_done else "non")
+        _kv("analysé (xlsx)", "✓ oui" if s.flag_analyzed else "non")
+        _kv("nettoyé", "✓ oui" if s.flag_cleaned else "non")
 
         _section("Volumétrie")
         _kv("Nb WAV", f"{s.n_wav:,}".replace(",", " "))
@@ -3028,7 +3027,7 @@ class ChiroToolApp(ctk.CTk):
             gb = s.total_bytes / (1024 ** 3)
             _kv("Taille totale", f"{gb:.2f} GB  ({mb:.0f} MB)")
         else:
-            _kv("Taille totale", "—")
+            _kv("Taille totale", "-")
 
         # Manifest complet si dispo
         try:
@@ -3037,7 +3036,7 @@ class ChiroToolApp(ctk.CTk):
             if m:
                 _section("Manifest")
                 _kv("Schema version", str(m.schema_version or "?"))
-                _kv("Canonical name", m.canonical_name or "—", mono=True)
+                _kv("Canonical name", m.canonical_name or "-", mono=True)
                 _kv("N° actions", str(len(m.actions or [])))
                 if m.meta:
                     meta = m.meta

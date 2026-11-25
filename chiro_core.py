@@ -1190,7 +1190,7 @@ def summary_vs_wav_warning(
         f"{_fmt_short_dt(summary.end_dt)}) ne correspond pas aux WAV du "
         f"dossier ({_fmt_short_dt(wav_min)} → {_fmt_short_dt(wav_end)}).\n\n"
         "Les fichiers WAV font foi. Cause fréquente : carte SD non formatée "
-        "entre deux nuits — le Summary accumule l'ancienne pose.\n\n"
+        "entre deux nuits : le Summary accumule l'ancienne pose.\n\n"
         "La date retenue est celle des WAV. Vérifiez les températures "
         "(le Summary peut mélanger plusieurs nuits)."
     )

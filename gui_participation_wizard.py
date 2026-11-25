@@ -44,7 +44,7 @@ from vigiechiro_enums import (
 # un choix conscient. Sans elle, les menus défaultaient sur la 1re valeur et une
 # participation validée sans y toucher publiait des métadonnées FAUSSES et
 # irrécupérables sur le serveur national.
-_UNSET = "— à renseigner —"
+_UNSET = "(à renseigner)"
 
 
 class ParticipationWizard(ctk.CTkToplevel):
@@ -556,7 +556,7 @@ class ParticipationWizard(ctk.CTkToplevel):
                 self._dates_hint.configure(
                     text="⚠ Summary ≠ WAV (carte SD souvent non formatée : "
                          "l'ancienne nuit reste dans le Summary). Dates prises "
-                         "sur les fichiers. Vérifiez les T° — elles peuvent "
+                         "sur les fichiers. Vérifiez les T° : elles peuvent "
                          "mélanger plusieurs nuits.",
                     text_color=("#b45309", "#fbbf24"),
                 )
@@ -706,7 +706,7 @@ class ParticipationWizard(ctk.CTkToplevel):
             temp_deb, temp_fin,
         )
 
-        # Vent / couverture : optionnels. La sentinelle « — à renseigner — »
+        # Vent / couverture : optionnels. La sentinelle « (à renseigner) »
         # n'est PAS convertie en valeur inventée (from_label → None) et n'est
         # PAS bloquante — l'utilisateur peut compléter plus tard sur le portail.
         vent = vent_from_label(self.vent_label_var.get())
@@ -774,7 +774,7 @@ class ParticipationWizard(ctk.CTkToplevel):
                 "Le Summary.txt ne correspond pas aux WAV de ce dossier "
                 "(carte SD souvent non formatée entre deux nuits : "
                 "l'ancienne pose reste dans le Summary).\n\n"
-                "Les dates affichées viennent des fichiers WAV — ce sont "
+                "Les dates affichées viennent des fichiers WAV : ce sont "
                 "eux qui font foi. Vérifiez aussi les températures, puis "
                 "continuez ?",
                 parent=self,

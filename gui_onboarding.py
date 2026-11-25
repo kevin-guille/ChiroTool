@@ -190,7 +190,7 @@ class OnboardingWizard(ctk.CTkToplevel):
     # =========================================================================
 
     def _render_step_token(self):
-        self.header_title.configure(text="🔑  Étape 1/3 — Token Vigie-Chiro")
+        self.header_title.configure(text="🔑  Étape 1/3 · Token Vigie-Chiro")
         self.header_sub.configure(
             text="Permet à l'app de créer des participations et uploader tes enregistrements.")
 
@@ -235,7 +235,7 @@ class OnboardingWizard(ctk.CTkToplevel):
                 self.clipboard_append(JS_COMMAND)
                 self.update()
                 self.token_status_lbl.configure(
-                    text="✓ commande copiée — colle-la dans la Console DevTools (F12)",
+                    text="✓ commande copiée, colle-la dans la Console DevTools (F12)",
                     text_color=("#2ea043", "#3fb950"),
                 )
             except Exception:
@@ -296,7 +296,7 @@ class OnboardingWizard(ctk.CTkToplevel):
                 if client.ping():
                     me = client.me()
                     pseudo = me.get("pseudo") or me.get("email") or "?"
-                    msg = f"✓ token valide — connecté en tant que {pseudo}"
+                    msg = f"✓ token valide, connecté en tant que {pseudo}"
                     color = ("#2ea043", "#3fb950")
                     self.token_validated = True
                 else:
@@ -336,7 +336,7 @@ class OnboardingWizard(ctk.CTkToplevel):
     # =========================================================================
 
     def _render_step_workspace(self):
-        self.header_title.configure(text="📁  Étape 2/3 — Dossier de travail")
+        self.header_title.configure(text="📁  Étape 2/3 · Dossier de travail")
         self.header_sub.configure(
             text="Racine des campagnes, là où tu déposes tes dossiers de nuits.")
 
@@ -427,9 +427,9 @@ class OnboardingWizard(ctk.CTkToplevel):
     # =========================================================================
 
     def _render_step_materiels(self):
-        self.header_title.configure(text="🎛️  Étape 3/3 — Ton parc matériel")
+        self.header_title.configure(text="🎛️  Étape 3/3 · Ton parc matériel")
         self.header_sub.configure(
-            text="Enregistreurs et micros utilisés — pour pré-remplir les wizards.")
+            text="Enregistreurs et micros utilisés, pour pré-remplir les wizards.")
 
         explanation = ctk.CTkLabel(
             self.body,

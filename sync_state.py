@@ -33,8 +33,8 @@ SYNC_ERROR = "error"
 SYNC_LABELS = {
     SYNC_PENDING: "Validé, pas encore envoyé",
     SYNC_SYNCED: "Envoyé à Vigie-Chiro",
-    SYNC_MODIFIED: "Modifié depuis l'envoi — à renvoyer",
-    SYNC_TO_RETRACT: "Effacé ici — reste sur le serveur",
+    SYNC_MODIFIED: "Modifié depuis l'envoi, à renvoyer",
+    SYNC_TO_RETRACT: "Effacé ici, reste sur le serveur",
     SYNC_ERROR: "Échec de l'envoi",
 }
 

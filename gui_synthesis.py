@@ -38,7 +38,7 @@ GROUP_LABELS = {
 }
 
 # Menu « milieu dominant » (habitats grossiers du référentiel + option national).
-_HABITAT_NATIONAL = "— (national)"
+_HABITAT_NATIONAL = "(national)"
 _HABITAT_LABELS = {
     "Foret": "Forêt", "Agricole": "Agricole", "Urbain": "Urbain",
     "Riviere": "Rivière", "Agricole-Foret": "Agricole / Forêt",
@@ -81,7 +81,7 @@ class SynthesisView(ctk.CTkToplevel):
         self._habitat = None                        # milieu dominant (choix utilisateur)
 
         title_extra = f" · nuit {prefer_vu_night}" if prefer_vu_night else ""
-        self.title(f"Synthèse — {self.session_path.name}{title_extra}")
+        self.title(f"Synthèse · {self.session_path.name}{title_extra}")
         self.geometry("820x700")
         self.minsize(640, 480)
         from gui_windowing import bind_modal
@@ -111,7 +111,7 @@ class SynthesisView(ctk.CTkToplevel):
         header.grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 4))
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            header, text=f"📊  Synthèse — {self.session_path.name}",
+            header, text=f"📊  Synthèse · {self.session_path.name}",
             font=ctk.CTkFont(size=16, weight="bold"), anchor="w",
         ).grid(row=0, column=0, sticky="w")
 
@@ -124,7 +124,7 @@ class SynthesisView(ctk.CTkToplevel):
         self._night_var = ctk.StringVar(value="")
         self._night_menu = ctk.CTkOptionMenu(
             self.night_row, variable=self._night_var, width=340,
-            values=["—"], command=self._on_night_change,
+            values=["-"], command=self._on_night_change,
             font=ctk.CTkFont(size=12),
         )
         self._night_menu.pack(side="left", padx=(6, 0))
@@ -303,7 +303,7 @@ class SynthesisView(ctk.CTkToplevel):
             return
         self._night_key = key
         extra = f" · nuit {key}" if key else ""
-        self.title(f"Synthèse — {self.session_path.name}{extra}")
+        self.title(f"Synthèse · {self.session_path.name}{extra}")
         self._apply_night_source()
 
     def _apply_night_source(self):
@@ -448,8 +448,8 @@ class SynthesisView(ctk.CTkToplevel):
     def _activity_cell(self, s) -> str:
         a = s.get("activite")
         if not a:
-            return "—" if s.get("groupe") == "chiros" else ""
-        txt = a.get("classe") or "—"
+            return "-" if s.get("groupe") == "chiros" else ""
+        txt = a.get("classe") or "-"
         if not a.get("fiable"):
             txt += "  (indicatif)"
         return txt
@@ -504,7 +504,7 @@ class SynthesisView(ctk.CTkToplevel):
             if g not in order:
                 parts.append(f"{GROUP_LABELS.get(g, g)} : {by_group[g]}")
         self.summary_lbl.configure(
-            text="Par groupe —  " + ("   ·   ".join(parts) if parts else "aucun contact"))
+            text="Par groupe :  " + ("   ·   ".join(parts) if parts else "aucun contact"))
 
         val = res.get("validated_contacts", 0)
         src = getattr(self, "_source_label", "") or ""
@@ -523,9 +523,8 @@ class SynthesisView(ctk.CTkToplevel):
         mnhn_warn = ""
         if res.get("method") == "mnhn" and getattr(self, "_mnhn_xlsx_warning", False):
             mnhn_warn = (
-                " Source tableur : cette relecture vise un fichier _Vu produit "
-                "dans le logiciel externe. La validation contact par contact dans "
-                "ChiroTool n'est pas la procédure Vigie-Chiro. "
+                " Source tableur : cette relecture est prévue pour un fichier _Vu "
+                "produit dans le logiciel externe. "
             )
         mnhn_empty = (
             res.get("method") == "mnhn" and not species
@@ -533,8 +532,7 @@ class SynthesisView(ctk.CTkToplevel):
         if mnhn_empty:
             self.note_lbl.configure(text=(
                 "Aucun contact écouté dans cette source. Rien à relire. "
-                "La validation Vigie-Chiro se fait dans le logiciel externe, qui "
-                "produit le _Vu."
+                "Pour ce type d'analyse, se reporter à ChiroSurf."
                 + mnhn_warn))
         elif self._mixed_nights:
             extra = ""
@@ -553,14 +551,14 @@ class SynthesisView(ctk.CTkToplevel):
             if res.get("method") == "mnhn":
                 prefix = (
                     "Relecture d'un fichier _Vu produit dans le logiciel externe "
-                    "(bandes de confiance Tadarida). Ce n'est pas la "
-                    "procédure de validation Vigie-Chiro. Une ligne verte = "
-                    "au moins un contact écouté. "
+                    "(bandes de confiance Tadarida). Une ligne verte = "
+                    "au moins un contact écouté. Pour ce type d'analyse, "
+                    "se reporter à ChiroSurf. "
                     + mnhn_warn
                 )
             self.note_lbl.configure(text=(
                 prefix
-                + f"Activité — référentiel : {self._context_label()} (unité : {UNITE}). "
+                + f"Activité, référentiel : {self._context_label()} (unité : {UNITE}). "
                 "Aide à l'interprétation espèce par espèce : ne pas comparer les "
                 "contacts entre espèces ; une classe n'est pas un niveau d'enjeu ; "
                 "valable sous réserve du protocole (matériel conforme, micro < 6 m, "
@@ -570,9 +568,9 @@ class SynthesisView(ctk.CTkToplevel):
             if res.get("method") == "mnhn":
                 note = (
                     "Relecture d'un fichier _Vu produit dans le logiciel externe "
-                    "(bandes de confiance Tadarida). Ce n'est pas la "
-                    "procédure de validation Vigie-Chiro. Une ligne verte = "
-                    "au moins un contact écouté."
+                    "(bandes de confiance Tadarida). Une ligne verte = "
+                    "au moins un contact écouté. Pour ce type d'analyse, "
+                    "se reporter à ChiroSurf."
                     + mnhn_warn
                 )
             self.note_lbl.configure(text=note)

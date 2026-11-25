@@ -433,7 +433,7 @@
       <p class="lead-c">
         Sur une nuit Point Fixe, le parcours manuel enchaîne renommage, TE×10, portail,
         upload de centaines de WAV, attente Tadarida, tableur et nettoyage.
-        Sur une campagne de dizaines de contrats, ce sont des journées perdues —
+        Sur une campagne de dizaines de contrats, ce sont des journées perdues,
         et des erreurs faciles.
       </p>
       <div class="chips">
@@ -445,7 +445,7 @@
 
     <div class="cmp">
       <div class="card before">
-        <h3>Avant — le workflow manuel</h3>
+        <h3>Avant : le workflow manuel</h3>
         <ul>
           <li>LupasRename pour renommer les WAV</li>
           <li>Kaleidoscope pour l’expansion temporelle</li>
@@ -464,14 +464,14 @@
           <li>Participation + upload via l’API (reprise)</li>
           <li>Suivi automatique de l’analyse Tadarida</li>
           <li>Nettoyage avec aperçu et garde-fous</li>
-          <li>Graphes et synthèse de campagne (validation Vigie-Chiro : logiciel externe)</li>
+          <li>Graphes et synthèse de campagne</li>
           <li>Registre multi-sites centralisé</li>
         </ul>
       </div>
     </div>
 
     <div class="disclaimer">
-      ⚠️ <strong>Outil indépendant</strong> — ChiroTool utilise l’API publique Vigie-Chiro
+      ⚠️ <strong>Outil indépendant</strong> : ChiroTool utilise l’API publique Vigie-Chiro
       mais <strong>n’est pas un outil officiel du MNHN</strong>. Vos fichiers restent sur
       votre poste ; le token ne quitte pas votre machine hors appels API légitimes.
     </div>
@@ -487,12 +487,12 @@
     <div class="stats">
       <div class="stat"><span class="n">A→Z</span><span class="l">chaîne complète automatisée</span></div>
       <div class="stat"><span class="n">3 clics</span><span class="l">Préparer · Upload · Nettoyer</span></div>
-      <div class="stat"><span class="n">3–5×</span><span class="l">upload parallèle</span></div>
+      <div class="stat"><span class="n">3 à 5×</span><span class="l">upload parallèle</span></div>
       <div class="stat"><span class="n">100&nbsp;%</span><span class="l">local · gratuit · open-source</span></div>
     </div>
     <p class="note">
       Estimations indicatives selon le matériel et la connexion. Plus la campagne est grande,
-      plus l’automatisation fait économiser de temps — et d’erreurs de saisie.
+      plus l’automatisation fait économiser de temps, et d’erreurs de saisie.
     </p>
   </div>
 </section>
@@ -509,11 +509,11 @@
 
     <div class="section-head">
       <div class="eyebrow">Ce qui change pour vous</div>
-      <h2>Synthèse ChiroTool. Validation dans le logiciel externe, si vous l’utilisez.</h2>
+      <h2>Synthèse ChiroTool et relecture d’un fichier _Vu.</h2>
       <p class="lead-c">
         La <strong>v0.8</strong> peut relire un fichier <code>_Vu</code> déjà produit
-        dans le logiciel externe (Synthèse et onglet Activité). Ce n’est pas la procédure
-        de validation Vigie-Chiro. Elle découpe aussi les WAV Titley de plus de 5&nbsp;s
+        dans le logiciel externe (Synthèse et onglet Activité). Pour ce type d'analyse,
+        se reporter à ChiroSurf. La v0.8 découpe aussi les WAV Titley de plus de 5&nbsp;s
         en entier. <strong>📊 Synthèse</strong> est le récapitulatif ChiroTool.
         <strong>🌊 CSV nuits</strong> prépare un CSV pour l’ouvrir dans le logiciel externe.
       </p>
@@ -584,7 +584,7 @@
       <div class="f"><div class="ic">🧹</div><h3>Nettoyage par seuils</h3>
         <p>Seuils par groupe (chiros, orthos, micromam, oiseaux), aperçu chiffré et garde-fou mass-delete.</p></div>
       <div class="f"><div class="ic">🔍</div><h3>Validation &amp; envoi</h3>
-        <p>Validation contact par contact, optionnelle et distincte de la procédure du logiciel externe. Envoi des identifications vers le portail.</p></div>
+        <p>Validation contact par contact, optionnelle. Envoi des identifications vers le portail.</p></div>
       <div class="f"><div class="ic">📈</div><h3>Graphes &amp; synthèse</h3>
         <p>Activité horaire et récap ChiroTool, avec choix de nuit. Source xlsx ou <code>_Vu</code>. Case « Interprétation _Vu » pour relire un fichier déjà produit dans le logiciel externe.</p></div>
       <div class="f"><div class="ic">🗂️</div><h3>Registre &amp; export USB</h3>
@@ -609,7 +609,7 @@
       <div class="step"><div class="num">2</div><h3>Upload + Tadarida</h3>
         <p>L'assistant pré-remplit la participation (météo optionnelle). ChiroTool uploade, suit l'analyse et récupère les observations. En cas de coupure&nbsp;: <strong>Vérifier / Réparer</strong> (Tadarida peut partir si les fichiers sont déjà enregistrés).</p></div>
       <div class="step"><div class="num">3</div><h3>Nettoyer &amp; valider</h3>
-        <p>Aperçu des suppressions, synthèse de campagne, validation contact par contact si vous le souhaitez. Pour la procédure Vigie-Chiro, ouvrez la nuit dans le logiciel externe.</p></div>
+        <p>Aperçu des suppressions, synthèse de campagne, validation contact par contact si vous le souhaitez.</p></div>
     </div>
   </div>
 </section>
@@ -623,7 +623,7 @@
     <div class="gal">
       <figure>
         <img src="captures/06-vue-session.png" alt="Ancienne vue de session illustrant Préparer, Upload et Nettoyer ; disposition historique">
-        <figcaption>Vue session — les 3 actions</figcaption>
+        <figcaption>Vue session : les 3 actions</figcaption>
       </figure>
       <figure>
         <img src="captures/09-wizard-participation.png" alt="Assistant de création de participation Vigie-Chiro">
@@ -723,7 +723,7 @@
       (XnView vers <code>YYYYMMDD_HHMMSS.wav</code>).
       Les <strong><code>.wac</code></strong> (SM2 surtout) et <strong><code>.w4v</code></strong>
       ne sont pas décompressés : Kaleidoscope Lite (expansion ×1, sans filtre bruit,
-      un WAV par trigger) puis Préparer dans ChiroTool — même logique que l’AudioMoth
+      un WAV par trigger) puis Préparer dans ChiroTool. Même logique que l’AudioMoth
       <code>T.WAV</code> à expander. Détail dans le
       <a href="ChiroTool-Tutoriel.pdf">tutoriel PDF</a>.
     </p>
@@ -791,7 +791,7 @@
     </div>
     <div class="legal">
       ChiroTool est un outil tiers, libre et indépendant, qui utilise l’API publique Vigie-Chiro.
-      Ce n’est pas un outil officiel du MNHN. © 2026 Kevin Guille — Licence MIT.
+      Ce n’est pas un outil officiel du MNHN. © 2026 Kevin Guille, licence MIT.
     </div>
   </div>
 </footer>

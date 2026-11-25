@@ -214,7 +214,7 @@ class RunDialog(ctk.CTkToplevel):
             if is_wait:
                 try:
                     self.status_lbl.configure(
-                        text="⏳  Tadarida analyse côté serveur — "
+                        text="⏳  Tadarida analyse côté serveur, "
                              "tu peux fermer en arrière-plan.",
                         text_color=("gray35", "gray70"),
                     )
@@ -327,7 +327,7 @@ class RunDialog(ctk.CTkToplevel):
             ok = messagebox.askyesno(
                 "Fermer pendant le traitement ?",
                 "Un traitement est en cours. Fermer cette fenêtre ne l'annulera "
-                "pas — il continuera jusqu'à la fin en arrière-plan.\n\n"
+                "pas : il continuera jusqu'à la fin en arrière-plan.\n\n"
                 "Fermer quand même ?",
                 parent=self,
             )

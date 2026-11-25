@@ -1,16 +1,16 @@
 """
-suivi_write.py — écriture dans le fichier ``Suivi analyse Chiros YYYY.xlsx``.
+suivi_write.py : écriture dans le fichier ``Suivi analyse Chiros YYYY.xlsx``.
 
 Garanties :
 
-  1. **Jamais d'écriture sur un fichier ouvert dans Excel** — on détecte le
+  1. **Jamais d'écriture sur un fichier ouvert dans Excel** : on détecte le
      fichier verrou ``~$<nom>.xlsx`` avant toute action.
   2. **Backup automatique** horodaté dans ``_backups/`` avant chaque écriture,
      rotation des N derniers (défaut 20).
   3. **Écriture atomique** : on écrit dans un .tmp puis ``.replace()``.
   4. **Préserve la structure** : openpyxl conserve formules et mise en forme.
      Une validation de donnée (Data Validation) complexe peut être perdue
-     dans l'écriture — c'est pour ça qu'on garde les backups.
+     dans l'écriture, c'est pour ça qu'on garde les backups.
   5. **Idempotent** : si la ligne recherchée existe et a déjà la valeur
      demandée, aucune écriture.
 

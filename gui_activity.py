@@ -326,7 +326,7 @@ class ActivityPanel(ctk.CTkFrame):
         arrow = "▸" if sec["collapsed"] else "▾"
         ns, nt = sec["n_sel"], sec["n_total"]
         if nt == 0:
-            cnt = "—"
+            cnt = "-"
         elif ns >= nt:
             cnt = "tous"
         else:
@@ -389,7 +389,7 @@ class ActivityPanel(ctk.CTkFrame):
             n = len(sel)
             parts.append(f"{label} : {'tous' if n >= total else n}")
         self.filters_summary_lbl.configure(
-            text=("Actifs —  " + "   ·   ".join(parts)) if parts else "")
+            text=("Actifs :  " + "   ·   ".join(parts)) if parts else "")
 
     def _sync_headers(self):
         """MAJ des compteurs d'en-tête des sections (n_sel) + du résumé, sans

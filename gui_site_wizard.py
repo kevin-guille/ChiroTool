@@ -596,7 +596,7 @@ class AddPointWizard(ctk.CTkToplevel):
     def _on_success(self, site_id: str, name: str, lat: float, lon: float,
                     *, numero: str | None = None, is_mine: bool | None = None):
         self.status_lbl.configure(
-            text=f"✓ Point '{name}' créé — actif pour la préparation",
+            text=f"✓ Point '{name}' créé, actif pour la préparation",
             text_color=("#2ea043", "#3fb950"),
         )
         kwargs = dict(

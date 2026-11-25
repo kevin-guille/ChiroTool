@@ -1,5 +1,5 @@
 """
-rename.py — renommage d'une session et de ses WAV au format canonique.
+rename.py : renommage d'une session et de ses WAV au format canonique.
 
 Prend une session (dossier brut ou déjà partiellement traité) et :
 

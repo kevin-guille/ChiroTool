@@ -41,7 +41,7 @@ def _session_label(s: dict) -> str:
     name = s.get("canonical_name") or s.get("id") or "?"
     # Raccourcir si le nom canonique est déjà très long
     short = name if len(str(name)) <= 42 else str(name)[:39] + "…"
-    return f"{date}  ·  {point}  ·  {pass_s}  —  {short}"
+    return f"{date}  ·  {point}  ·  {pass_s}  ·  {short}"
 
 
 def _group_sessions(sessions: list[dict]) -> dict[str, list[dict]]:
@@ -126,7 +126,7 @@ class ExportSessionsWizard(ctk.CTkToplevel):
         self._include_data_k = ctk.BooleanVar(value=True)
         self._include_data = ctk.BooleanVar(value=False)
         self._dest_var = ctk.StringVar(value="")
-        self._size_var = ctk.StringVar(value="Estimation : —")
+        self._size_var = ctk.StringVar(value="Estimation : -")
         self._count_var = ctk.StringVar(value="0 nuit(s) sélectionnée(s)")
         self._plan_cache = None
         self._estimate_after_id = None
@@ -177,7 +177,7 @@ class ExportSessionsWizard(ctk.CTkToplevel):
         ).grid(row=0, column=0, padx=(12, 8), pady=10, sticky="w")
 
         chk_k = ctk.CTkCheckBox(
-            opts, text="Data_k (TE×10) — recommandé",
+            opts, text="Data_k (TE×10), recommandé",
             variable=self._include_data_k,
             command=self._schedule_estimate,
         )
@@ -513,7 +513,7 @@ class ExportSessionsWizard(ctk.CTkToplevel):
         self._estimate_after_id = None
         sessions = self._selected_sessions()
         if not sessions:
-            self._size_var.set("Estimation : —")
+            self._size_var.set("Estimation : -")
             self._plan_cache = None
             return
         if not self._include_data_k.get() and not self._include_data.get():

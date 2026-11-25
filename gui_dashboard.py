@@ -150,7 +150,7 @@ class DashboardPanel(ctk.CTkFrame):
     # --- Carte 1 : saison en cours par contrat ---------------------------
 
     def _build_card_season(self, parent, row: int, year: int):
-        card = self._card_frame(parent, row, f"🌙  Saison {year} — progression par contrat")
+        card = self._card_frame(parent, row, f"🌙  Saison {year} : progression par contrat")
 
         data = self._fetch_season_per_contract(year)
         if not data:
@@ -181,7 +181,7 @@ class DashboardPanel(ctk.CTkFrame):
                 n = counts.get(p, 0)
                 color = ("#2ea043", "#3fb950") if n > 0 \
                     else ("gray80", "gray35")
-                txt = f"Pass{p} ✓ ({n})" if n > 0 else f"Pass{p} —"
+                txt = f"Pass{p} ✓ ({n})" if n > 0 else f"Pass{p} -"
                 ctk.CTkLabel(
                     passes_line, text=txt,
                     font=ctk.CTkFont(size=10, weight="bold"),

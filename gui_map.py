@@ -50,11 +50,11 @@ TILE_SERVERS = {
     # renvoie alors une image « Access blocked » (en-tête x-blocked).
     "OSM (OpenStreetMap)": (
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png", 19),
-    "IGN — Photos aériennes": (
+    "IGN · Photos aériennes": (
         "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
         "&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg"
         "&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}", 19),
-    "IGN — Plan topo": (
+    "IGN · Plan topo": (
         "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
         "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png"
         "&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}", 18),
@@ -74,8 +74,8 @@ DEFAULT_TILE = "OSM (OpenStreetMap)"
 # Mention de licence, affichée sur la carte. Obligatoire pour les tuiles OSM.
 TILE_ATTRIBUTION = {
     "OSM (OpenStreetMap)": "© OpenStreetMap",
-    "IGN — Photos aériennes": "© IGN",
-    "IGN — Plan topo": "© IGN",
+    "IGN · Photos aériennes": "© IGN",
+    "IGN · Plan topo": "© IGN",
     "Satellite (Esri)": "© Esri",
     "OpenTopoMap (topo)": "© OpenStreetMap, OpenTopoMap",
 }
@@ -1524,7 +1524,7 @@ class MapPanel(ctk.CTkFrame):
         num = site.get("numero") or "?"
         name = pt.get("nom") or "?"
         self.status_lbl.configure(
-            text=(f"✓ Point #{num} · '{name}' actif — "
+            text=(f"✓ Point #{num} · '{name}' actif : "
                   f"dépose les WAV puis « Préparer »"),
             text_color=("#2ea043", "#3fb950"),
         )
@@ -1535,7 +1535,7 @@ class MapPanel(ctk.CTkFrame):
             f"Prochaine étape :\n"
             f"  1. Dépose tes WAV dans un dossier de session\n"
             f"  2. Scanner → sélectionner la session\n"
-            f"  3. « ▶ Préparer » — le carré et le point seront "
+            f"  3. « ▶ Préparer » : le carré et le point seront "
             f"préremplis dans l'assistant de métadonnées.",
         )
         self._close_point_popup()
@@ -2120,7 +2120,7 @@ class MapPanel(ctk.CTkFrame):
             except Exception:
                 pass
         self.status_lbl.configure(
-            text=(f"📍 {len(near)} point(s) à moins de {PICK_RADIUS_KM:.0f} km — "
+            text=(f"📍 {len(near)} point(s) à moins de {PICK_RADIUS_KM:.0f} km : "
                   f"clic marqueur ou ➕ Ajouter un point"),
             text_color=("#1f6feb", "#58a6ff"),
         )
@@ -2561,7 +2561,7 @@ class MapPanel(ctk.CTkFrame):
             num_disp = digits.zfill(6) if digits else str(numero)
         where = f"#{num_disp} · " if num_disp else ""
         suite = (
-            f"✓ Point {where}'{point_name}' actif — "
+            f"✓ Point {where}'{point_name}' actif : "
             f"dépose les WAV puis « Préparer »"
         )
 
@@ -2639,7 +2639,7 @@ class MapPanel(ctk.CTkFrame):
         ok = self._resolve_focus_from_session(session, self._focus_campaign_paths)
         if not ok:
             self.status_lbl.configure(
-                text="📍 Coordonnées inconnues — chargement des sites, "
+                text="📍 Coordonnées inconnues : chargement des sites, "
                      "ou choisissez le point une fois sur la carte",
                 text_color=("#bf8700", "#d29922"),
             )

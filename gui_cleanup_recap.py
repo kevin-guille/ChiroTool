@@ -70,7 +70,7 @@ class CleanupRecapDialog(ctk.CTkToplevel):
     def __init__(self, master, session_path: Path):
         super().__init__(master)
         self.session_path = Path(session_path)
-        self.title(f"Nettoyage — {self.session_path.name}")
+        self.title(f"Nettoyage · {self.session_path.name}")
         self.geometry("680x560")
         self.minsize(560, 480)
         from gui_windowing import bind_modal
@@ -119,7 +119,7 @@ class CleanupRecapDialog(ctk.CTkToplevel):
         if not stats_path.is_file():
             ctk.CTkLabel(
                 self.body,
-                text="(pas de _stats_before_cleanup.json — la session n'a pas été nettoyée.)",
+                text="(pas de _stats_before_cleanup.json : la session n'a pas été nettoyée.)",
                 font=ctk.CTkFont(size=12, slant="italic"),
                 text_color=("gray50", "gray60"),
             ).grid(row=0, column=0, pady=40)

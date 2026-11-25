@@ -1,5 +1,5 @@
 """
-cleanup.py — nettoyage post-Tadarida.
+cleanup.py : nettoyage post-Tadarida.
 
 Lit le fichier d'observations ``participation-<id>-observations*.xlsx`` (ou
 ``.csv``) déposé dans une session, applique des seuils **par groupe

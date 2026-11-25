@@ -71,7 +71,7 @@ class AutocompleteEntry(ctk.CTkEntry):
         self._list.delete(0, "end")
         self._values = []
         for code, label in items:
-            self._list.insert("end", f"{code}   —   {label}" if label else code)
+            self._list.insert("end", f"{code}   ·   {label}" if label else code)
             self._values.append(code)
         self._list.configure(height=min(len(items), self._max))
         try:

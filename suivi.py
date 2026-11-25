@@ -1,5 +1,5 @@
 """
-suivi.py — lecture du fichier "Suivi analyse Chiros YYYY.xlsx"
+suivi.py : lecture du fichier "Suivi analyse Chiros YYYY.xlsx"
 
 Expose une API simple pour :
   - lister les contrats (nom + nb de lignes)

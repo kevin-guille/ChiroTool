@@ -1,5 +1,5 @@
 """
-vigiechiro_api.py — client Python **lecture + écriture** pour l'API Vigie-Chiro.
+vigiechiro_api.py : client Python **lecture + écriture** pour l'API Vigie-Chiro.
 
 Base URL : https://vigiechiro.herokuapp.com
 Source  : https://github.com/Scille/vigiechiro-api (backend Eve/Flask)
@@ -824,7 +824,7 @@ class VigieChiroClient:
             if lib in index and index[lib] != tid:
                 warnings.warn(
                     f"taxon : libelle_court {lib!r} en double "
-                    f"(_id {index[lib]} vs {tid}) — 1re occurrence conservée",
+                    f"(_id {index[lib]} vs {tid}), 1re occurrence conservée",
                     stacklevel=2)
                 continue
             index.setdefault(lib, tid)
@@ -1948,7 +1948,7 @@ def main() -> int:
         help="enregistre un token dans le stockage sécurisé (saisie masquée)")
     p_save.add_argument(
         "token", nargs="?", default=None,
-        help="DÉPRÉCIÉ — laisse vide : le token sera demandé en saisie masquée "
+        help="DÉPRÉCIÉ. Laisse vide : le token sera demandé en saisie masquée "
              "(ou via un pipe / la variable VIGIECHIRO_TOKEN). Le passer ici "
              "l'expose dans l'historique du shell.")
 

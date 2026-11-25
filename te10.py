@@ -1,5 +1,5 @@
 """
-te10.py — remplacement local de Kaleidoscope (point fixe, TE×10).
+te10.py : remplacement local de Kaleidoscope (point fixe, TE×10).
 
 Reproduit le comportement observé de Kaleidoscope Free sur nos enregistrements :
 
@@ -267,7 +267,7 @@ def process_folder(
                 progress(0, 100, "TE×10 (Rust)")
 
             try:
-                log.info("RUST process_folder START (%d segments attendus) — "
+                log.info("RUST process_folder START (%d segments attendus). "
                          "si aucune ligne 'DONE' ne suit, le crash est NATIF "
                          "(extension Rust)", total_expected)
                 stats = chirotool_fast.process_folder(

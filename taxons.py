@@ -115,7 +115,7 @@ def _load_official_table(path: Path = _DEFAULT_CSV) -> None:
     _TABLE_LOADED = True
     if not path.is_file():
         import logging as _log
-        _log.warning("taxons : CSV officiel introuvable (%s) — "
+        _log.warning("taxons : CSV officiel introuvable (%s), "
                       "classification en mode fallback préfixe uniquement.", path)
         return
 
@@ -154,7 +154,7 @@ def _load_official_table(path: Path = _DEFAULT_CSV) -> None:
 
     if not _OFFICIAL_TABLE:
         _log.warning("taxons : CSV officiel illisible ou colonnes inattendues "
-                      "(%s) — classification en mode fallback préfixe.", path)
+                      "(%s), classification en mode fallback préfixe.", path)
 
 
 def reload_official_table(path: Path | None = None) -> int:

@@ -498,10 +498,10 @@ class RegistryPanel(ctk.CTkFrame):
 
         # Vues rapides
         ctk.CTkLabel(bar, text="Vue :").grid(row=0, column=5, padx=(8, 4))
-        self.quick_view_var = ctk.StringVar(value="—")
+        self.quick_view_var = ctk.StringVar(value="(aucune)")
         self.quick_view_menu = ctk.CTkOptionMenu(
             bar, variable=self.quick_view_var, width=150, height=28,
-            values=["—"],
+            values=["(aucune)"],
             command=self._on_quick_view,
         )
         self.quick_view_menu.grid(row=0, column=6, padx=(0, 10))
@@ -657,11 +657,11 @@ class RegistryPanel(ctk.CTkFrame):
         if not self.registry:
             return
         views = self.registry.saved_views()
-        names = ["—"] + [v["name"] for v in views]
+        names = ["(aucune)"] + [v["name"] for v in views]
         self.quick_view_menu.configure(values=names)
 
     def _on_quick_view(self, name: str):
-        if name == "—":
+        if name == "(aucune)":
             self.year_var.set("Toutes")
             self.etat_var.set("Tous")
             self.search_var.set("")
@@ -1074,7 +1074,7 @@ class RegistryPanel(ctk.CTkFrame):
         if n_groups == 0 and n_orphans == 0:
             messagebox.showinfo(
                 "Pas de doublons",
-                "Le registre est déjà propre — aucun doublon ni orpheline détectée.")
+                "Le registre est déjà propre : aucun doublon ni orpheline détectée.")
             return
 
         # Construit le détail
@@ -1095,7 +1095,7 @@ class RegistryPanel(ctk.CTkFrame):
             f"{n_orphans} entrée(s) orpheline(s) (sans site/point/date) seront retirées.\n\n"
             + "\n".join(details_lines) +
             "\n\nConfirmer le nettoyage ?\n"
-            "(La meilleure entrée de chaque groupe est conservée — celle dont "
+            "(La meilleure entrée de chaque groupe est conservée : celle dont "
             "le dossier existe sur disque, avec les flags les plus avancés.)"
         )
         if not messagebox.askyesno("Nettoyer les doublons ?", msg):
