@@ -1107,9 +1107,10 @@ class RegistryPanel(ctk.CTkFrame):
                 extra += f"  • site {k[0]} / {k[1]} / Pass{k[2]} / {k[3]}\n"
         if n_archived:
             extra += (
-                f"\n{n_archived} ligne(s) d'un dossier disparu (renommé hors "
-                "de ChiroTool ou par une version précédente) seront "
-                "archivées, pas supprimées"
+                f"\n{n_archived} ligne(s) d'un dossier disparu alors que son "
+                "dossier de campagne est là (renommé hors de ChiroTool ou "
+                "par une version précédente) seront archivées, pas "
+                "supprimées"
                 + (f" ; {n_moved} commentaire(s) repris par la nuit renommée"
                    if n_moved else "")
                 + ". Filtre « archivées » pour les revoir.\n")

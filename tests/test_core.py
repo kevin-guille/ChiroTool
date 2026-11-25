@@ -8972,7 +8972,7 @@ class TestSmallGains:
             rep = r.deduplicate(dry_run=False)
             assert rep["archived_orphans"] == 1
             assert r.get_session("SD1")["archived"] == 1      # gardée, cachée
-            assert r.get_session(renamed.name)["commentaires"] == "batterie faible"
+            assert r.get_session(renamed.name)["commentaires"] ==                 "(repris de « SD1 ») batterie faible"
         finally:
             r.close()
 
@@ -9135,6 +9135,167 @@ class TestActivitySpeed:
         assert harvest_vu_sidecars(sess) == []
         assert not any(n.endswith(".wav") for n in calls)
         assert not (sess / CHIROSURF_DIRNAME).exists()   # pas de dossier vide
+
+
+class TestReview5:
+    """Relecture des fonctions ajoutées depuis rc.1."""
+
+    def _app(self, monkeypatch, sessions, running=()):
+        from types import SimpleNamespace
+        import gui_app
+        monkeypatch.setattr(gui_app, "load_token", lambda: "T" * 32)
+        started = []
+        monkeypatch.setattr(gui_app.threading, "Thread",
+                            lambda target, daemon=True: SimpleNamespace(
+                                start=lambda: started.append(target)))
+        app = SimpleNamespace(
+            sessions=sessions, _notices={}, _analysis_seen={},
+            _treatment_running_on=lambda p: p in running,
+            after=lambda ms, fn: None)
+        return app, started
+
+    def _night(self, name, **flags):
+        from types import SimpleNamespace
+        base = dict(flag_pending_fetch=True, flag_analyzed=False,
+                    flag_cleaned=False, has_stats_snapshot=False)
+        base.update(flags)
+        return SimpleNamespace(name=name, path=Path(name), **base)
+
+    def test_cleaned_nights_are_not_polled_newest_first(self, monkeypatch):
+        import gui_app
+        nights = [self._night("20250601_a", flag_cleaned=True),
+                  self._night("20250602_b", has_stats_snapshot=True),
+                  self._night("20260601_c"), self._night("20260624_d")]
+        app, started = self._app(monkeypatch, nights)
+        seen = []
+        monkeypatch.setattr(gui_app, "check_pending_analyses",
+                            lambda items, tok: seen.extend(items) or [])
+        gui_app.ChiroToolApp._poll_pending_analyses_once(app)
+        started[0]()
+        assert [n for n, _p in seen] == ["20260624_d", "20260601_c"]
+
+    def test_one_pass_at_a_time(self, monkeypatch):
+        import gui_app
+        app, started = self._app(monkeypatch, [self._night("20260624_d")])
+        gui_app.ChiroToolApp._poll_pending_analyses_once(app)
+        gui_app.ChiroToolApp._poll_pending_analyses_once(app)
+        assert len(started) == 1
+
+    def test_manifest_cleaned_night_is_skipped(self, tmp_path, monkeypatch):
+        import gui_app
+        from manifest import Manifest
+        p = tmp_path / "nuit"
+        m = Manifest.load_or_create(p)
+        m.set_meta(vigiechiro_participation_id="P1")
+        m.flags["cleaned"] = True
+        m.save(p)
+
+        class Client:
+            def __init__(self, *a, **k):
+                pass
+
+            def participation_status(self, pid):
+                raise AssertionError("nuit nettoyée interrogée")
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", Client)
+        assert gui_app.check_pending_analyses([("nuit", p)], "T" * 32) == []
+
+    def test_expired_token_during_a_pass_raises_the_banner(self, monkeypatch):
+        import gui_app
+        app, _ = self._app(monkeypatch, [])
+        checked = []
+        app._check_token_async = lambda: checked.append(1)
+        app._set_notice = lambda *a, **k: None
+        app._clear_notice = lambda *a, **k: None
+        gui_app.ChiroToolApp._on_pending_analyses(app, [{"token_expired": True}])
+        assert checked == [1] and app._analysis_poll_running is False
+
+    def test_downloaded_night_leaves_the_banner(self, tmp_path, monkeypatch):
+        import gui_app
+        app, _ = self._app(monkeypatch, [])
+        calls = []
+        app._set_notice = lambda key, text, **k: calls.append(("set", key, text))
+        app._clear_notice = lambda key: calls.append(("clear", key))
+        a, b = tmp_path / "20260601_a", tmp_path / "20260624_b"
+        a.mkdir()
+        b.mkdir()
+        gui_app.ChiroToolApp._on_pending_analyses(app, [
+            {"name": a.name, "path": str(a), "participation_id": "PA",
+             "etat": "FINI"}])
+        gui_app.ChiroToolApp._on_pending_analyses(app, [
+            {"name": b.name, "path": str(b), "participation_id": "PB",
+             "etat": "FINI"}])
+        assert a.name in calls[-1][2] and b.name in calls[-1][2]   # cumulées
+        (a / "participation-PA-observations.xlsx").write_bytes(b"")
+        gui_app.ChiroToolApp._on_pending_analyses(app, [])
+        assert a.name not in calls[-1][2] and b.name in calls[-1][2]
+
+    def test_unplugged_disk_is_not_archived(self, tmp_path):
+        from registry import Registry
+        r = Registry(tmp_path / "ws")
+        try:
+            r.upsert_session({"id": "SD1", "n_wav": 12,
+                              "path": str(tmp_path / "disque_absent" / "SD1"),
+                              "commentaires": "à garder visible"})
+            rep = r.deduplicate(dry_run=False)
+            assert rep["archived_orphans"] == 0
+            assert r.get_session("SD1")["archived"] == 0
+        finally:
+            r.close()
+
+    def test_annotated_night_is_never_the_twin(self, tmp_path):
+        from registry import Registry
+        camp = tmp_path / "camp"
+        other = camp / "20260601_site130286_Z1_Pass1_enr02"
+        other.mkdir(parents=True)
+        r = Registry(tmp_path / "ws")
+        try:
+            r.upsert_session({"id": "SD1", "path": str(camp / "SD1"),
+                              "n_wav": 12, "commentaires": "batterie faible Z5"})
+            r.upsert_session({"id": other.name, "path": str(other),
+                              "n_wav": 12, "commentaires": "RAS"})
+            rep = r.deduplicate(dry_run=False)
+            assert rep["moved_orphans"] == 0 and rep["archived_orphans"] == 1
+            assert r.get_session(other.name)["commentaires"] == "RAS"
+        finally:
+            r.close()
+
+    def test_failed_prep_still_shows_what_was_done(self, tmp_path,
+                                                   monkeypatch):
+        import pipeline
+        from gui_runner import run_prep
+        monkeypatch.setattr(pipeline, "run_phase_prep", lambda *a, **k: {
+            "error": "TE×10 : disque plein",
+            "steps": [{"step": "rename", "executed": 12, "n_planned": 12},
+                      {"step": "te10", "written": 0, "errors": 1}]})
+        lines: list[str] = []
+        run_prep(tmp_path, _lot1_meta("Z5"))(lines.append, None)
+        text = "\n".join(lines)
+        assert "rename : 12 OK" in text and "te10" not in text
+
+    def test_new_focus_clears_the_previous_star(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        import gui_map
+        cleared = []
+        panel = SimpleNamespace(
+            _focus_state={"lat": 1.0, "lon": 2.0}, _current_focus=(1.0, 2.0),
+            _resolve_focus_from_session=lambda s, c: False,
+            _fetch_focus_site_async=lambda s: True,
+            _clear_focus_marker_overlays=lambda: cleared.append(1),
+            status_lbl=SimpleNamespace(configure=lambda **k: None))
+        gui_map.MapPanel.focus_on_session(panel, tmp_path / "autre_nuit")
+        assert panel._focus_state is None and cleared == [1]
+
+    def test_stale_site_id_still_finds_the_point(self, tmp_path, monkeypatch):
+        import gui_map
+        monkeypatch.setattr(gui_map, "_remember_external_site_id",
+                            lambda sid: (_ for _ in ()).throw(AssertionError))
+        panel, sess, shown, _ = TestMapFocusFromSession._panel(
+            self, tmp_path, "Z5")
+        panel._sites_cache = []                 # premier lancement
+        panel._resolve_focus_from_session = lambda s, c: False
+        gui_map.MapPanel._on_focus_site_fetched(
+            panel, sess, TestMapFocusFromSession.RAW, "260155", "Z5", None)
+        assert (shown[0]["lat"], shown[0]["lon"]) == (45.12, 4.9)
 
 
 class TestPrepActionLines:

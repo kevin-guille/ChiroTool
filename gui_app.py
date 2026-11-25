@@ -71,6 +71,21 @@ ANALYSIS_POLL_EVERY_MS = 600_000
 ANALYSIS_POLL_MAX = 30
 
 
+def _has_observations_table(path) -> bool:
+    """Un tableur d'observations est-il déjà à la racine de la nuit ?"""
+    try:
+        with os.scandir(path) as it:
+            for e in it:
+                low = e.name.lower()
+                if (low.startswith("participation-") and "observations" in low
+                        and low.endswith((".xlsx", ".csv"))
+                        and "_cleanup" not in low):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def check_pending_analyses(items, token: str) -> list[dict]:
     """État Tadarida des nuits ``[(nom, chemin)]`` (fil de travail).
 
@@ -86,6 +101,10 @@ def check_pending_analyses(items, token: str) -> list[dict]:
         try:
             m = Manifest.load(Path(path))
             pid = (m.meta or {}).get("vigiechiro_participation_id") if m else None
+            # Nuit déjà analysée ou nettoyée selon son manifest : rien à
+            # annoncer, même si le tableur a été supprimé.
+            if m is not None and (m.is_done("analyze") or m.is_done("cleanup")):
+                pid = None
         except Exception:
             pid = None
         if not pid:
@@ -93,6 +112,7 @@ def check_pending_analyses(items, token: str) -> list[dict]:
         try:
             st = client.participation_status(pid)
         except TokenExpiredError:
+            out.append({"token_expired": True})
             break
         except Exception:
             continue
@@ -736,26 +756,43 @@ class ChiroToolApp(ctk.CTk):
         token = load_token()
         if not token or "token" in self._notices:
             return
-        pending = [
-            s for s in self.sessions
-            if getattr(s, "flag_pending_fetch", False)
-            and not getattr(s, "flag_analyzed", False)
-            and not self._treatment_running_on(s.path)
-        ][:ANALYSIS_POLL_MAX]
+        if getattr(self, "_analysis_poll_running", False):
+            return   # le passage précédent n'est pas fini (portail lent)
+        # Nuit nettoyée : analysée depuis longtemps, tableur souvent
+        # supprimé exprès. Plus récentes d'abord (noms en AAAAMMJJ) : la
+        # nuit envoyée hier passe avant les anciennes.
+        pending = sorted(
+            (s for s in self.sessions
+             if getattr(s, "flag_pending_fetch", False)
+             and not getattr(s, "flag_analyzed", False)
+             and not getattr(s, "flag_cleaned", False)
+             and not getattr(s, "has_stats_snapshot", False)
+             and not self._treatment_running_on(s.path)),
+            key=lambda s: s.name, reverse=True)[:ANALYSIS_POLL_MAX]
         if not pending:
             return
         items = [(s.name, s.path) for s in pending]
+        self._analysis_poll_running = True
 
         def _worker():
-            results = check_pending_analyses(items, token)
+            try:
+                results = check_pending_analyses(items, token)
+            except Exception:
+                results = []
             try:
                 self.after(0, lambda: self._on_pending_analyses(results))
             except Exception:
-                pass
+                self._analysis_poll_running = False
 
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_pending_analyses(self, results: list[dict]) -> None:
+        self._analysis_poll_running = False
+        if any(r.get("token_expired") for r in results):
+            self._check_token_async()   # bandeau « jeton expiré »
+            results = [r for r in results if not r.get("token_expired")]
+        done_waiting: dict[str, str] = getattr(self, "_analysis_done_waiting", {})
+        self._analysis_done_waiting = done_waiting
         done, failed = [], []
         for r in results:
             pid, etat = r.get("participation_id"), r.get("etat") or ""
@@ -766,6 +803,23 @@ class ChiroToolApp(ctk.CTk):
                 done.append(r["name"])
             elif etat in ("ERREUR", "ERROR"):
                 failed.append(r)
+        by_name = {r["name"]: r.get("path") for r in results}
+        for name in done:
+            done_waiting[name] = by_name.get(name) or ""
+        # Une nuit dont le tableur est arrivé entre-temps (Upload relancé)
+        # sort de l'annonce ; les autres restent, d'un passage à l'autre.
+        for name, path in list(done_waiting.items()):
+            if path and _has_observations_table(path):
+                done_waiting.pop(name, None)
+        done = sorted(done_waiting, reverse=True)
+        if not done:
+            self._clear_notice("analysis_done")
+        # Même liste qu'au passage précédent : pas de nouveau bandeau (s'il a
+        # été fermé avec ✕, il ne revient que pour une nouvelle nuit).
+        if tuple(done) == getattr(self, "_analysis_done_shown", ()):
+            done = []
+        else:
+            self._analysis_done_shown = tuple(done)
         if done:
             names = ", ".join(done[:3]) + (
                 f" et {len(done) - 3} autre(s)" if len(done) > 3 else "")
@@ -2864,7 +2918,16 @@ class ChiroToolApp(ctk.CTk):
             if participation_payload is None:
                 return  # utilisateur a annulé
 
-        if not messagebox.askyesno(
+        if already_sent:
+            confirm_ok = messagebox.askyesno(
+                "Récupérer les résultats",
+                f"Session : {s.name}\n"
+                "Cette nuit est déjà envoyée : rien ne repart. ChiroTool "
+                "attend la fin de l'analyse Tadarida si besoin, puis "
+                "télécharge le tableur.\n\nContinuer ?")
+            if not confirm_ok:
+                return
+        elif not messagebox.askyesno(
             "Confirmer l'upload",
             f"Session : {s.name}\n"
             f"Cette action va :\n"

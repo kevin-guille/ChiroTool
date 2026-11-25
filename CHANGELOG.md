@@ -26,6 +26,28 @@ avec l'onglet Activité accéléré.
 
 ### Confort et suivi
 
+- **Relecture du suivi et des doublons** :
+  - une nuit nettoyée (ou analysée selon son manifest) n'est plus
+    annoncée « Analyse terminée » parce que son tableur a été supprimé ;
+  - les nuits les plus récentes sont vérifiées d'abord, un seul passage
+    à la fois ; un jeton expiré en cours de passage fait apparaître son
+    bandeau ;
+  - l'annonce garde toutes les nuits à télécharger et retire celles dont
+    le tableur est arrivé ; fermée, elle ne revient que pour une nouvelle
+    nuit ;
+  - relancer « ☁ Upload » sur une nuit déjà envoyée affiche « rien ne
+    repart » au lieu de la confirmation d'envoi ;
+  - « Nettoyer les doublons » n'archive plus les nuits d'un disque
+    débranché (dossier de campagne absent), ne verse plus un commentaire
+    sur une nuit déjà annotée, et indique l'origine du commentaire repris ;
+  - fiche d'un point : la liste défile dès qu'elle dépasse la place,
+    même sous 10 nuits ;
+  - « 📍 Carte » : l'étoile de la nuit précédente disparaît pendant la
+    recherche, un identifiant de carré périmé retrouve quand même le
+    point, et mon carré n'est plus noté comme étranger au premier
+    lancement ;
+  - Préparer en échec affiche encore ce qui a été fait (WAV renommés).
+
 - **Scan environ 80 fois plus rapide** : la recherche du Summary, des
   tableurs, de `Data`/`Data_k` interrogeait le disque une fois par WAV.
   Le nom est maintenant lu d'abord, le disque ensuite. Mesuré sur un vrai

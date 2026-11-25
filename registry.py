@@ -730,7 +730,11 @@ class Registry:
         if not path:
             return False
         try:
-            return not Path(path).is_dir()
+            # Le dossier parent (campagne) doit être là : sinon c'est un
+            # disque débranché ou une campagne déplacée, pas un renommage.
+            # Archiver ces lignes les cacherait au rebranchement.
+            return (Path(path).parent.is_dir()
+                    and not Path(path).is_dir())
         except OSError:
             return False
 
@@ -739,7 +743,9 @@ class Registry:
         """La nuit renommée qui correspond à une ligne orpheline, ou None.
 
         Une seule candidate : même dossier parent, dossier présent, même
-        nombre de WAV (non nul), pas encore servie. Sinon on ne devine pas.
+        nombre de WAV (non nul), sans commentaire ni colonne personnalisée
+        (une nuit déjà annotée n'est pas une nuit qu'on vient de renommer),
+        pas encore servie. Sinon on ne devine pas.
         """
         try:
             n_wav = int(orphan.get("n_wav") or 0)
@@ -758,6 +764,10 @@ class Registry:
             p = d.get("session_path") or ""
             if not p or d["id"] in used or d.get("source") == "server":
                 continue
+            if (d.get("commentaires") or "").strip() or any(
+                    v not in (None, "") for v in
+                    load_custom_fields(d.get("custom_fields")).values()):
+                continue
             try:
                 if Path(p).parent != parent or not Path(p).is_dir():
                     continue
@@ -774,7 +784,9 @@ class Registry:
         oc = (orphan.get("commentaires") or "").strip()
         tc = (twin.get("commentaires") or "").strip()
         if oc and oc not in tc:
-            fields["commentaires"] = f"{tc}\n---\n{oc}" if tc else oc
+            # Origine visible : on sait d'où vient la note.
+            note = f"(repris de « {orphan['id']} ») {oc}"
+            fields["commentaires"] = f"{tc}\n---\n{note}" if tc else note
         cf = load_custom_fields(twin.get("custom_fields"))
         changed = False
         for k, v in load_custom_fields(orphan.get("custom_fields")).items():

@@ -1848,9 +1848,17 @@ class MapPanel(ctk.CTkFrame):
             # 10 nuits : en dessous, tout est visible d'un coup.
             years = {str(s.get("date_debut") or "????")[:4] for s in sessions}
             approx_h = 26 * len(sessions) + 20 * len(years)
-            if len(sessions) > 10:
+            # Place disponible sous l'en-tête (~190 px) : au-delà, la liste
+            # défile au lieu d'être coupée (petit écran, bandeaux affichés).
+            try:
+                _scale = float(popup._get_window_scaling()) or 1.0
+                room_list = int(self.map.winfo_height() / _scale) - 220
+            except Exception:
+                room_list = 400
+            if len(sessions) > 10 or approx_h > max(120, room_list):
                 body_container = ctk.CTkScrollableFrame(
-                    frame, fg_color="transparent", height=min(300, approx_h))
+                    frame, fg_color="transparent",
+                    height=max(120, min(300, approx_h, room_list)))
             else:
                 # height=1 : sans ça, CTkFrame garde 200 px de hauteur
                 # minimale et laisse un vide sous la liste.
@@ -3105,6 +3113,13 @@ class MapPanel(ctk.CTkFrame):
         self._focus_campaign_paths = list(campaign_session_paths or [])
         ok = self._resolve_focus_from_session(session, self._focus_campaign_paths)
         if not ok:
+            # Ne pas laisser le ★ de la nuit précédente pendant la recherche.
+            self._focus_state = None
+            self._current_focus = None
+            try:
+                self._clear_focus_marker_overlays()
+            except Exception:
+                pass
             # Le carré de la nuit n'est pas sur la carte (carré d'un autre
             # observateur, ou pas encore chargé) : une requête au portail,
             # pour cette nuit seulement.
@@ -3228,15 +3243,35 @@ class MapPanel(ctk.CTkFrame):
             known[entry["id"]]["points"] = entry["points"]
         else:
             sites.append(entry)
+            # Retenu comme carré d'un autre observateur seulement si mes
+            # carrés sont connus (sinon, au premier lancement, mon propre
+            # carré serait noté étranger).
+            mine_known = any(s.get("is_mine") for s in self._sites_cache or [])
             self._sites_cache = sites
-            try:
-                _remember_external_site_id(entry["id"])
-            except Exception:
-                pass
+            if mine_known:
+                try:
+                    _remember_external_site_id(entry["id"])
+                except Exception:
+                    pass
         if self._resolve_focus_from_session(session,
                                             self._focus_campaign_paths):
             self._show_focus(force=True)
             return
+        # Identifiant de carré périmé dans le manifest (carré retrouvé par
+        # son numéro) : le point est cherché directement dans la réponse.
+        for pt in entry.get("points") or []:
+            if str(pt.get("nom") or "").upper() == point:
+                from pathlib import Path as _P
+                self._focus_state = {
+                    "lat": float(pt["lat"]), "lon": float(pt["lon"]),
+                    "label": f"{point} · carré {numero}",
+                    "campaign": [], "numero": numero, "point": point,
+                    "session_name": _P(getattr(session, "path", None)
+                                       or session).name,
+                    "n_nights": 1,
+                }
+                self._show_focus(force=True)
+                return
         centre = square_centre_from_raw(raw)
         if centre is None:
             self.status_lbl.configure(
