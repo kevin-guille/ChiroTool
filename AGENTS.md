@@ -41,6 +41,10 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
 
 ## Version et git
 
+- Auteur unique : Kevin Guille. Aucun trailer d'attribution
+  (Co-Authored-By, « Generated with … ») dans les commits, tags, PR,
+  releases ou notes de version. Aucun outil ni agent n'apparaît comme
+  contributeur.
 - Stable publiée : tag GitHub Latest `v0.8.5` (2026-10-26).
   Le tag pointe sur `fc44307`. L'asset a été remplacé le 2026-10-27.
   Il correspond au commit `331c7f6` (tuiles OSM), pas à l'arbre du tag.

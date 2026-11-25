@@ -1696,10 +1696,11 @@ def run_phase_fetch(session: Path, token: str | None, force: bool = False,
 
     # Si déjà un xlsx "participation-…-observations.xlsx", skip sauf --force
     existing = [p for p in session.iterdir()
-                if p.is_file() and p.name.lower().startswith("participation-")
+                if p.name.lower().startswith("participation-")
                 and "observations" in p.name.lower()
                 and p.suffix.lower() in (".xlsx", ".csv")
-                and "_cleanup" not in p.name.lower()]
+                and "_cleanup" not in p.name.lower()
+                and p.is_file()]
     if existing and not force:
         return {"phase": "fetch", "skipped": f"xlsx déjà présent : {existing[0].name}"}
 

@@ -503,7 +503,9 @@ def find_titley_log(folder: Path) -> Path | None:
         if not root.is_dir():
             continue
         for path in sorted(root.iterdir()):
-            if path.is_file() and path.name.lower().startswith("log") and path.suffix.lower() == ".csv":
+            # Nom d'abord : pas d'appel disque pour chaque WAV du dossier.
+            if (path.name.lower().startswith("log")
+                    and path.suffix.lower() == ".csv" and path.is_file()):
                 if parse_titley_log(path) is not None:
                     return path
     return None
@@ -1231,7 +1233,8 @@ def list_session_wav_names(session: Path) -> list[str]:
     for d in dirs:
         try:
             for p in d.iterdir():
-                if p.is_file() and p.suffix.lower() == ".wav" and p.name not in seen:
+                if (p.suffix.lower() == ".wav" and p.name not in seen
+                        and p.is_file()):
                     seen.add(p.name)
                     names.append(p.name)
         except OSError:
@@ -1434,7 +1437,7 @@ def _pick_te10_mirror(folder: Path) -> Path | None:
 def _dir_has_wavs(p: Path) -> bool:
     try:
         for child in p.iterdir():
-            if child.is_file() and child.suffix.lower() in (".wav", ".w4v"):
+            if child.suffix.lower() in (".wav", ".w4v") and child.is_file():
                 return True
     except (OSError, PermissionError):
         pass
@@ -1445,7 +1448,8 @@ def _find_raw_wav_subdir(session_root: Path) -> Path | None:
     """Si les WAV sont logés dans un sous-dossier (ex: Data/), le retourner."""
     try:
         for child in session_root.iterdir():
-            if child.is_dir() and child.name.lower() in RAW_WAV_SUBDIR_NAMES:
+            # Nom d'abord : un is_dir() par WAV coûtait 0,5 ms sur disque USB.
+            if child.name.lower() in RAW_WAV_SUBDIR_NAMES and child.is_dir():
                 if _dir_has_wavs(child):
                     return child
     except (OSError, PermissionError):
@@ -1457,7 +1461,7 @@ def _find_data_k_subdir(session_root: Path) -> Path | None:
     """Sous-dossier miroir TE×10 local (Data_k/, 1-K/, …) s'il contient des WAV."""
     try:
         for child in session_root.iterdir():
-            if child.is_dir() and child.name.lower() in MIRROR_PARENT_NAMES:
+            if child.name.lower() in MIRROR_PARENT_NAMES and child.is_dir():
                 if _dir_has_wavs(child):
                     return child
     except (OSError, PermissionError):
@@ -1469,13 +1473,11 @@ def _has_session_markers(folder: Path) -> bool:
     """True si le dossier porte un manifest ou un tableur d'observations."""
     try:
         for child in folder.iterdir():
-            if not child.is_file():
-                continue
-            if child.name == "_session_manifest.json":
-                return True
             low = child.name.lower()
-            if low.startswith("participation-") and "observations" in low:
-                if low.endswith((".xlsx", ".csv")):
+            if child.name == "_session_manifest.json" or (
+                    low.startswith("participation-") and "observations" in low
+                    and low.endswith((".xlsx", ".csv"))):
+                if child.is_file():
                     return True
     except (OSError, PermissionError):
         pass

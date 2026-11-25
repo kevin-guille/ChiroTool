@@ -78,6 +78,10 @@ class TileCache:
                 conn = sqlite3.connect(self.path, timeout=5,
                                        check_same_thread=False)
                 conn.execute("PRAGMA journal_mode=WAL")
+                # Cache : pas de synchronisation disque à chaque tuile. En WAL,
+                # la base reste cohérente ; une coupure perd au pire les
+                # dernières tuiles (retéléchargées). Gros gain sur disque USB.
+                conn.execute("PRAGMA synchronous=NORMAL")
                 for sql in _SCHEMA:
                     conn.execute(sql)
                 conn.commit()

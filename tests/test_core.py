@@ -9019,6 +9019,30 @@ class TestScanSpeed:
             "participation-p1-observations.xlsx"]
         assert not any(n.endswith(".wav") for n in calls)
 
+    def test_session_folders_found_without_touching_each_wav(
+            self, tmp_path, monkeypatch):
+        from chiro_core import (_find_data_k_subdir, _find_raw_wav_subdir,
+                                _has_session_markers)
+        sess = self._night(tmp_path)
+        (sess / "Data_k").mkdir()
+        (sess / "Data_k" / "a_000.wav").write_bytes(b"")
+        calls = []
+        real_dir, real_file = Path.is_dir, Path.is_file
+        monkeypatch.setattr(Path, "is_dir", lambda self, *a, **k: (
+            calls.append(self.name), real_dir(self, *a, **k))[1])
+        monkeypatch.setattr(Path, "is_file", lambda self, *a, **k: (
+            calls.append(self.name), real_file(self, *a, **k))[1])
+        assert _find_data_k_subdir(sess).name == "Data_k"
+        assert _find_raw_wav_subdir(sess) is None
+        assert not _has_session_markers(sess / "Data_k")
+        assert sum(1 for n in calls if n.startswith("2MU08016")) == 0
+
+    def test_tile_cache_does_not_sync_every_tile(self, tmp_path):
+        from tile_cache import TileCache
+        c = TileCache(tmp_path / "map_cache.db")
+        conn = c._connect()
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
+
     def test_unreadable_folder_is_not_an_error(self, tmp_path):
         from chiro_core import _files_with_suffixes, find_summary_file
         assert _files_with_suffixes(tmp_path / "absent", (".txt",)) is None

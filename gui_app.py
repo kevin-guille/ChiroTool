@@ -2213,7 +2213,9 @@ class ChiroToolApp(ctk.CTk):
         dts = []
         try:
             from chiro_core import _find_raw_wav_subdir
-            wav_dir = s.path if any(p.suffix.lower() == ".wav" for p in s.path.iterdir() if p.is_file()) else _find_raw_wav_subdir(s.path)
+            wav_dir = s.path if any(
+                p.suffix.lower() == ".wav" and p.is_file()
+                for p in s.path.iterdir()) else _find_raw_wav_subdir(s.path)
             if wav_dir:
                 for p in wav_dir.iterdir():
                     if p.suffix.lower() != ".wav":

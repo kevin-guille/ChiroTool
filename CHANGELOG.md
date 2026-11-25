@@ -19,10 +19,16 @@ avec la section « Confort et suivi ».
 
 ### Confort et suivi
 
-- **Scan 12 à 15 fois plus rapide** : la recherche du Summary et des
-  tableurs interrogeait le disque une fois par WAV. Mesuré sur un vrai
+- **Scan environ 80 fois plus rapide** : la recherche du Summary, des
+  tableurs, de `Data`/`Data_k` interrogeait le disque une fois par WAV.
+  Le nom est maintenant lu d'abord, le disque ensuite. Mesuré sur un vrai
   dossier de 14 nuits (14 188 WAV, disque USB) : 1,2 à 1,5 s par nuit
-  avant, 0,1 s après (1 500 nuits : environ 2 min 30 au lieu de 35 min).
+  avant, 17 ms après (1 500 nuits : environ 25 s au lieu de 35 min).
+  Même correction pour la liste des WAV de Vérifier / Réparer et la
+  recherche du tableur avant téléchargement.
+- **Cache des tuiles** : plus de synchronisation disque à chaque tuile
+  (base toujours cohérente, au pire les dernières tuiles retéléchargées
+  après une coupure). Écriture 3 fois plus rapide sur disque USB.
 
 - **Jeton vérifié à l'ouverture** : une requête légère. Jeton expiré, un
   bandeau le dit tout de suite avec un bouton « Renouveler le jeton »

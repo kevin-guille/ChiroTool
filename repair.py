@@ -43,6 +43,7 @@ Garde-fous
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from pathlib import Path
@@ -138,11 +139,21 @@ def list_local_data_k_wavs(session: Path) -> list[str]:
     data_k = Path(session) / "Data_k"
     if not data_k.is_dir():
         return []
+    # os.scandir : le type est dans l'entrée, pas d'appel disque par WAV.
+    names: list[str] = []
     try:
-        return sorted(p.name for p in data_k.iterdir()
-                      if p.is_file() and p.suffix.lower() == ".wav")
+        with os.scandir(data_k) as it:
+            for entry in it:
+                if not entry.name.lower().endswith(".wav"):
+                    continue
+                try:
+                    if entry.is_file():
+                        names.append(entry.name)
+                except OSError:
+                    continue
     except OSError:
         return []
+    return sorted(names)
 
 
 def find_local_observations_xlsx(session: Path) -> Path | None:
@@ -153,10 +164,10 @@ def find_local_observations_xlsx(session: Path) -> Path | None:
     candidates: list[Path] = []
     try:
         for p in session.iterdir():
-            if not p.is_file():
-                continue
             n = p.name.lower()
             if not n.startswith("participation-"):
+                continue
+            if not p.is_file():
                 continue
             if "observations" not in n:
                 continue
