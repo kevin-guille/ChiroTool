@@ -6780,6 +6780,229 @@ class TestWizardTypedFieldWins:
         assert text.lower().count("enregistreur") == 1
 
 
+class TestRunDialogTexts:
+    """Lot 2 : textes de la fenêtre de suivi (fonctions pures)."""
+
+    def test_error_lines_show_text_not_python_lists(self):
+        from gui_runner import error_lines
+        assert error_lines(None) == []
+        assert error_lines({"error": "Renommage refusé : a"}) == [
+            "Renommage refusé : a"]
+        assert error_lines({"errors": ["x", ["y", "x"]], "error": "z"}) == [
+            "z", "x", "y"]
+
+    def test_background_message_follows_the_phase(self):
+        from gui_runner import background_message
+        local = background_message("local", "TE×10")
+        assert "sur ce PC" in local and "Tadarida" not in local
+        assert "serveurs Vigie-Chiro" in background_message(
+            "upload", "wait Tadarida (EN_COURS)")
+        upload = background_message("upload", "upload WAV")
+        assert "envoi des WAV" in upload and "serveurs" not in upload
+        assert "lot" in background_message("batch", "session 2/5")
+
+    def test_wait_label(self):
+        from gui_runner import is_wait_label
+        assert is_wait_label("wait Tadarida (EN_COURS)")
+        assert not is_wait_label("nuits finalisées 2/5")
+        assert not is_wait_label("wait/fetch 2/5")
+        assert not is_wait_label("")
+
+    def test_accepts_progress(self):
+        from gui_runner import _accepts_progress
+
+        def one(log):
+            return {}
+
+        def two(log, progress=None):
+            return {}
+
+        assert not _accepts_progress(one)
+        assert _accepts_progress(two)
+        assert _accepts_progress(lambda *a: {})
+
+
+def _pump_until_done(root, dlg, timeout=10.0):
+    import time as _t
+    end = _t.monotonic() + timeout
+    while not dlg._done and _t.monotonic() < end:
+        root.update()
+        _t.sleep(0.02)
+    root.update()
+    return dlg._done
+
+
+class TestRunDialogLive:
+    """Lot 2 : fenêtre de suivi réelle. Le fil de travail n'appelle pas Tk."""
+
+    def _dialog(self, tk_root, worker, **kw):
+        from gui_runner import RunDialog
+        return RunDialog(tk_root, title="Préparation · nuit", worker=worker,
+                         modal=False, **kw)
+
+    def test_error_text_is_shown_and_logged(self, tk_root, caplog, tmp_path,
+                                            monkeypatch):
+        import logging
+        monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+        caplog.set_level(logging.ERROR, logger="chirotool.run")
+
+        def worker(log, progress=None):
+            log("=== Phase PREP ===")
+            progress(0, 100, "rename")
+            return {"error": "Renommage refusé : les WAV sont déjà nommés"}
+
+        dlg = self._dialog(tk_root, worker)
+        try:
+            assert _pump_until_done(tk_root, dlg)
+            text = dlg.textbox.get("1.0", "end")
+            assert "=== Phase PREP ===" in text
+            assert "✗  Renommage refusé : les WAV sont déjà nommés" in text
+            assert "Journal :" in text and "chirotool.log" in text
+            assert "erreurs" in dlg.status_lbl.cget("text")
+            assert not dlg.background_btn.winfo_ismapped()
+            assert any("Renommage refusé" in r.getMessage()
+                       for r in caplog.records)
+        finally:
+            dlg.destroy()
+
+    def test_type_error_inside_worker_is_not_run_twice(self, tk_root):
+        calls = []
+
+        def worker(log, progress=None):
+            calls.append(1)
+            raise TypeError("bug interne pendant le travail")
+
+        dlg = self._dialog(tk_root, worker)
+        try:
+            assert _pump_until_done(tk_root, dlg)
+            assert calls == [1]
+            assert "Échec" in dlg.status_lbl.cget("text")
+        finally:
+            dlg.destroy()
+
+    def test_lines_from_worker_threads_reach_the_window(self, tk_root):
+        import threading as _th
+
+        from gui_runner import _capture_stdout
+
+        def phase():
+            from pipeline import _thread_stdout
+            out = _thread_stdout()
+
+            def child(i):
+                print(f"  upload : {i}/3", file=out, flush=True)
+
+            threads = [_th.Thread(target=child, args=(i,)) for i in (1, 2, 3)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+            return {}
+
+        def worker(log, progress=None):
+            return _capture_stdout(phase, log)
+
+        dlg = self._dialog(tk_root, worker, kind="upload")
+        try:
+            assert _pump_until_done(tk_root, dlg)
+            text = dlg.textbox.get("1.0", "end")
+            for i in (1, 2, 3):
+                assert f"upload : {i}/3" in text
+        finally:
+            dlg.destroy()
+
+
+class TestFetchLogIsReadable:
+    def test_no_carriage_return_in_the_window(self, tmp_path, monkeypatch):
+        from gui_runner import _capture_stdout
+        from manifest import Manifest
+        from pipeline import run_phase_fetch
+        from vigiechiro_api import VigieChiroClient
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        m = Manifest.load_or_create(sess)
+        m.set_meta(vigiechiro_participation_id="p1")
+        m.save(sess)
+
+        def download(self, pid, dst, on_progress=None):
+            for i in range(1, 4):
+                on_progress(i, 3)
+            Path(dst).write_bytes(b"x")
+            return {"n_files": 1, "n_contacts": 12}
+
+        monkeypatch.setattr(VigieChiroClient,
+                            "download_observations_as_xlsx", download)
+        lines: list[str] = []
+        res = _capture_stdout(
+            lambda: run_phase_fetch(sess, token="x" * 16), lines.append)
+        assert res.get("n_contacts") == 12
+        assert not any("\r" in line for line in lines)
+        assert any("tableur téléchargé" in line and "12 contacts" in line
+                   for line in lines)
+
+
+class TestBatchPhase2Errors:
+    """Un échec d'attente ou de téléchargement compte dans le bilan du lot."""
+
+    def test_wait_error_is_an_error_row(self, monkeypatch):
+        import logging
+        from types import SimpleNamespace
+        import credentials
+        import gui_app
+        import pipeline
+        from pipeline import classify_batch_row
+        monkeypatch.setattr(credentials, "load_token", lambda: "x" * 16)
+        monkeypatch.setattr(pipeline, "run_phase_wait",
+                            lambda *a, **k: {"phase": "wait",
+                                             "error": "analyse non terminée"})
+        entry = {"session": "n1",
+                 "session_obj": SimpleNamespace(path=Path("n1"), name="n1"),
+                 "result": {"phase": "upload"}}
+        lines: list[str] = []
+        gui_app.ChiroToolApp._run_waits_in_parallel(
+            None, [entry], lines.append, None, logging)
+        assert classify_batch_row(entry) == "error"
+        assert "attente Tadarida" in entry["error"]
+
+    def test_missing_token_marks_every_night(self, monkeypatch):
+        import logging
+        from types import SimpleNamespace
+        import credentials
+        import gui_app
+        from pipeline import classify_batch_row
+        monkeypatch.setattr(credentials, "load_token", lambda: None)
+        entry = {"session": "n1",
+                 "session_obj": SimpleNamespace(path=Path("n1"), name="n1"),
+                 "result": {"phase": "upload"}}
+        gui_app.ChiroToolApp._run_waits_in_parallel(
+            None, [entry], lambda _l: None, None, logging)
+        assert classify_batch_row(entry) == "error"
+
+
+class TestExceptionMessagesAreKept:
+    """« except … as e » : e est effacé à la fin du bloc. Une lambda lancée
+    plus tard qui le lit lève NameError et le message est perdu."""
+
+    def test_no_lambda_reads_a_cleared_exception(self):
+        import ast
+        root = Path(__file__).resolve().parents[1]
+        bad = []
+        for f in sorted(root.glob("*.py")):
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+            for h in ast.walk(tree):
+                if not (isinstance(h, ast.ExceptHandler) and h.name):
+                    continue
+                for n in ast.walk(h):
+                    if not isinstance(n, ast.Lambda):
+                        continue
+                    names = {x.id for x in ast.walk(n.body)
+                             if isinstance(x, ast.Name)}
+                    params = {a.arg for a in n.args.args + n.args.kwonlyargs}
+                    if h.name in names and h.name not in params:
+                        bad.append(f"{f.name}:{n.lineno}")
+        assert bad == []
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

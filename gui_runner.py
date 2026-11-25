@@ -1,21 +1,25 @@
 """
-gui_runner.py — exécution d'une phase pipeline en arrière-plan avec modal
-de progression.
+gui_runner.py : exécution d'une phase pipeline en arrière-plan, avec une
+fenêtre de suivi.
 
 Principe :
-  - On affiche un CTkToplevel modal avec zone texte + bouton Fermer (désactivé
-    pendant l'exécution).
-  - Un thread worker fait tourner la phase et appelle ``log(line)`` pour
-    alimenter le textbox en temps réel (via after(0, ...)).
-  - À la fin, le bouton Fermer s'active.
+  - Une fenêtre (modale pour une action, non modale pour un lot) montre le
+    journal, une barre de progression et un bouton Fermer.
+  - Un fil de travail fait tourner la phase. Il n'appelle jamais Tk : il
+    dépose ses lignes, sa progression et son résultat dans une file.
+  - Le fil de l'interface relit cette file toutes les 100 ms (``_pump``).
+  - À la fin, l'erreur éventuelle est écrite en clair dans la fenêtre et
+    dans ``chirotool.log``, avec la nuit concernée.
 """
 
 from __future__ import annotations
 
+import collections
+import logging
 import sys
 import threading
+import time
 import traceback
-from io import StringIO
 from pathlib import Path
 from typing import Callable
 
@@ -23,14 +27,121 @@ import customtkinter as ctk
 
 from gui_windowing import bind_modal, promote_to_taskbar
 
+_log = logging.getLogger("chirotool.run")
+
+_PUMP_MS = 100            # relecture de la file par le fil de l'interface
+_PUMP_MAX_LINES = 400     # lignes affichées par passage (gros journaux)
+
+
+def log_file_hint() -> str:
+    """Chemin du journal, pour le montrer à l'utilisateur."""
+    try:
+        from gui_config import config_dir
+        return str(config_dir() / "chirotool.log")
+    except Exception:
+        return "chirotool.log"
+
+
+def error_lines(result: dict | None) -> list[str]:
+    """Erreurs d'un résultat de phase, en lignes lisibles (sans doublon).
+
+    Accepte ``error`` (texte) et ``errors`` (liste). Une liste n'est plus
+    affichée sous forme ``['…']``.
+    """
+    if not isinstance(result, dict):
+        return []
+    out: list[str] = []
+    raw = []
+    if result.get("error"):
+        raw.append(result["error"])
+    errs = result.get("errors")
+    if isinstance(errs, (list, tuple)):
+        raw.extend(errs)
+    elif errs:
+        raw.append(errs)
+    for item in raw:
+        if isinstance(item, (list, tuple)):
+            parts = [str(x) for x in item if x]
+        else:
+            parts = [str(item)]
+        for p in parts:
+            p = p.strip()
+            if p and p not in out:
+                out.append(p)
+    return out
+
+
+def background_message(kind: str, label: str = "") -> str:
+    """Texte de « Arrière-plan » selon ce qui tourne vraiment.
+
+    Préparer et Nettoyer tournent sur ce PC. L'envoi des WAV aussi. Seule
+    l'attente de l'analyse se passe sur les serveurs Vigie-Chiro.
+    """
+    low = (label or "").lower()
+    if low.startswith("wait tadarida"):
+        return (
+            "L'analyse Tadarida tourne sur les serveurs Vigie-Chiro, pas sur "
+            "ton PC. Fermer cette fenêtre ne casse rien.\n\n"
+            "Pour récupérer le tableur plus tard :\n"
+            "  • relance « Upload + Tadarida » sur la même nuit (la "
+            "participation existante est reprise) ;\n"
+            "  • ou onglet Registre, bouton « 🔄 Sync API ».\n\n"
+            "Fermer la fenêtre maintenant ?"
+        )
+    if kind == "batch":
+        return (
+            "Le lot continue sur ce PC tant que ChiroTool reste ouvert. "
+            "Ne ferme pas ChiroTool avant la fin.\n\n"
+            "Les nuits du lot restent réservées. Le bouton du lot rouvre "
+            "cette fenêtre.\n\n"
+            "Fermer la fenêtre maintenant ?"
+        )
+    if kind == "upload" or "upload" in low:
+        return (
+            "L'envoi des WAV continue depuis ce PC tant que ChiroTool reste "
+            "ouvert. Ne ferme pas ChiroTool avant la fin de l'envoi.\n\n"
+            "Recliquer « Upload » sur cette nuit rouvre cette fenêtre.\n\n"
+            "Fermer la fenêtre maintenant ?"
+        )
+    return (
+        "Le traitement continue sur ce PC tant que ChiroTool reste ouvert. "
+        "Ne ferme pas ChiroTool avant la fin.\n\n"
+        "Recliquer sur l'action de cette nuit rouvre cette fenêtre.\n\n"
+        "Fermer la fenêtre maintenant ?"
+    )
+
+
+def _accepts_progress(worker) -> bool:
+    """True si ``worker`` accepte un 2e argument (progress)."""
+    import inspect
+    try:
+        params = list(inspect.signature(worker).parameters.values())
+    except (TypeError, ValueError):
+        return True
+    if any(p.kind == p.VAR_POSITIONAL for p in params):
+        return True
+    positional = [p for p in params
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(positional) >= 2
+
+
+def is_wait_label(label: str) -> bool:
+    """Progression en secondes d'attente Tadarida, pas en fichiers.
+
+    « wait/fetch 2/5 » (phase 2 d'un lot) compte des nuits : ce n'est pas
+    une attente en secondes.
+    """
+    return (label or "").lower().startswith("wait tadarida")
+
 
 class RunDialog(ctk.CTkToplevel):
-    """Modal de progression d'une phase pipeline."""
+    """Fenêtre de suivi d'une phase pipeline."""
 
     def __init__(self, master, title: str,
                  worker: Callable[[Callable[[str], None]], dict],
                  on_done: Callable[[dict], None] | None = None,
-                 modal: bool = True):
+                 modal: bool = True,
+                 kind: str = "local"):
         super().__init__(master)
         self.title(title)
         self.geometry("720x520")
@@ -51,10 +162,18 @@ class RunDialog(ctk.CTkToplevel):
         self.worker = worker
         self.on_done = on_done
         self.result: dict | None = None
+        self._title_text = title
+        self._kind = kind
         # Initialisé AVANT tout after() : _on_close_attempt lit self._done, et
         # l'utilisateur peut fermer la fenêtre dans les 100ms avant _launch.
         self._done = False
         self._backgrounded = False
+        # File remplie par le fil de travail, vidée par le fil de l'interface.
+        self._lines: collections.deque[str] = collections.deque()
+        self._progress_latest: tuple | None = None
+        self._progress_shown: tuple | None = None
+        self._progress_label = ""
+        self._final: tuple | None = None
 
         self._build_ui(title)
         self.protocol("WM_DELETE_WINDOW", self._on_close_attempt)
@@ -103,15 +222,12 @@ class RunDialog(ctk.CTkToplevel):
         self.status_lbl = ctk.CTkLabel(
             footer, text="⏳  Préparation…",
             font=ctk.CTkFont(size=12),
-            anchor="w",
+            anchor="w", justify="left", wraplength=420,
         )
         self.status_lbl.grid(row=0, column=0, sticky="w")
 
-        # Bouton "Arrière-plan" : visible en phase wait (long-poll Tadarida).
-        # Le traitement tourne côté serveur Vigie-Chiro, fermer la fenêtre ne
-        # casse rien. L'utilisateur récupère le xlsx plus tard en relançant
-        # « Upload + Tadarida » (qui détecte la participation existante) ou
-        # via le bouton « 🔄 Sync API » du Registre.
+        # Bouton « Arrière-plan » : cache la fenêtre, le travail continue.
+        # Son texte dépend de la phase (background_message).
         self.background_btn = ctk.CTkButton(
             footer, text="🔌 Arrière-plan", width=140, height=32,
             fg_color=("gray85", "gray25"),
@@ -119,8 +235,8 @@ class RunDialog(ctk.CTkToplevel):
             hover_color=("gray75", "gray35"),
             command=self._on_background,
         )
-        # Caché par défaut, affiché par _apply_progress quand label = wait
         self.background_btn.grid(row=0, column=1, sticky="e", padx=(0, 6))
+        self.background_btn.grid_remove()  # affiché avec la progression
 
         self.close_btn = ctk.CTkButton(footer, text="Fermer", width=120, height=32,
                                          state="disabled",
@@ -130,70 +246,85 @@ class RunDialog(ctk.CTkToplevel):
         # État ETA : timestamp du 1er appel progress pour un (total) donné
         self._progress_start_ts: float | None = None
         self._progress_last_total: int | None = None
-        self._progress_last_ui_update: float = 0.0
 
-    # -- Log helper ---------------------------------------------------------
+    # -- Entrées du fil de travail (aucun appel Tk ici) ----------------------
+
+    def log(self, line: str):
+        """Ajoute une ligne. Appelable depuis n'importe quel fil."""
+        self._lines.append(str(line))
+
+    def update_progress(self, done: int, total: int, label: str = ""):
+        """Dernière progression connue. Appelable depuis n'importe quel fil."""
+        self._progress_latest = (done, total, label or "")
+
+    # -- Fil de l'interface ----------------------------------------------------
 
     def _append(self, line: str):
-        # Le widget a pu être détruit entre-temps (utilisateur a fermé la
-        # modale alors que le worker continue) — on ignore proprement.
+        self._append_many([line])
+
+    def _append_many(self, lines: list[str]):
+        # Le widget a pu être détruit entre-temps : on ignore proprement.
         try:
             if not self.winfo_exists():
                 return
             self.textbox.configure(state="normal")
-            self.textbox.insert("end", line + "\n")
+            self.textbox.insert("end", "\n".join(lines) + "\n")
             self.textbox.see("end")
             self.textbox.configure(state="disabled")
         except Exception:
             pass
 
-    def update_progress(self, done: int, total: int, label: str = ""):
-        """Callback thread-safe pour reporter l'avancement.
-
-        Appelé depuis le thread worker (pipeline). On marshalle vers l'UI via
-        after(0, ...). Throttle interne à 100ms max pour ne pas saturer Tk
-        sur des milliers de callbacks.
-        """
-        import time
-        now = time.monotonic()
-        if now - self._progress_last_ui_update < 0.1 and done < total:
-            return  # throttle : une update UI max / 100ms
-        self._progress_last_ui_update = now
+    def _pump(self):
+        """Relit la file du fil de travail. Toujours sur le fil de l'interface."""
         try:
-            self.after(0, self._apply_progress, done, total, label)
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        batch: list[str] = []
+        while self._lines and len(batch) < _PUMP_MAX_LINES:
+            batch.append(self._lines.popleft())
+        if batch:
+            self._append_many(batch)
+        latest = self._progress_latest
+        if latest is not None and latest != self._progress_shown:
+            self._progress_shown = latest
+            self._apply_progress(*latest)
+        if self._final is not None and not self._lines:
+            status, payload = self._final
+            self._final = None
+            if status == "ok":
+                self._on_finish_ok()
+            else:
+                self._on_finish_err(payload)
+            return
+        try:
+            self.after(_PUMP_MS, self._pump)
         except Exception:
             pass
 
     def _apply_progress(self, done: int, total: int, label: str):
-        """Exécuté sur le thread UI (via after)."""
-        import time
         try:
             if not self.winfo_exists():
                 return
+            self._progress_label = label
             # Reset des compteurs si on change de "phase" (total différent)
             if self._progress_last_total != total:
                 self._progress_last_total = total
                 self._progress_start_ts = time.monotonic()
-            # Affiche le bloc progression la 1ère fois
-            try:
-                self._progress_frame.grid()
-            except Exception:
-                pass
-            # Phase wait Tadarida : done/total = SECONDES écoulées / timeout, pas
-            # des fichiers → surtout pas d'ETA ni de ratio "X/Y" trompeur (un
-            # "178m" mensonger). On affiche le temps d'attente ; le traitement
-            # est côté serveur, sa durée réelle est inconnue.
-            is_wait = bool(label) and "wait" in label.lower()
+            self._progress_frame.grid()
+            # Attente Tadarida : done/total = SECONDES écoulées / délai, pas
+            # des fichiers. Pas d'ETA ni de ratio trompeur.
+            is_wait = is_wait_label(label)
             pct = (done / total) if total else 0.0
-            self.progress_bar.set(pct)
+            self.progress_bar.set(min(1.0, max(0.0, pct)))
 
             if is_wait:
                 mins = done // 60
                 txt = f"{label}   ·   {mins} min d'attente"
             else:
-                # ETA basé sur le débit observé depuis le début de la phase
                 elapsed = time.monotonic() - (self._progress_start_ts or time.monotonic())
-                if done > 0 and elapsed > 1.0:
+                if done > 0 and elapsed > 1.0 and total:
                     rate = done / elapsed
                     eta = int((total - done) / rate) if rate > 0 else 0
                     eta_s = (f"{eta // 60}m{eta % 60:02d}s"
@@ -205,56 +336,27 @@ class RunDialog(ctk.CTkToplevel):
                     txt = f"{label}   {txt}"
             self.progress_lbl.configure(text=txt)
 
-            # Arrière-plan : upload long ET attente Tadarida. Fermer ne
-            # tue pas le worker ; recliquer Upload rouvre cette fenêtre.
-            try:
+            if not self._done:
                 self.background_btn.grid()
-            except Exception:
-                pass
             if is_wait:
-                try:
-                    self.status_lbl.configure(
-                        text="⏳  Tadarida analyse côté serveur, "
-                             "tu peux fermer en arrière-plan.",
-                        text_color=("gray35", "gray70"),
-                    )
-                except Exception:
-                    pass
+                self.status_lbl.configure(
+                    text="⏳  Tadarida analyse côté serveur, "
+                         "tu peux fermer en arrière-plan.",
+                    text_color=("gray35", "gray70"),
+                )
         except Exception:
             pass
 
     def _on_background(self):
-        """Ferme la fenêtre tout en laissant le worker tourner en arrière-plan.
-
-        Le thread daemon=True continue jusqu'à la fin (timeout 3h max sur
-        wait). Si l'utilisateur ferme l'app avant la fin, le thread est
-        interrompu par l'exit du process — l'analyse Tadarida côté serveur
-        n'est pas affectée. Pour récupérer le xlsx ensuite, relancer
-        « Upload + Tadarida » qui détectera la participation existante.
-        """
+        """Cache la fenêtre, le travail continue. Texte selon la phase."""
         from tkinter import messagebox
         ok = messagebox.askyesno(
             "Continuer en arrière-plan ?",
-            "Le traitement Tadarida tourne sur les serveurs Vigie-Chiro, pas "
-            "sur ton PC. Fermer cette fenêtre ne casse rien.\n\n"
-            "Pour récupérer le xlsx d'observations plus tard :\n"
-            "  • relance « Upload + Tadarida » sur la même session\n"
-            "    (l'app détecte la participation existante et récupère "
-            "directement le résultat)\n"
-            "  • ou onglet Registre → bouton « 🔄 Sync API »\n\n"
-            "Fermer maintenant ?",
+            background_message(self._kind, self._progress_label),
             parent=self,
         )
         if ok:
             self._withdraw_to_background()
-
-    def log(self, line: str):
-        """Callback thread-safe pour le worker."""
-        try:
-            self.after(0, self._append, line)
-        except Exception:
-            # Tcl interp détruit (app en cours de fermeture) : silencieux
-            pass
 
     # -- Lancement ---------------------------------------------------------
 
@@ -263,41 +365,57 @@ class RunDialog(ctk.CTkToplevel):
 
         def _run():
             try:
-                # Les worker() récents acceptent 2 arguments : (log, progress).
-                # Ancienne signature (log,) tolérée via TypeError / fallback.
-                try:
-                    self.result = self.worker(self.log, self.update_progress)
-                except TypeError:
-                    self.result = self.worker(self.log)
-                self.after(0, self._on_finish_ok)
+                # Les worker() récents acceptent (log, progress), les anciens
+                # (log,). On lit la signature AVANT l'appel : un TypeError
+                # levé pendant le travail ne relance plus tout le traitement.
+                if _accepts_progress(self.worker):
+                    result = self.worker(self.log, self.update_progress)
+                else:
+                    result = self.worker(self.log)
+                self.result = result
+                self._final = ("ok", result)
             except Exception:
-                err = traceback.format_exc()
-                self.after(0, self._on_finish_err, err)
+                self._final = ("err", traceback.format_exc())
 
         threading.Thread(target=_run, daemon=True).start()
+        self._pump()
 
     def _on_finish_ok(self):
         self._done = True
         result = self.result or {}
-        errs = result.get("errors") or []
-        err_single = result.get("error")
+        errors = error_lines(result)
         warnings = result.get("warnings") or []
 
-        # Affichage des warnings (verify_failed, Suivi verrouillé, etc.) en
-        # fin de log, visibles à l'utilisateur
         if warnings:
             self._append("")
             self._append("=== Avertissements ===")
             for w in warnings:
                 self._append(f"⚠  {w}")
 
-        if errs or err_single:
-            self.status_lbl.configure(text="✗  Terminé avec erreurs",
-                                         text_color=("#cf222e", "#f85149"))
+        try:
+            self.background_btn.grid_remove()
+        except Exception:
+            pass
+        if errors:
+            # Le texte de l'erreur est toujours montré (issue #21 : la
+            # fenêtre disait « Terminé avec erreurs » sans dire laquelle).
+            self._append("")
+            self._append("=== Erreur ===")
+            for e in errors:
+                self._append(f"✗  {e}")
+            self._append("")
+            self._append(f"Journal : {log_file_hint()}")
+            _log.error("%s : %s", self._title_text, " | ".join(errors))
+            self.status_lbl.configure(
+                text="✗  Terminé avec erreurs : le détail est ci-dessus.",
+                text_color=("#cf222e", "#f85149"))
         elif warnings:
+            _log.warning("%s : %s", self._title_text,
+                         " | ".join(str(w) for w in warnings))
             self.status_lbl.configure(text="⚠  Terminé avec avertissements",
                                          text_color=("#bf8700", "#d29922"))
         else:
+            _log.info("%s : terminé", self._title_text)
             self.status_lbl.configure(text="✓  Terminé",
                                          text_color=("#2ea043", "#2ea043"))
         self.close_btn.configure(state="normal")
@@ -305,12 +423,20 @@ class RunDialog(ctk.CTkToplevel):
             try:
                 self.on_done(self.result or {})
             except Exception:
+                _log.exception("%s : rappel de fin en échec", self._title_text)
                 self._append(f"\n[callback on_done a levé] {traceback.format_exc()}")
 
     def _on_finish_err(self, err: str):
         self._done = True
+        _log.error("%s : exception\n%s", self._title_text, err)
+        last = (err.strip().splitlines() or ["erreur inconnue"])[-1]
         self._append("\n=== Exception ===\n" + err)
-        self.status_lbl.configure(text="✗  Échec",
+        self._append(f"Journal : {log_file_hint()}")
+        try:
+            self.background_btn.grid_remove()
+        except Exception:
+            pass
+        self.status_lbl.configure(text=f"✗  Échec : {last}",
                                      text_color=("#cf222e", "#f85149"))
         self.close_btn.configure(state="normal")
 
@@ -319,16 +445,13 @@ class RunDialog(ctk.CTkToplevel):
             self.destroy()
             return
         # Phase encore en cours : demande confirmation avant de laisser
-        # l'utilisateur fermer. Le thread de travail continue en arrière-plan
-        # (daemon=True, se terminera avec l'app) mais on ne le tue pas
-        # brutalement au milieu d'une écriture manifest/xlsx.
+        # l'utilisateur fermer. Le travail continue (même texte que le
+        # bouton Arrière-plan, selon la phase).
         try:
             from tkinter import messagebox
             ok = messagebox.askyesno(
                 "Fermer pendant le traitement ?",
-                "Un traitement est en cours. Fermer cette fenêtre ne l'annulera "
-                "pas : il continuera jusqu'à la fin en arrière-plan.\n\n"
-                "Fermer quand même ?",
+                background_message(self._kind, self._progress_label),
                 parent=self,
             )
         except Exception:
@@ -337,7 +460,7 @@ class RunDialog(ctk.CTkToplevel):
             self._withdraw_to_background()
 
     def _withdraw_to_background(self):
-        """Cache la fenêtre, le worker continue. Recliquer Upload la rouvre.
+        """Cache la fenêtre, le worker continue. Recliquer l'action la rouvre.
 
         Sans ``grab_release``, la modale invisible garde les clics : plus
         aucun bouton de la fenêtre principale ne répond.
@@ -432,6 +555,50 @@ class _StdoutRouter:
     def flush(self):
         pass
 
+    def bound(self):
+        """Sortie liée au journal du fil courant, utilisable par ses sous-fils.
+
+        Les fils d'envoi d'un Upload ne sont pas enregistrés : leurs
+        ``print`` partaient vers la sortie d'origine (rien, dans l'exe).
+        Le fil qui lance l'envoi prend cette sortie et la passe à ses fils.
+        """
+        log = self._logs.get(threading.get_ident())
+        if log is None:
+            return self._original
+        return _BoundWriter(log)
+
+
+class _BoundWriter:
+    """Écrit des lignes vers un ``log`` donné, depuis plusieurs fils."""
+
+    def __init__(self, log):
+        self._log = log
+        self._buf = ""
+        self._lock = threading.Lock()
+
+    def write(self, s):
+        with self._lock:
+            buf = self._buf + str(s)
+            lines = []
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                lines.append(line)
+            self._buf = buf
+        for line in lines:
+            try:
+                self._log(line)
+            except Exception:
+                pass
+
+    def flush(self):
+        with self._lock:
+            rest, self._buf = self._buf, ""
+        if rest:
+            try:
+                self._log(rest)
+            except Exception:
+                pass
+
 
 _STDOUT_ROUTER: _StdoutRouter | None = None
 _STDOUT_ROUTER_LOCK = threading.Lock()
@@ -443,6 +610,11 @@ def _capture_stdout(fn, log):
     with _STDOUT_ROUTER_LOCK:
         if _STDOUT_ROUTER is None:
             _STDOUT_ROUTER = _StdoutRouter(sys.stdout)
+            sys.stdout = _STDOUT_ROUTER
+        elif sys.stdout is not _STDOUT_ROUTER:
+            # sys.stdout a été remplacé depuis (autre outil, tests) : on
+            # rebranche le routeur devant la nouvelle sortie.
+            _STDOUT_ROUTER._original = sys.stdout
             sys.stdout = _STDOUT_ROUTER
     _STDOUT_ROUTER.register(log)
     try:

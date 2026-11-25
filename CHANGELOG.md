@@ -46,6 +46,36 @@ Sur `main`, pas dans l'exe 0.8.5.
 - **N° de carré** (issue #21) : « 4 » n'est plus complété en 000004.
   Seuls 5 chiffres (département 01 à 09) prennent un zéro. Un carré qui
   commence par 00 est refusé.
+- **Erreurs visibles** (issue #21) : la fenêtre de suivi affiche le texte
+  de l'erreur, et non plus seulement « Terminé avec erreurs ». L'erreur
+  est écrite dans `chirotool.log` avec la nuit, et la fenêtre indique où
+  se trouve ce journal. Une erreur de renommage n'est plus affichée sous
+  forme de liste Python.
+- **Bouton Arrière-plan** : son texte suit la phase. Préparer, Nettoyer
+  et l'envoi tournent sur ce PC. Seule l'attente de l'analyse parle des
+  serveurs Vigie-Chiro. Recliquer sur l'action d'une nuit en arrière-plan
+  rouvre sa fenêtre.
+- **Lot** : un échec d'attente Tadarida ou de téléchargement en phase 2
+  compte dans le bilan (la nuit sortait « OK »). La liste des nuits se
+  rafraîchit à la fin du lot. Un clic sur Upload ne détruit plus la
+  fenêtre d'un lot terminé. La progression de phase 2 compte des nuits,
+  plus des minutes d'attente.
+- **Journal de l'envoi** : les lignes « upload : n/total » des fils
+  d'envoi et celles de la phase 2 du lot arrivent dans la fenêtre. Le
+  téléchargement du tableur n'écrit plus une ligne illisible de retours
+  chariot.
+- **Fenêtre de suivi** : le fil de travail n'appelle plus l'interface,
+  il passe par une file relue toutes les 100 ms. Un `TypeError` pendant
+  un traitement ne relance plus ce traitement une seconde fois.
+- **Fermer ChiroTool pendant un traitement** : le message nomme les
+  traitements en cours, et la fermeture les arrête vraiment (le
+  processus ne continue plus sans fenêtre). Les écritures restent
+  atomiques, l'envoi reprend au lancement suivant.
+- **Messages perdus** : cinq erreurs (ajout de point, carte, recherche de
+  commune, téléchargement depuis le Registre, vérification de mise à
+  jour) ne disparaissaient plus en silence. L'ajout de point ne reste
+  plus bloqué sur « Création… ». Une erreur dans un clic est journalisée
+  et signalée.
 
 ## [0.8.5] - 2026-10-26
 

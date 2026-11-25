@@ -15,6 +15,8 @@ Ouvert après clic sur la carte en mode "Ajouter un point". Demande :
 
 from __future__ import annotations
 
+import logging
+
 import math
 import re
 import threading
@@ -578,7 +580,12 @@ class AddPointWizard(ctk.CTkToplevel):
                     representatif=self.repr_var.get(),
                 )
             except Exception as e:
-                self.after(0, lambda: self._on_error(str(e)))
+                # « e » est effacé à la fin du bloc : sans cette copie, le
+                # message était perdu et les boutons restaient sur
+                # « Création… ».
+                msg = str(e)
+                logging.getLogger("chirotool.map").exception("ajout de point")
+                self.after(0, lambda m=msg: self._on_error(m))
                 return
             self.after(0, lambda: self._on_success(
                 site_id, name, lat, lon,

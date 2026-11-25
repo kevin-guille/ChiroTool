@@ -192,6 +192,18 @@ carré « 4 » complété en 000004.
 Pas de migration. Une nuit déjà incohérente est refusée à l'Upload, avec
 la correction proposée. Une nuit cohérente ne voit aucune différence.
 
+### 0.12 Lot 2 : erreurs, journal, arrière-plan (non publié, 25 novembre 2026)
+
+| Sujet | Règle |
+|---|---|
+| Fenêtre de suivi | `RunDialog` : le fil de travail n'appelle jamais Tk. `log` et `update_progress` remplissent une file, `_pump` la relit toutes les 100 ms sur le fil de l'interface. La signature du worker est lue avant l'appel (`_accepts_progress`) : un `TypeError` interne ne relance pas le traitement. |
+| Erreurs | `error_lines` : `error` et `errors` sont affichés en clair, sans doublon, avec le chemin du journal. Chaque fin de traitement est écrite dans `chirotool.log` (logger `chirotool.run`), avec le titre de la fenêtre. |
+| Arrière-plan | `background_message(kind, label)` : local (Préparer, Nettoyer), envoi, lot, attente Tadarida. Seule l'attente parle des serveurs. `is_wait_label` : seulement « wait Tadarida ». Recliquer sur une nuit en arrière-plan rouvre sa fenêtre. |
+| Lot | Une erreur d'attente ou de téléchargement en phase 2 est une erreur du bilan. Fin de lot : rafraîchissement. Une fenêtre de lot terminée n'est pas détruite par un clic sur une de ses nuits. |
+| Sorties | `_StdoutRouter.bound()` / `pipeline._thread_stdout()` : les fils lancés par un traitement écrivent dans sa fenêtre. La progression `\r` du téléchargement n'est écrite qu'en console. |
+| Fermeture | Fermer pendant un traitement nomme les traitements, puis arrête le processus (`os._exit`) après la libération du verrou. Les erreurs Tk (`report_callback_exception`) vont au journal. |
+| Exceptions | Une lambda lancée après un `except … as e` ne lit plus `e` (effacé en fin de bloc). Un test parcourt le code. |
+
 ---
 
 ## 0. Décisions actées
@@ -667,6 +679,7 @@ Le tutoriel **ne décrit pas** les features non livrées comme déjà disponible
 | 2026-10-27 | v0.8.5 | Asset GitHub remplacé, même numéro. Tag inchangé sur `fc44307`. L'exe publié correspond à `331c7f6` : tuiles OSM avec le User-Agent ChiroTool. 37474903 octets, SHA-256 `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`. |
 | 2026-10-26 | issues | Réponses postées sur #12 à #19. Fermées : #12, #14, #15, #16, #17, #18, #19. #13 reste ouverte. #16 fermée sans relancer la nuit du 12 août 2026 (carré 430827, Z1, passage 2). |
 | 2026-11-25 | lot 1 | §0.11 : la méta suit les fichiers (Préparer, Upload, formulaire), carré « 4 » refusé (issue #21). Non publié. |
+| 2026-11-25 | lot 2 | §0.12 : erreurs affichées et journalisées, arrière-plan selon la phase, bilan du lot, fermeture réelle. Non publié. |
 
 ---
 

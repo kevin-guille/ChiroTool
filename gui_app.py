@@ -839,7 +839,8 @@ class ChiroToolApp(ctk.CTk):
                 out["warnings"] = [f"{n_skip} nuit(s) ignorée(s), nommées dans le bilan"]
             return out
 
-        dlg = RunDialog(self, title=title, worker=worker, modal=False)
+        dlg = RunDialog(self, title=title, worker=worker, modal=False,
+                        kind="batch", on_done=self._after_phase_done)
         self._run_dialogs[f"batch:{phase}"] = dlg
         for s in sessions:
             self._run_dialogs[str(s.path)] = dlg
@@ -852,11 +853,14 @@ class ChiroToolApp(ctk.CTk):
         import threading
         from concurrent.futures import ThreadPoolExecutor, as_completed
         from credentials import load_token
+        from gui_runner import _capture_stdout
         from pipeline import run_phase_fetch, run_phase_wait, upload_followup
 
         token = load_token()
         if not token:
-            log("⚠ token API absent, wait/fetch impossible")
+            log("⚠ token API absent, attente et téléchargement impossibles")
+            for entry in pending:
+                entry["error"] = "token API absent : tableur non récupéré"
             return
 
         # Lock pour interleaver les logs proprement
@@ -878,10 +882,12 @@ class ChiroToolApp(ctk.CTk):
                     return entry
                 if mode == "fetch":
                     _slog("nuit déjà analysée, téléchargement du tableur")
-                    r_fetch = run_phase_fetch(session_path, token=token,
-                                                force=False)
+                    r_fetch = _capture_stdout(
+                        lambda: run_phase_fetch(session_path, token=token,
+                                                force=False), _slog)
                     if r_fetch.get("error"):
-                        _slog(f"⚠ fetch erreur : {r_fetch['error']}")
+                        _slog(f"⚠ téléchargement en erreur : {r_fetch['error']}")
+                        entry["error"] = f"téléchargement : {r_fetch['error']}"
                     else:
                         _slog(
                             "✓ fetch OK "
@@ -890,27 +896,32 @@ class ChiroToolApp(ctk.CTk):
                     entry["fetch"] = r_fetch
                     return entry
 
-                _slog("⏳ wait Tadarida (poll 60s)…")
-                r_wait = run_phase_wait(session_path, token=token,
-                                          poll_interval=60)
+                _slog("⏳ attente Tadarida (point toutes les 60 s)…")
+                r_wait = _capture_stdout(
+                    lambda: run_phase_wait(session_path, token=token,
+                                           poll_interval=60), _slog)
                 if r_wait.get("error"):
-                    _slog(f"⚠ wait erreur : {r_wait['error']}")
+                    _slog(f"⚠ attente en erreur : {r_wait['error']}")
                     entry["wait"] = r_wait
+                    entry["error"] = f"attente Tadarida : {r_wait['error']}"
                     return entry
                 etat = r_wait.get("final_state", "?")
                 _slog(f"✓ wait terminé ({etat})")
                 entry["wait"] = r_wait
 
-                _slog("⬇ fetch xlsx observations…")
-                r_fetch = run_phase_fetch(session_path, token=token,
-                                            force=False)
+                _slog("⬇ téléchargement du tableur d'observations…")
+                r_fetch = _capture_stdout(
+                    lambda: run_phase_fetch(session_path, token=token,
+                                            force=False), _slog)
                 if r_fetch.get("error"):
-                    _slog(f"⚠ fetch erreur : {r_fetch['error']}")
+                    _slog(f"⚠ téléchargement en erreur : {r_fetch['error']}")
+                    entry["error"] = f"téléchargement : {r_fetch['error']}"
                 else:
                     _slog(f"✓ fetch OK ({r_fetch.get('n_contacts', '?')} contacts)")
                 entry["fetch"] = r_fetch
             except Exception as e:
                 _slog(f"⚠ exception : {e}")
+                _log.exception("lot, attente / téléchargement : %s", session_path)
                 entry["error"] = str(e)
             return entry
 
@@ -924,11 +935,12 @@ class ChiroToolApp(ctk.CTk):
                 try:
                     fut.result()
                 except Exception as e:
-                    log(f"⚠ thread wait/fetch exception : {e}")
+                    log(f"⚠ attente / téléchargement : exception {e}")
+                    _log.exception("lot, phase 2")
                 n_done[0] += 1
                 if progress:
                     progress(n_done[0], total,
-                              f"wait/fetch {n_done[0]}/{total}")
+                              f"nuits finalisées {n_done[0]}/{total}")
 
         log("")
         log(f"✓ Phase 2 terminée : {n_done[0]}/{total} sessions finalisées")
@@ -1290,10 +1302,31 @@ class ChiroToolApp(ctk.CTk):
                 return True
         return False
 
+    def _running_dialog_for(self, path):
+        """Fenêtre de traitement encore active pour cette nuit, ou None."""
+        needle = str(path)
+        for key, dlg in list(self._run_dialogs.items()):
+            key_s = str(key)
+            if key_s != needle and not any(
+                key_s == prefix + needle for prefix in self._NIGHT_KEY_PREFIXES
+            ):
+                continue
+            if self._dialog_alive(dlg):
+                return dlg
+        return None
+
     def _refuse_if_this_night_is_running(self, s) -> bool:
-        """True si l'action est refusée. Les autres nuits restent libres."""
-        if not self._treatment_running_on(s.path):
+        """True si l'action est refusée. Les autres nuits restent libres.
+
+        Une fenêtre de traitement mise en arrière-plan est ramenée devant :
+        « recliquer rouvre la fenêtre », comme le dit le bouton Arrière-plan.
+        """
+        dlg = self._running_dialog_for(s.path)
+        if dlg is None:
             return False
+        if getattr(dlg, "_backgrounded", False) and hasattr(dlg, "reveal"):
+            dlg.reveal()
+            return True
         messagebox.showinfo(
             "Nuit déjà dans un traitement",
             "Cette nuit est déjà dans un traitement. "
@@ -1316,19 +1349,60 @@ class ChiroToolApp(ctk.CTk):
                 continue
         return alive
 
+    def report_callback_exception(self, exc, val, tb):
+        """Erreur dans un clic ou un rappel Tk : journalisée, pas perdue.
+
+        Tk l'écrit sur la sortie d'erreur, qui n'existe pas dans l'exe.
+        """
+        import time as _time
+        import traceback as _tb
+        _log.error("erreur d'interface :\n%s",
+                   "".join(_tb.format_exception(exc, val, tb)))
+        # Une erreur qui se répète dans une boucle (after) n'ouvre pas
+        # une fenêtre par passage : une au plus toutes les 30 s.
+        now = _time.monotonic()
+        if now - getattr(self, "_last_error_dialog", -1e9) < 30:
+            return
+        self._last_error_dialog = now
+        try:
+            from gui_runner import log_file_hint
+            messagebox.showerror(
+                "Erreur inattendue",
+                f"{val}\n\nLe détail est dans le journal :\n{log_file_hint()}")
+        except Exception:
+            pass
+
     def _on_close(self):
-        if self._busy_run_dialogs():
+        busy = self._busy_run_dialogs()
+        if busy:
+            names = []
+            for dlg in busy:
+                try:
+                    names.append(dlg.title())
+                except Exception:
+                    pass
+            shown = "\n".join(f"  • {n}" for n in names[:6])
+            if len(names) > 6:
+                shown += f"\n  + {len(names) - 6} autre(s)"
             if not messagebox.askyesno(
                 "Fermer pendant un traitement ?",
-                "Un traitement est encore en cours.\n\n"
-                "Fermer ChiroTool arrête l'envoi local des fichiers. "
-                "Si Tadarida a déjà démarré sur Vigie-Chiro, elle continue.\n\n"
-                "Au prochain lancement, Upload reprend l'envoi. "
-                "Si le portail dit la nuit déjà analysée, Upload et "
-                "Vérifier / Réparer ne relistent pas les WAV.\n\n"
+                "Ces traitements sont encore en cours sur ce PC :\n"
+                f"{shown}\n\n"
+                "Fermer ChiroTool les arrête. Une analyse Tadarida déjà "
+                "lancée continue sur les serveurs Vigie-Chiro.\n\n"
+                "Au prochain lancement : Préparer reprend l'expansion, "
+                "Upload reprend l'envoi. Une nuit que le portail dit déjà "
+                "analysée n'est pas relistée.\n\n"
                 "Fermer quand même ?",
             ):
                 return
+            _log.warning("fermeture pendant : %s", " | ".join(names))
+            # Les fils d'envoi et d'expansion ne sont pas des démons :
+            # sans arrêt franc, Python les attend et le processus tourne
+            # sans fenêtre, verrou d'instance libéré. Les écritures sont
+            # atomiques (fichier temporaire puis remplacement) et l'envoi
+            # reprend où il en était.
+            self._exit_now = True
         try:
             save_settings(self.settings)
         finally:
@@ -2395,10 +2469,13 @@ class ChiroToolApp(ctk.CTk):
                         dlg.deiconify()
                         dlg.lift()
                     return True
-                try:
-                    dlg.destroy()
-                except Exception:
-                    pass
+                # Un lot terminé garde sa fenêtre et son bilan : un clic
+                # sur une de ses nuits ne la détruit plus.
+                if not self._is_batch_dialog(dlg):
+                    try:
+                        dlg.destroy()
+                    except Exception:
+                        pass
         except Exception:
             pass
         self._run_dialogs.pop(key, None)
@@ -2487,7 +2564,8 @@ class ChiroToolApp(ctk.CTk):
         worker = run_upload_flow(s.path, meta, token, dry_run=False,
                                    participation_payload=participation_payload)
         dlg = RunDialog(self, title=f"Upload + Tadarida · {s.name}",
-                        worker=worker, on_done=self._after_phase_done)
+                        worker=worker, on_done=self._after_phase_done,
+                        kind="upload")
         self._run_dialogs[key] = dlg
 
     def _run_cleanup(self, s: SessionState):
@@ -3333,6 +3411,11 @@ def main() -> int:
                     lock.close()
                 except Exception:
                     pass
+        if getattr(app, "_exit_now", False):
+            # Fermeture confirmée pendant un traitement : arrêt réel.
+            import logging as _logging
+            _logging.shutdown()
+            os._exit(0)
     except Exception:
         # Crash au démarrage de l'app : log + messagebox pour l'utilisateur
         import logging as _log

@@ -20,6 +20,8 @@ Fonctionnalités v2 (hors scope) :
 
 from __future__ import annotations
 
+import logging
+
 import threading
 from pathlib import Path
 from tkinter import messagebox
@@ -810,9 +812,11 @@ class MapPanel(ctk.CTkFrame):
             try:
                 sites = self._fetch_sites()
             except Exception as e:
-                self.after(0, lambda: self.status_lbl.configure(
-                    text=f"erreur : {e}",
-                    text_color=("#cf222e", "#f85149")))
+                # « e » est effacé à la fin du bloc : on garde le texte.
+                msg = f"erreur : {e}"
+                logging.getLogger("chirotool.map").exception("chargement des sites")
+                self.after(0, lambda m=msg: self.status_lbl.configure(
+                    text=m, text_color=("#cf222e", "#f85149")))
                 return
             self.after(0, lambda: self._on_sites_loaded(sites))
 
@@ -2140,8 +2144,10 @@ class MapPanel(ctk.CTkFrame):
             try:
                 data = nominatim_search(query, limit=1)
             except Exception as e:
-                self.after(0, lambda: self.status_lbl.configure(
-                    text=f"✗ {e}", text_color=("#cf222e", "#f85149")))
+                msg = f"✗ recherche impossible : {e}"
+                logging.getLogger("chirotool.map").warning(msg)
+                self.after(0, lambda m=msg: self.status_lbl.configure(
+                    text=m, text_color=("#cf222e", "#f85149")))
                 return
             if not data:
                 self.after(0, lambda: self.status_lbl.configure(

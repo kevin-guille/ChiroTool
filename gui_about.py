@@ -16,6 +16,8 @@ coup d'œil qui a fait quoi et où aller pour signaler un bug).
 
 from __future__ import annotations
 
+import logging
+
 import threading
 import webbrowser
 from pathlib import Path
@@ -330,8 +332,11 @@ class AboutDialog(ctk.CTkToplevel):
                         f"dernière publiée : {latest_tag or '-'})",
                         is_error=False))
             except Exception as e:
-                self.after(0, lambda: self._show_update_result(
-                    f"Vérification impossible : {e}", is_error=True))
+                # « e » est effacé à la fin du bloc : on garde le texte.
+                msg = f"Vérification impossible : {e}"
+                logging.getLogger("chirotool.update").warning(msg)
+                self.after(0, lambda m=msg: self._show_update_result(
+                    m, is_error=True))
 
         threading.Thread(target=_worker, daemon=True).start()
 

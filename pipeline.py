@@ -83,6 +83,23 @@ except Exception:
     TOOL_VERSION = "?"          # version.py introuvable (improbable)
 
 
+def _thread_stdout():
+    """Sortie du fil courant, transmissible aux fils qu'il lance.
+
+    Dans l'application, ``sys.stdout`` aiguille chaque fil vers sa fenêtre
+    de suivi (``gui_runner._StdoutRouter``). Un fil d'envoi n'y est pas
+    inscrit : il écrit dans la sortie liée de son parent. En ligne de
+    commande, c'est ``sys.stdout``.
+    """
+    bound = getattr(sys.stdout, "bound", None)
+    if callable(bound):
+        try:
+            return bound()
+        except Exception:
+            pass
+    return sys.stdout
+
+
 def classify_batch_row(row: dict) -> str:
     """Classe une ligne de résultats batch : ``ok`` / ``skipped`` / ``error``.
 
@@ -649,7 +666,8 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
     r = rename_session(session, meta, dry_run=dry_run, rename_folder=True, force=force)
     out["steps"].append({"step": "rename", **r})
     if r.get("errors"):
-        out["error"] = f"rename a échoué : {r['errors']}"
+        out["error"] = "Renommage refusé : " + " ; ".join(
+            str(e) for e in r["errors"])
         return out
     # Renommage de DOSSIER échoué mais WAV OK : non bloquant, on remonte le
     # message et on poursuit le TE×10 sur le dossier réel (final_session_path).
@@ -1183,6 +1201,9 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
 
         lock = threading.Lock()
         start_ts = time.monotonic()
+        # Les fils d'envoi écrivent dans le journal du fil qui les lance
+        # (sinon leurs lignes « upload : n/total » étaient perdues).
+        out_stream = _thread_stdout()
         total = len(wavs)
         done_counter = {"n": 0}
         already_done_409: list[str] = []
@@ -1237,6 +1258,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                         f"ETA {eta}s" if eta >= 0 else
                         f"  upload : {n_done}/{total}  "
                         f"(erreurs: {len(failed)}{extra_409})",
+                        file=out_stream,
                         flush=True,
                     )
 
@@ -1519,10 +1541,14 @@ def run_phase_fetch(session: Path, token: str | None, force: bool = False,
     dst = session / f"participation-{part_id}-observations.xlsx"
 
     last = [0]
+    # Le retour chariot réécrit la ligne dans une console. Dans la fenêtre de suivi,
+    # ces écritures s'empilaient en une ligne illisible : la barre suffit.
+    console = bool(getattr(sys.stdout, "isatty", lambda: False)())
+
     def _p(seen, total):
         import time
         now = time.monotonic()
-        if now - last[0] > 1.0 or seen == total:
+        if console and (now - last[0] > 1.0 or seen == total):
             last[0] = now
             pct = (seen / total * 100) if total else 0
             print(f"\r  progress : {seen}/{total} ({pct:.1f}%)", end="", flush=True)
@@ -1534,7 +1560,10 @@ def run_phase_fetch(session: Path, token: str | None, force: bool = False,
                 pass
 
     res = client.download_observations_as_xlsx(part_id, dst, on_progress=_p)
-    print()  # fin de la ligne progress
+    if console:
+        print()  # fin de la ligne progress
+    print(f"  tableur téléchargé : {dst.name} "
+          f"({res.get('n_contacts', '?')} contacts)", flush=True)
     m.record_action("fetch_observations",
                     status="ok",
                     params={"participation_id": part_id},

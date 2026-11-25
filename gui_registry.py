@@ -14,6 +14,8 @@ Fonctionnalités :
 
 from __future__ import annotations
 
+import logging
+
 import json
 import threading
 from datetime import datetime
@@ -1231,8 +1233,11 @@ class RegistryPanel(ctk.CTkFrame):
                     "Téléchargé",
                     f"xlsx téléchargé :\n{dest}"))
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror(
-                    "Échec téléchargement", str(e)))
+                msg = str(e)
+                logging.getLogger("chirotool.registry").exception(
+                    "téléchargement du tableur d'une nuit du portail")
+                self.after(0, lambda m=msg: messagebox.showerror(
+                    "Échec téléchargement", m))
 
         threading.Thread(target=_worker, daemon=True).start()
         messagebox.showinfo(

@@ -135,7 +135,14 @@ WAV de `Data_k` avant tout appel au portail. Ne pas lister toute la nuit
 pour ce contrôle. Ne jamais renommer de fichier pour « réparer » un écart :
 on propose de reprendre la méta des fichiers (`align_manifest_on_files`).
 Dans le formulaire, le champ saisi gagne sur un point retenu
-(`selection_matches_fields`). Un carré de moins de 5 chiffres est refusé. Une exception pendant le listing
+(`selection_matches_fields`). Un carré de moins de 5 chiffres est refusé.
+
+Fenêtre de suivi (SPEC §0.12) : un worker n'appelle jamais Tk, il passe
+par `log` et `update_progress`. Toute erreur d'une phase est rendue dans
+`error` ou `errors` : la fenêtre l'affiche et l'écrit dans `chirotool.log`.
+Ne pas renvoyer une erreur sans texte. Un fil lancé par une phase écrit
+via `pipeline._thread_stdout()`. Après un `except … as e`, copier le
+message avant de le passer à une lambda. Une exception pendant le listing
 des fichiers du portail n'est pas une liste vide, et elle n'autorise pas
 à marquer la nuit envoyée.
 
