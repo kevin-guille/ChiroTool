@@ -7157,6 +7157,191 @@ class TestRepairLot3:
         assert m.is_done("analyze")
 
 
+class TestRegistryLot4:
+    """Lot 4 : le scan, l'import et la fusion n'effacent plus ce qui a été
+    saisi dans le Registre."""
+
+    def _night(self, tmp_path, name="20260624_site130286_Z5_Pass2_enr23",
+               pid=None, **meta):
+        from manifest import Manifest
+        sess = tmp_path / "camp" / name
+        sess.mkdir(parents=True)
+        m = Manifest.load_or_create(sess)
+        m.set_meta(n_site_tadarida="130286", n_point_fixe="Z5", n_passage=2,
+                   date_debut="2026-06-24T21:00:00", nom_contrat="ASF", **meta)
+        if pid:
+            m.set_meta(vigiechiro_participation_id=pid)
+        m.save(sess)
+        return sess
+
+    def _state(self, sess, **flags):
+        d = {"name": sess.name, "path": str(sess), "campaign": "camp",
+             "n_wav": 3, "total_bytes": 3000}
+        d.update(flags)
+        return d
+
+    def test_rescan_keeps_registry_edits(self, tmp_path):
+        import json as _json
+        from registry import Registry
+        sess = self._night(tmp_path)
+        r = Registry(tmp_path / "ws")
+        try:
+            r.feed_from_scan([self._state(sess)])
+            r.update_fields(sess.name, {
+                "commentaires": "facturé en novembre",
+                "custom_fields": _json.dumps({"facture": "F-12"}),
+                "meteo_vent": "FAIBLE", "cp": "21000"})
+            r.archive_session(sess.name)
+            r.feed_from_scan([self._state(sess, n_wav=5)])
+            row = r.get_session(sess.name)
+            assert row["commentaires"] == "facturé en novembre"
+            assert _json.loads(row["custom_fields"]) == {"facture": "F-12"}
+            assert row["archived"] == 1 and row["etat_global"] == "archived"
+            assert row["meteo_vent"] == "FAIBLE" and row["cp"] == "21000"
+            assert row["n_wav"] == 5          # le disque reste lu
+        finally:
+            r.close()
+
+    def test_rescan_does_not_lower_sent_or_analyzed(self, tmp_path):
+        from registry import Registry
+        sess = self._night(tmp_path)
+        r = Registry(tmp_path / "ws")
+        try:
+            r.feed_from_scan([self._state(sess, flag_renamed=True)])
+            r.update_fields(sess.name, {"uploaded": 1, "analyzed": 1})
+            r.feed_from_scan([self._state(sess, flag_renamed=False)])
+            row = r.get_session(sess.name)
+            assert row["uploaded"] == 1 and row["analyzed"] == 1
+            assert row["renamed"] == 0          # le disque fait foi
+        finally:
+            r.close()
+
+    def test_scan_records_participation_and_keeps_identity(self, tmp_path):
+        from manifest import Manifest
+        from registry import Registry
+        sess = self._night(tmp_path, pid="part42", n_serie="2MU08016")
+        r = Registry(tmp_path / "ws")
+        try:
+            r.feed_from_scan([self._state(sess)])
+            row = r.get_session(sess.name)
+            assert row["vigiechiro_participation_id"] == "part42"
+            assert row["n_serie"] == "2MU08016"
+            # Un manifest qui perd la série ne l'efface pas du registre.
+            m = Manifest.load(sess)
+            m.meta.pop("n_serie")
+            m.save(sess)
+            r.feed_from_scan([self._state(sess)])
+            assert r.get_session(sess.name)["n_serie"] == "2MU08016"
+        finally:
+            r.close()
+
+    def test_renamed_folder_keeps_its_row(self, tmp_path):
+        from registry import Registry
+        r = Registry(tmp_path / "ws")
+        try:
+            r.upsert_session({
+                "id": "20260624", "path": str(tmp_path / "camp" / "20260624"),
+                "n_site_tadarida": "130286", "n_point_fixe": "Z5",
+                "n_passage": 2, "date_debut": "2026-06-24T21:00:00",
+                "commentaires": "pose difficile"})
+            sess = self._night(tmp_path)        # nom canonique, ancien absent
+            res = r.feed_from_scan([self._state(sess)])
+            assert res["moved"] == 1 and res["inserted"] == 0
+            assert r.get_session("20260624") is None
+            row = r.get_session(sess.name)
+            assert row["commentaires"] == "pose difficile"
+            assert row["session_path"] == str(sess)
+        finally:
+            r.close()
+
+    def test_rename_follow_is_not_guessed_when_ambiguous(self, tmp_path):
+        from registry import Registry
+        r = Registry(tmp_path / "ws")
+        try:
+            for old in ("a", "b"):
+                r.upsert_session({
+                    "id": old, "path": str(tmp_path / old),
+                    "n_site_tadarida": "130286", "n_point_fixe": "Z5",
+                    "n_passage": 2, "date_debut": "2026-06-24"})
+            sess = self._night(tmp_path)
+            res = r.feed_from_scan([self._state(sess)])
+            assert res["moved"] == 0 and res["inserted"] == 1
+        finally:
+            r.close()
+
+    def test_custom_fields_decoding(self):
+        import json as _json
+        from registry import load_custom_fields
+        assert load_custom_fields({"a": 1}) == {"a": 1}
+        assert load_custom_fields('{"a": 1}') == {"a": 1}
+        assert load_custom_fields(_json.dumps('{"a": 1}')) == {"a": 1}
+        assert load_custom_fields("pas du json") == {}
+        assert load_custom_fields(None) == {}
+
+    def test_merge_keeps_custom_fields_and_ghost_source(self, tmp_path):
+        import json as _json
+        from registry import Registry
+        src = Registry(tmp_path / "src")
+        src.upsert_session({"id": "n1", "n_site_tadarida": "130286",
+                            "custom_fields": {"facture": "F-1"}})
+        src.upsert_session({"id": "ghost_p1", "source": "server",
+                            "vigiechiro_participation_id": "p1"})
+        db_path = src.db_path
+        src.close()
+        dst = Registry(tmp_path / "dst")
+        try:
+            dst.add_custom_column("facture", "Facture")
+            dst.merge_from_db(db_path)
+            row = dst.get_session("n1")
+            assert _json.loads(row["custom_fields"]) == {"facture": "F-1"}
+            assert dst.get_session("ghost_p1")["source"] == "server"
+            dst.export_to_xlsx(tmp_path / "out.xlsx")      # ne plante plus
+        finally:
+            dst.close()
+
+    def test_dedup_counts_and_protects(self, tmp_path):
+        import json as _json
+        from registry import Registry
+        r = Registry(tmp_path / "ws")
+        try:
+            base = {"n_site_tadarida": "130286", "n_point_fixe": "Z5",
+                    "n_passage": 2, "date_debut": "2026-06-24"}
+            r.upsert_session({"id": "keep", "renamed": 1, **base})
+            r.upsert_session({"id": "dup", **base,
+                              "custom_fields": {"facture": "F-9"}})
+            other = dict(base, n_point_fixe="Z6")
+            r.upsert_session({"id": "p_a", **other,
+                              "vigiechiro_participation_id": "A"})
+            r.upsert_session({"id": "p_b", **other,
+                              "vigiechiro_participation_id": "B"})
+            r.upsert_session({"id": "vide"})
+            r.upsert_session({"id": "commentee", "commentaires": "à garder"})
+            r.upsert_session({"id": "liee",
+                              "vigiechiro_participation_id": "C"})
+            dry = r.deduplicate(dry_run=True)
+            assert dry["merged"] == 1               # annoncé (disait 0)
+            assert len(dry["conflicts"]) == 1       # A et B : pas fusionnées
+            assert dry["deleted_orphans"] == 1 and dry["kept_orphans"] == 2
+            r.deduplicate(dry_run=False)
+            assert r.get_session("dup") is None
+            assert _json.loads(r.get_session("keep")["custom_fields"]) == {
+                "facture": "F-9"}
+            for sid in ("p_a", "p_b", "commentee", "liee"):
+                assert r.get_session(sid) is not None
+            assert r.get_session("vide") is None
+        finally:
+            r.close()
+
+    def test_import_completes_without_erasing(self):
+        from registry import _import_updates
+        existing = {"nom_contrat": "ASF", "n_serie": "", "commentaires": "x",
+                    "uploaded": 1, "analyzed": 0}
+        upd = _import_updates(existing, {
+            "nom_contrat": "Autre", "n_serie": "2MU08016",
+            "commentaires": "du Suivi", "analyzed": 1, "uploaded": 0})
+        assert upd == {"n_serie": "2MU08016", "analyzed": 1}
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

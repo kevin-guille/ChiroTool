@@ -137,6 +137,12 @@ on propose de reprendre la méta des fichiers (`align_manifest_on_files`).
 Dans le formulaire, le champ saisi gagne sur un point retenu
 (`selection_matches_fields`). Un carré de moins de 5 chiffres est refusé.
 
+Registre (SPEC §0.14) : un scan ou un import ne réécrit jamais toute la
+ligne d'une nuit connue. Passer par `_scan_updates` / `_import_updates`
+ou `update_fields`, pas par `upsert_session`. Lire `custom_fields` avec
+`load_custom_fields`. Ne pas supprimer une entrée liée au portail,
+commentée ou avec colonne personnalisée.
+
 Vérifier / Réparer (SPEC §0.13) : le diagnostic (`apply=False`) n'écrit
 rien, portail compris. La sonde 409 n'a lieu qu'à l'application. Une nuit
 sans participation n'est pas une panne : renvoyer vers Upload. Ne pas

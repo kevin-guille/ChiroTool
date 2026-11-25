@@ -214,6 +214,19 @@ la correction proposée. Une nuit cohérente ne voit aucune différence.
 | Drapeau analysé | `record_action("fetch_observations", ok)` pose `flags.analyzed`. Le rapport compte un tableur présent comme nuit analysée. |
 | Registre | Une lecture d'état en échec n'écrit ni `api_etat` vide ni `last_api_sync_at`. |
 
+### 0.14 Lot 4 : registre (non publié, 25 novembre 2026)
+
+Schéma inchangé (version 3), pas de migration.
+
+| Sujet | Règle |
+|---|---|
+| Scan | `feed_from_scan` : nouvelle ligne = insertion complète. Ligne connue = `_scan_updates` seulement (chemin, campagne, WAV, renommé, expansé, nettoyé, identité et participation du manifest si renseignées). « Envoyé » et « analysé » ne redescendent pas. Commentaires, colonnes personnalisées, archivage, météo, CP restent. |
+| Dossier renommé | `_find_moved_row_locked` : une ligne dont le dossier n'existe plus, pas un fantôme, même participation ou même carré, point, passage et jour, change d'identifiant. Plusieurs candidates : rien n'est deviné. |
+| Import Suivi | Nuit connue : `_import_updates` complète les champs vides, drapeaux vers « fait » seulement, commentaire si absent. |
+| Fusion | `load_custom_fields` décode un JSON encodé deux fois. `source`, `ident_pushed`, `ident_total` sont repris. |
+| Doublons | La simulation compte les fusions. Plusieurs participations différentes : signalées dans `conflicts`, pas fusionnées. Orpheline retirée seulement si vide (`_orphan_is_disposable`). Colonnes personnalisées des doublons reprises par la gagnante. |
+| Commentaire | Clic droit et double-clic : même éditeur pré-rempli. |
+
 ---
 
 ## 0. Décisions actées
@@ -691,6 +704,7 @@ Le tutoriel **ne décrit pas** les features non livrées comme déjà disponible
 | 2026-11-25 | lot 1 | §0.11 : la méta suit les fichiers (Préparer, Upload, formulaire), carré « 4 » refusé (issue #21). Non publié. |
 | 2026-11-25 | lot 2 | §0.12 : erreurs affichées et journalisées, arrière-plan selon la phase, bilan du lot, fermeture réelle. Non publié. |
 | 2026-11-25 | lot 3 | §0.13 : Vérifier / Réparer sur une nuit préparée, diagnostic sans écriture (sonde reportée), rapport d'une nuit analysée, drapeau analysé, état portail conservé. Non publié. |
+| 2026-11-25 | lot 4 | §0.14 : registre, scan partiel, dossier renommé suivi, import et fusion sans perte, doublons protégés. Non publié. |
 
 ---
 

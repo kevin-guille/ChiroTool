@@ -1073,7 +1073,9 @@ class RegistryPanel(ctk.CTkFrame):
             return
         n_groups = report["groups"]
         n_orphans = report["deleted_orphans"]
-        if n_groups == 0 and n_orphans == 0:
+        conflicts = report.get("conflicts") or []
+        kept = report.get("kept_orphans", 0)
+        if report["merged"] == 0 and n_orphans == 0 and not conflicts:
             messagebox.showinfo(
                 "Pas de doublons",
                 "Le registre est déjà propre : aucun doublon ni orpheline détectée.")
@@ -1091,10 +1093,28 @@ class RegistryPanel(ctk.CTkFrame):
         if len(report["details"]) > 15:
             details_lines.append(f"  … et {len(report['details']) - 15} autres groupes")
 
+        extra = ""
+        if conflicts:
+            extra += (
+                f"\n{len(conflicts)} nuit(s) ont deux participations "
+                "différentes sur le portail : laissées telles quelles, à "
+                "vérifier sur Vigie-Chiro.\n")
+            for c in conflicts[:5]:
+                k = c["key"]
+                extra += f"  • site {k[0]} / {k[1]} / Pass{k[2]} / {k[3]}\n"
+        if kept:
+            extra += (
+                f"\n{kept} entrée(s) sans site/point/date sont gardées : "
+                "liées au portail, commentées, ou dossier encore présent.\n")
+        if report["merged"] == 0 and n_orphans == 0:
+            messagebox.showinfo("Rien à fusionner", extra.strip())
+            return
         msg = (
             f"{n_groups} groupe(s) de doublons détecté(s).\n"
             f"{report['merged']} entrée(s) seront fusionnées et supprimées.\n"
-            f"{n_orphans} entrée(s) orpheline(s) (sans site/point/date) seront retirées.\n\n"
+            f"{n_orphans} entrée(s) orpheline(s) vide(s) (sans site/point/date) "
+            "seront retirées.\n"
+            f"{extra}\n"
             + "\n".join(details_lines) +
             "\n\nConfirmer le nettoyage ?\n"
             "(La meilleure entrée de chaque groupe est conservée : celle dont "
@@ -1187,12 +1207,15 @@ class RegistryPanel(ctk.CTkFrame):
         self._apply_filters()
 
     def _edit_comment(self, s: dict):
-        dlg = ctk.CTkInputDialog(
-            text=f"Commentaire pour {s['id']} :",
-            title="Édition",
-        )
-        new_val = dlg.get_input()
-        if new_val is not None:
+        # Même éditeur pré-rempli que le double-clic : CTkInputDialog
+        # s'ouvrait vide et effaçait le commentaire existant.
+        current = s.get("commentaires") or ""
+        dlg = _TextEditDialog(self, title="Édition du commentaire",
+                              prompt=f"Commentaire pour {s['id']} :",
+                              initial=current)
+        self.wait_window(dlg)
+        new_val = dlg.result
+        if new_val is not None and new_val != current:
             self.registry.update_fields(s["id"], {"commentaires": new_val})
             self._apply_filters()
 

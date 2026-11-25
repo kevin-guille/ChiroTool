@@ -87,6 +87,27 @@ Sur `main`, pas dans l'exe 0.8.5.
   comme nuit analysée, et le drapeau « analysé » est posé quand le
   tableur est récupéré. Une lecture d'état en échec n'efface plus l'état
   portail connu dans le registre.
+- **Registre : rien n'est plus effacé au scan.** Les commentaires, les
+  colonnes personnalisées (facture, prix…), l'archivage, la météo et les
+  champs saisis restent. Le scan ne met à jour que ce qui vient du
+  disque et du manifest. « Envoyé » et « analysé » ne redescendent plus.
+  L'identifiant de participation du manifest est enregistré.
+- **Registre : dossier renommé.** Après Préparer, la ligne de l'ancien
+  nom de dossier suit le nouveau nom, avec ses commentaires, au lieu de
+  rester en doublon (une seule ligne candidate, sinon rien n'est deviné).
+- **Registre : clic droit « Modifier le commentaire »** ouvre le texte
+  existant, comme le double-clic. Il ne l'efface plus.
+- **Registre : import du Suivi Excel** sur une nuit déjà connue complète
+  les champs vides sans rien effacer.
+- **Registre : fusion de deux registres** : les colonnes personnalisées ne
+  sont plus encodées deux fois (l'export xlsx plantait), une nuit
+  seulement sur le portail reste marquée comme telle.
+- **Registre : nettoyage des doublons** : la confirmation annonce le vrai
+  nombre de fusions (elle disait 0). Deux participations différentes pour
+  la même nuit ne sont plus fusionnées, elles sont signalées. Une entrée
+  sans site/point/date n'est retirée que si elle est vide (ni
+  participation, ni commentaire, ni colonne personnalisée, ni dossier).
+  Les colonnes personnalisées des doublons sont reprises.
 - **Messages perdus** : cinq erreurs (ajout de point, carte, recherche de
   commune, téléchargement depuis le Registre, vérification de mise à
   jour) ne disparaissaient plus en silence. L'ajout de point ne reste

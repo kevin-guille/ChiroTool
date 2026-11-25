@@ -142,6 +142,35 @@ ETAT_LABELS = {
 }
 
 
+def load_custom_fields(value) -> dict:
+    """``custom_fields`` en dict, quel que soit son stockage.
+
+    Une fusion de registres encodait la chaîne JSON une deuxième fois
+    (``"{\\"facture\\": …}"``). L'export plantait alors sur ``cf[key]``.
+    On décode jusqu'à obtenir un dict, sinon dict vide.
+    """
+    v = value
+    for _ in range(3):
+        if isinstance(v, dict):
+            return v
+        if not isinstance(v, str):
+            return {}
+        try:
+            v = json.loads(v or "{}")
+        except (TypeError, ValueError):
+            return {}
+    return v if isinstance(v, dict) else {}
+
+
+# Champs d'identité d'une nuit : le scan et l'import ne les écrivent que
+# s'ils ont une valeur. Une absence n'efface pas ce qui est connu.
+_IDENTITY_KEYS = (
+    "nom_contrat", "date_debut", "date_fin", "n_site_tadarida",
+    "n_point_fixe", "n_passage", "n_enregistreur", "n_serie", "n_micro",
+    "cp", "emplacement", "meteo_vent", "meteo_couverture",
+)
+
+
 def compute_etat(flags: dict) -> str:
     if flags.get("archived"):
         return "archived"
@@ -440,8 +469,9 @@ class Registry:
             **flags,
             "etat_global": etat,
             "commentaires": data.get("commentaires") or "",
-            "custom_fields": json.dumps(data.get("custom_fields") or {},
-                                          ensure_ascii=False),
+            "custom_fields": json.dumps(
+                load_custom_fields(data.get("custom_fields")),
+                ensure_ascii=False),
             "n_wav": data.get("n_wav") or 0,
             "total_bytes": data.get("total_bytes") or 0,
             "last_updated_at": now,
@@ -453,6 +483,11 @@ class Registry:
             "vigiechiro_site_id",
             "api_etat",
             "last_api_sync_at",
+            # Fusion d'un registre : une nuit seulement sur le portail
+            # (fantôme) reste « server », pas « local ».
+            "source",
+            "ident_pushed",
+            "ident_total",
         ):
             if data.get(key) not in (None, ""):
                 values[key] = data.get(key)
@@ -663,6 +698,24 @@ class Registry:
             int(canonical_modern), last_upd,
         )
 
+    @staticmethod
+    def _orphan_is_disposable(s: dict) -> bool:
+        """Une entrée sans site/point/date n'est retirée que si elle est vide."""
+        if s.get("vigiechiro_participation_id") or s.get("source") == "server":
+            return False
+        if (s.get("commentaires") or "").strip():
+            return False
+        if any(v not in (None, "") for v in
+               load_custom_fields(s.get("custom_fields")).values()):
+            return False
+        path = s.get("session_path") or ""
+        try:
+            if path and Path(path).is_dir():
+                return False
+        except OSError:
+            return False
+        return True
+
     def deduplicate(self, *, dry_run: bool = False) -> dict:
         """Fusionne les entrées doublonnées par (site, point, passage, jour).
 
@@ -678,6 +731,7 @@ class Registry:
         Retourne ``{groups, merged, deleted_orphans, dry_run}``.
         """
         report = {"groups": 0, "merged": 0, "deleted_orphans": 0,
+                  "kept_orphans": 0, "conflicts": [],
                   "dry_run": dry_run, "details": []}
 
         # 1. Doublons fonctionnels
@@ -687,6 +741,21 @@ class Registry:
         with self._lock:
             conn = self._get_conn()
             for group in groups:
+                # Deux participations portail différentes pour la même nuit :
+                # ce ne sont pas des doublons à effacer. On les laisse et on
+                # le signale (à vérifier sur le portail).
+                pids = {g.get("vigiechiro_participation_id") for g in group
+                        if g.get("vigiechiro_participation_id")}
+                if len(pids) > 1:
+                    report["conflicts"].append({
+                        "key": ((group[0].get("n_site_tadarida")),
+                                group[0].get("n_point_fixe"),
+                                group[0].get("n_passage"),
+                                str(group[0].get("date_debut") or "")[:10]),
+                        "ids": [g["id"] for g in group],
+                        "participations": sorted(pids),
+                    })
+                    continue
                 # Trie : meilleur en premier (score décroissant)
                 sorted_group = sorted(group, key=self._score_session,
                                         reverse=True)
@@ -724,6 +793,19 @@ class Registry:
                 non_empty = [c for c in comments if c]
                 if non_empty and len(non_empty) > 1:
                     merged_fields["commentaires"] = "\n---\n".join(non_empty)
+                # Colonnes personnalisées : les valeurs absentes de la
+                # gagnante sont reprises des autres (facture, prix…).
+                cf = load_custom_fields(winner.get("custom_fields"))
+                cf_changed = False
+                for l in losers:
+                    for k, v in load_custom_fields(
+                            l.get("custom_fields")).items():
+                        if v not in (None, "") and cf.get(k) in (None, ""):
+                            cf[k] = v
+                            cf_changed = True
+                if cf_changed:
+                    merged_fields["custom_fields"] = json.dumps(
+                        cf, ensure_ascii=False)
 
                 # Détail pour reporting
                 report["details"].append({
@@ -737,6 +819,8 @@ class Registry:
                 })
 
                 if dry_run:
+                    # La simulation annonce le vrai nombre (elle disait 0).
+                    report["merged"] += len(losers)
                     continue
 
                 # Applique le merge sur la winner
@@ -756,9 +840,15 @@ class Registry:
                                   (l["id"],))
                     report["merged"] += 1
 
-            # 2. Orphelines (entrées sans site/point/date)
+            # 2. Orphelines (entrées sans site/point/date). On ne retire que
+            # les vraies coquilles vides : pas une nuit liée au portail, ni
+            # une nuit avec commentaire ou colonne personnalisée, ni une
+            # nuit dont le dossier existe encore.
             orphans = self.find_empty_entries()
             for o in orphans:
+                if not self._orphan_is_disposable(o):
+                    report["kept_orphans"] += 1
+                    continue
                 if not dry_run:
                     conn.execute("DELETE FROM sessions WHERE id=?",
                                   (o["id"],))
@@ -849,8 +939,8 @@ class Registry:
                 if src_ts > dst_ts:
                     # Source plus récente → update
                     # Merge commentaires et custom_fields
-                    merged_cf = json.loads(existing.get("custom_fields") or "{}")
-                    src_cf = json.loads(src.get("custom_fields") or "{}")
+                    merged_cf = load_custom_fields(existing.get("custom_fields"))
+                    src_cf = load_custom_fields(src.get("custom_fields"))
                     for k, v in src_cf.items():
                         if v:
                             merged_cf[k] = v
@@ -1047,7 +1137,16 @@ class Registry:
                 "te10_done": int(bool(row.flag_lupas_kaleidoscope)),
                 "analyzed": int(bool(row.flag_tadarida)),
             }
-            self.upsert_session(data)
+            with self._lock:
+                existing = self._get_conn().execute(
+                    "SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+                if existing is None:
+                    self._upsert_session_locked(data)
+                else:
+                    # Nuit déjà connue : on complète, on n'efface rien
+                    # (colonnes personnalisées, archivage, chemin, WAV).
+                    self._update_fields_locked(
+                        sid, _import_updates(dict(existing), data))
             result["imported"] += 1
 
         # Log
@@ -1098,7 +1197,7 @@ class Registry:
         }
 
         for s in self.all_sessions(include_archived=True):
-            cf = json.loads(s.get("custom_fields") or "{}")
+            cf = load_custom_fields(s.get("custom_fields"))
             row_data = []
             for key, _label in all_cols:
                 if key in s:
@@ -1353,6 +1452,44 @@ class Registry:
 
     # -- Alimentation depuis scan ------------------------------------------
 
+    def _find_moved_row_locked(self, conn, data: dict) -> dict | None:
+        """Ligne d'une nuit dont le dossier a été renommé, ou None.
+
+        Candidates : dossier enregistré qui n'existe plus, pas un fantôme du
+        portail, et même participation, ou même carré, point, passage et
+        jour. Une seule candidate, sinon on ne devine pas.
+        """
+        pid = data.get("vigiechiro_participation_id") or ""
+        site = str(data.get("n_site_tadarida") or "").strip()
+        point = str(data.get("n_point_fixe") or "").strip().upper()
+        passage = data.get("n_passage")
+        day = str(data.get("date_debut") or "")[:10]
+        if pid:
+            rows = conn.execute(
+                "SELECT * FROM sessions WHERE vigiechiro_participation_id=? "
+                "AND id<>?", (pid, data["id"])).fetchall()
+        elif site and point and passage is not None and day:
+            rows = conn.execute(
+                "SELECT * FROM sessions WHERE n_site_tadarida=? "
+                "AND UPPER(n_point_fixe)=? AND n_passage=? "
+                "AND substr(date_debut, 1, 10)=? AND id<>?",
+                (site, point, passage, day, data["id"])).fetchall()
+        else:
+            return None
+        cands = []
+        for r in rows:
+            d = dict(r)
+            if d.get("source") == "server":
+                continue
+            path = d.get("session_path") or ""
+            try:
+                gone = bool(path) and not Path(path).is_dir()
+            except OSError:
+                gone = False
+            if gone:
+                cands.append(d)
+        return cands[0] if len(cands) == 1 else None
+
     def feed_from_scan(self, states: list) -> dict:
         """Alimenté depuis le résultat de chiro_core.walk_sessions + analyze.
 
@@ -1362,7 +1499,7 @@ class Registry:
         ~N fsync sur WAL). Sur 200 sessions / HDD, passe de ~2 s à ~100 ms.
         Rollback automatique si exception en cours de boucle.
         """
-        result = {"inserted": 0, "updated": 0}
+        result = {"inserted": 0, "updated": 0, "moved": 0}
         with self._lock:
             conn = self._get_conn()
             try:
@@ -1380,6 +1517,7 @@ class Registry:
                         pass
 
                     sid = d.get("name") or d.get("canonical_name") or str(d.get("path", ""))
+                    pid = manifest_meta.get("vigiechiro_participation_id")
                     data = {
                         "id": sid,
                         "path": str(d.get("path", "")),
@@ -1400,9 +1538,34 @@ class Registry:
                         "n_enregistreur": manifest_meta.get("n_enregistreur"),
                         "n_serie": manifest_meta.get("n_serie", ""),
                         "date_debut": manifest_meta.get("date_debut", ""),
+                        # Le manifest connaît la participation : le registre
+                        # aussi (Vérifier / Réparer, carte, Sync).
+                        "vigiechiro_participation_id": pid or "",
+                        "vigiechiro_site_id": manifest_meta.get(
+                            "vigiechiro_site_id", ""),
                     }
-                    # Mode batch : pas de commit intermédiaire
-                    action = self._upsert_session_locked(data, _commit=False)
+                    row = conn.execute(
+                        "SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+                    if row is None:
+                        # Dossier renommé par Préparer : la ligne de l'ancien
+                        # nom suit, avec ses commentaires et colonnes.
+                        moved = self._find_moved_row_locked(conn, data)
+                        if moved is not None:
+                            conn.execute("UPDATE sessions SET id=? WHERE id=?",
+                                         (sid, moved["id"]))
+                            row = conn.execute(
+                                "SELECT * FROM sessions WHERE id=?",
+                                (sid,)).fetchone()
+                            result["moved"] += 1
+                    if row is None:
+                        action = self._upsert_session_locked(data, _commit=False)
+                    else:
+                        # Ligne connue : seuls les champs venus du disque et
+                        # du manifest changent. Commentaires, colonnes
+                        # personnalisées, archivage, météo saisie restent.
+                        self._update_fields_locked(
+                            sid, _scan_updates(dict(row), data), commit=False)
+                        action = "updated"
                     result[action] += 1
                 # Commit unique pour toute la batch
                 conn.commit()
@@ -1414,3 +1577,53 @@ class Registry:
                     pass
                 raise
         return result
+
+
+def _scan_updates(existing: dict, data: dict) -> dict:
+    """Champs qu'un scan peut écrire sur une ligne déjà connue.
+
+    Disque : chemin, campagne, nom, nombre et taille des WAV, renommé,
+    expansé, nettoyé. « Envoyé » et « analysé » ne redescendent pas : le
+    portail (Sync) ou un tableur supprimé ensuite ne les effacent plus.
+    Manifest : identité de la nuit et participation, seulement si connues.
+    """
+    upd: dict = {
+        "session_path": str(data.get("path") or ""),
+        "campaign": data.get("campaign") or "",
+        "canonical_name": data.get("canonical_name") or data.get("id"),
+        "n_wav": data.get("n_wav") or 0,
+        "total_bytes": data.get("total_bytes") or 0,
+        "renamed": int(bool(data.get("flag_renamed"))),
+        "te10_done": int(bool(data.get("flag_te10_done"))),
+        "cleaned": int(bool(data.get("flag_cleaned"))),
+        "uploaded": int(bool(existing.get("uploaded"))
+                        or bool(data.get("flag_uploaded_hint"))),
+        "analyzed": int(bool(existing.get("analyzed"))
+                        or bool(data.get("flag_analyzed"))),
+    }
+    for key in _IDENTITY_KEYS + ("vigiechiro_participation_id",
+                                 "vigiechiro_site_id"):
+        v = data.get(key)
+        if v not in (None, ""):
+            upd[key] = v
+    return upd
+
+
+def _import_updates(existing: dict, data: dict) -> dict:
+    """Champs qu'un import du Suivi écrit sur une nuit déjà connue.
+
+    Complète ce qui manque, n'efface rien. Drapeaux : seulement vers « fait ».
+    Commentaire : seulement si la nuit n'en a pas.
+    """
+    upd: dict = {}
+    for key in _IDENTITY_KEYS:
+        v = data.get(key)
+        if v not in (None, "") and existing.get(key) in (None, ""):
+            upd[key] = v
+    for flag in ("renamed", "te10_done", "uploaded", "analyzed", "cleaned"):
+        if data.get(flag) and not existing.get(flag):
+            upd[flag] = 1
+    if data.get("commentaires") and not (existing.get("commentaires") or "").strip():
+        upd["commentaires"] = data["commentaires"]
+    return upd
+
