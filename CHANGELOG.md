@@ -11,7 +11,11 @@ sans tag : `0.8.6-rc.1` (2026-11-25, 37677094 octets, SHA-256
 puis `0.8.6-rc.2` (2026-11-25, `dist/0.8.6-rc.2/ChiroTool.exe`,
 37681809 octets, SHA-256
 `4D52BACF78664818BFA3C6F787A0868DC84EB95030B68FBBC01C181619A074E2`),
-avec le centrage « 📍 Carte » et la fiche de point compacte.
+avec le centrage « 📍 Carte » et la fiche de point compacte, puis
+`0.8.6-rc.3` (2026-11-25, `dist/0.8.6-rc.3/ChiroTool.exe`, 37691167
+octets, SHA-256
+`2042A909FAB31F400412F1F3389D051249E2A2F2B67353F14E6623E4BDF1CC93`),
+avec la section « Confort et suivi ».
 
 ### Confort et suivi
 
