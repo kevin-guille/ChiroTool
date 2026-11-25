@@ -15,7 +15,10 @@ avec le centrage « 📍 Carte » et la fiche de point compacte, puis
 `0.8.6-rc.3` (2026-11-25, `dist/0.8.6-rc.3/ChiroTool.exe`, 37691167
 octets, SHA-256
 `2042A909FAB31F400412F1F3389D051249E2A2F2B67353F14E6623E4BDF1CC93`),
-avec la section « Confort et suivi ».
+avec la section « Confort et suivi », puis `0.8.6-rc.4` (2026-11-25,
+`dist/0.8.6-rc.4/ChiroTool.exe`, 37690923 octets, SHA-256
+`A6A4BF0D31E193736CC746370ABDF9382B32A35FDE7DA8334DF6581481197CCA`),
+avec le scan et le cache des tuiles accélérés.
 
 ### Confort et suivi
 
