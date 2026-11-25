@@ -7832,6 +7832,135 @@ class TestSecondReview:
         assert gui_map.load_sites_cache("T" * 32) is None   # rien d'écrit
 
 
+def _real_wav(path: Path, seconds: float = 0.2, sr: int = 384000):
+    import wave as _wave
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(b"\x00\x00" * int(sr * seconds))
+
+
+class TestEndToEndFindings:
+    """Défauts trouvés par les parcours de bout en bout."""
+
+    def test_raw_night_row_follows_the_renamed_folder(self, tmp_path,
+                                                      monkeypatch):
+        """Parcours habituel : scan de la nuit brute (ligne sans carré ni
+        point), commentaire, Préparer (vrai renommage), nouveau scan."""
+        monkeypatch.setenv("CHIROTOOL_NO_RUST", "1")
+        from chiro_core import analyze_session
+        from pipeline import run_phase_prep
+        from registry import Registry
+        raw = tmp_path / "camp" / "Nuit_brute"
+        _real_wav(raw / "Data" / "2MU08016_20260624_213000.wav")
+        r = Registry(tmp_path / "ws")
+        try:
+            r.feed_from_scan([analyze_session(raw)])
+            r.update_fields("Nuit_brute", {"commentaires": "batterie faible"})
+            res = run_phase_prep(raw, _lot1_meta("Z5"), dry_run=False,
+                                 force=False)
+            new_path = Path(res["final_session_path"])
+            assert new_path.name != "Nuit_brute"
+            fed = r.feed_from_scan([analyze_session(new_path)])
+            assert fed["moved"] == 1 and fed["inserted"] == 0
+            assert r.get_session("Nuit_brute") is None
+            row = r.get_session(new_path.name)
+            assert row["commentaires"] == "batterie faible"
+            assert row["n_point_fixe"] == "Z5"
+        finally:
+            r.close()
+
+    def test_unreadable_portal_state_does_not_propose_a_relaunch(
+            self, tmp_path):
+        from repair import ACTION_TRIGGER, diagnose_and_repair_session
+        session = _session_with_manifest(
+            tmp_path, wavs=["a.wav", "b.wav"], flags={"uploaded": False})
+        client = _FakeRepairClient(etat="", files=["a.wav", "b.wav"],
+                                   fail_status=True)
+        report = diagnose_and_repair_session(
+            session, apply=False, client=client)
+        assert ACTION_TRIGGER not in report["suggested_actions"]
+        assert any("illisible" in n for n in report["notes"])
+
+    def test_prep_window_shows_a_summary(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CHIROTOOL_NO_RUST", "1")
+        from gui_runner import run_prep
+        raw = tmp_path / "camp" / "nuit"
+        _real_wav(raw / "2MU08016_20260624_213000.wav")
+        lines: list[str] = []
+        run_prep(raw, _lot1_meta("Z5"))(lines.append, None)
+        text = "\n".join(lines)
+        assert "rename : 1 OK" in text
+        assert "te10   : 1 écrits" in text
+
+    def _fake_app(self, monkeypatch, meta, answers):
+        from types import MethodType, SimpleNamespace
+        import gui_app
+        asked = []
+
+        def ask(title, msg, **k):
+            asked.append(title)
+            return answers
+
+        monkeypatch.setattr(gui_app.messagebox, "askyesno", ask)
+        monkeypatch.setattr(gui_app.messagebox, "showinfo",
+                            lambda title, msg, **k: asked.append(title))
+        monkeypatch.setattr(gui_app, "load_token", lambda: "x" * 32)
+        fake = SimpleNamespace(
+            _run_dialogs={},
+            _refuse_if_this_night_is_running=lambda s: False,
+            _reveal_run_dialog=lambda key: False,
+            _resolve_meta_interactive=lambda s: meta,
+            _after_phase_done=lambda r: None,
+            _cached_participation_point=gui_app.ChiroToolApp._cached_participation_point,
+        )
+        fake._files_identity_ok = MethodType(
+            gui_app.ChiroToolApp._files_identity_ok, fake)
+        return fake, asked
+
+    def test_prep_button_checks_files_before_anything(self, tmp_path,
+                                                       monkeypatch):
+        import gui_app
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, point="Z5")
+        fake, asked = self._fake_app(monkeypatch, _lot1_meta("Z4"), False)
+        gui_app.ChiroToolApp._run_prep(fake, gui_app.SessionState(
+            path=sess, name=sess.name, campaign="c"))
+        assert asked == ["Métadonnées différentes des fichiers"]
+        assert Manifest.load(sess) is None          # rien d'écrit
+
+    def test_prep_button_on_a_prepared_night(self, tmp_path, monkeypatch):
+        import gui_app
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, point="Z5")
+        m = Manifest.load_or_create(sess)
+        m.record_action("rename")
+        m.record_action("te10")
+        m.save(sess)
+        fake, asked = self._fake_app(monkeypatch, _lot1_meta("Z5"), True)
+        gui_app.ChiroToolApp._run_prep(fake, gui_app.SessionState(
+            path=sess, name=sess.name, campaign="c"))
+        assert asked == ["Nuit déjà préparée"]
+        assert fake._run_dialogs == {}
+
+    def test_upload_button_checks_files_before_the_form(self, tmp_path,
+                                                         monkeypatch):
+        import gui_app
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point="Z5", suffix="_000")
+        fake, asked = self._fake_app(monkeypatch, _lot1_meta("Z4"), False)
+        monkeypatch.setattr(
+            "gui_participation_wizard.open_participation_wizard",
+            lambda *a, **k: (_ for _ in ()).throw(AssertionError("formulaire")))
+        gui_app.ChiroToolApp._run_upload(fake, gui_app.SessionState(
+            path=sess, name=sess.name, campaign="c"))
+        assert asked == ["Métadonnées différentes des fichiers"]
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

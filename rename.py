@@ -517,6 +517,15 @@ def rename_session(
             n_serie=meta.n_serie,
         )
 
+        # Ancien nom du dossier : le registre retrouve ainsi la ligne de la
+        # nuit brute (créée au scan, souvent sans carré ni point) et lui
+        # garde ses commentaires.
+        if final_path != session:
+            previous = list(m.extracted.get("renamed_from") or [])
+            if session.name not in previous:
+                previous.append(session.name)
+            m.set_extracted("renamed_from", previous)
+
         # Si Summary.txt disponible, on en profite pour le parser une fois et
         # stocker le résultat dans extracted (évite de le re-parser plus tard)
         if "summary" not in m.extracted:

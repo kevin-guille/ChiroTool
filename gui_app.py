@@ -64,6 +64,12 @@ from gui_windowing import bind_modal, install_show_desktop_restore
 
 _log = logging.getLogger("chirotool.app")
 
+_BATCH_PHASE_LABELS = {
+    "prep": "Préparer",
+    "upload": "Upload + Tadarida",
+    "cleanup": "Nettoyer",
+}
+
 
 APP_TITLE = "ChiroTool"
 try:
@@ -722,7 +728,8 @@ class ChiroToolApp(ctk.CTk):
         from tkinter import messagebox as mb
         if not mb.askyesno(
             "Confirmer le batch",
-            f"Lancer la phase « {phase} » sur {len(sessions)} session(s) "
+            f"Lancer « {_BATCH_PHASE_LABELS.get(phase, phase)} » sur "
+            f"{len(sessions)} session(s) "
             f"en série (l'une après l'autre) ?\n\n"
             f"Les sessions qui ne sont pas prêtes pour cette phase (ou déjà "
             f"faites) seront automatiquement ignorées. Le détail apparaît "
@@ -2221,8 +2228,11 @@ class ChiroToolApp(ctk.CTk):
         dry = run_repair_diagnose(s.path, token)
 
         def _after_diag(result, session_state=s):
+            # La fenêtre de diagnostic reste ouverte (le résumé y renvoie) :
+            # on lui retire seulement la main, pour que les confirmations
+            # répondent aux clics.
             try:
-                dry_dialog.destroy()
+                dry_dialog.grab_release()
             except Exception:
                 pass
             self._confirm_and_apply_repair(session_state, token, result or {})

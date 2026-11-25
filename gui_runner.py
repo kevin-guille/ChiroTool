@@ -635,11 +635,23 @@ def run_prep(session_path: Path, meta, *, dry_run: bool = False, force: bool = F
         log("")
         log("=== Phase PREP ===")
         log("")
-        return _capture_stdout(
+        result = _capture_stdout(
             lambda: run_phase_prep(session_path, meta, dry_run=dry_run,
                                      force=force, progress=progress),
             log,
         )
+        # Bilan lisible : la fenêtre finissait sur « Terminé » sans dire
+        # combien de WAV avaient été renommés ni de tranches écrites.
+        try:
+            from pipeline import _summarize_step
+            steps = (result or {}).get("steps") or []
+            if steps:
+                log("")
+                for step in steps:
+                    log(f"  {_summarize_step(step)}")
+        except Exception:
+            pass
+        return result
 
     return worker
 

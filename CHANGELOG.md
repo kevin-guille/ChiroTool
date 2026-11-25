@@ -105,7 +105,17 @@ Sur `main`, pas dans l'exe 0.8.5.
   L'identifiant de participation du manifest est enregistré.
 - **Registre : dossier renommé.** Après Préparer, la ligne de l'ancien
   nom de dossier suit le nouveau nom, avec ses commentaires, au lieu de
-  rester en doublon (une seule ligne candidate, sinon rien n'est deviné).
+  rester en doublon. Le manifest garde le nom de l'ancien dossier : la
+  ligne de la nuit brute, créée au scan sans carré ni point, est
+  retrouvée par ce nom. À défaut, une seule ligne de même participation
+  ou de même carré, point, passage et jour ; sinon rien n'est deviné.
+- **Vérifier / Réparer, portail injoignable** : quand l'état du
+  traitement ne peut pas être lu, la relance de l'analyse n'est plus
+  proposée. La fenêtre de diagnostic reste ouverte pendant les
+  confirmations.
+- **Préparer** : la fenêtre affiche le bilan (WAV renommés, tranches
+  écrites). La confirmation d'un lot nomme l'action (« Préparer ») et
+  non la clé interne.
 - **Registre : clic droit « Modifier le commentaire »** ouvre le texte
   existant, comme le double-clic. Il ne l'efface plus.
 - **Registre : import du Suivi Excel** sur une nuit déjà connue complète

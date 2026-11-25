@@ -778,12 +778,14 @@ def diagnose_and_repair_session(
 
     # -- État traitement ---------------------------------------------------
     etat: str | None = None
+    status_failed = False
     try:
         status = api.participation_status(report.participation_id)
         etat = status.get("etat")
         report.traitement_etat = etat
         report.traitement_date = status.get("date")
     except Exception as e:
+        status_failed = True
         report.errors.append(f"participation_status : {e}")
         # On continue si possible pour lister les fichiers
 
@@ -1013,6 +1015,17 @@ def diagnose_and_repair_session(
             files_registered=report.files_registered,
             meta_needs_sync=meta_needs_sync,
         )
+
+    if status_failed and ACTION_TRIGGER in report.suggested_actions:
+        # État du traitement illisible (réseau, jeton) : on ne sait pas si
+        # Tadarida tourne déjà. Proposer de la relancer serait un pari.
+        report.suggested_actions = [
+            a for a in report.suggested_actions if a != ACTION_TRIGGER
+        ] or [ACTION_NOOP]
+        report.notes.append(
+            "État du traitement illisible sur le portail : la relance de "
+            "l'analyse n'est pas proposée. Vérifie le jeton et le réseau, "
+            "puis relance le diagnostic.")
 
     if not apply:
         report.notes.append("dry-run : aucune modification (apply=False).")

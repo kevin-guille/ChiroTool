@@ -1464,6 +1464,25 @@ class Registry:
         portail, et même participation, ou même carré, point, passage et
         jour. Une seule candidate, sinon on ne devine pas.
         """
+        # 1. Nom exact de l'ancien dossier, noté par le renommage dans le
+        # manifest. Cas courant : la ligne de la nuit brute n'a encore ni
+        # carré ni point, la recherche par identité ne la trouverait pas.
+        for old_id in reversed(list(data.get("renamed_from") or [])):
+            row = conn.execute("SELECT * FROM sessions WHERE id=?",
+                               (old_id,)).fetchone()
+            if row is None:
+                continue
+            d = dict(row)
+            if d.get("source") == "server" or d.get("archived"):
+                continue
+            path = d.get("session_path") or ""
+            try:
+                gone = bool(path) and not Path(path).is_dir()
+            except OSError:
+                gone = False
+            if gone:
+                return d
+        # 2. Sinon : même participation, ou même carré, point, passage, jour.
         pid = data.get("vigiechiro_participation_id") or ""
         site = str(data.get("n_site_tadarida") or "").strip()
         point = str(data.get("n_point_fixe") or "").strip().upper()
@@ -1513,12 +1532,18 @@ class Registry:
                     d = s if isinstance(s, dict) else s.__dict__
                     # Lire le manifest si disponible pour enrichir
                     manifest_meta = {}
+                    renamed_from: list = []
                     try:
                         from manifest import Manifest
                         session_path = Path(d.get("path") or "")
                         m = Manifest.load(session_path)
                         if m and m.meta:
                             manifest_meta = dict(m.meta)
+                        if m is not None:
+                            renamed_from = list(
+                                m.extracted.get("renamed_from") or [])
+                        else:
+                            renamed_from = []
                     except Exception:
                         pass
 
@@ -1549,6 +1574,7 @@ class Registry:
                         "vigiechiro_participation_id": pid or "",
                         "vigiechiro_site_id": manifest_meta.get(
                             "vigiechiro_site_id", ""),
+                        "renamed_from": renamed_from,
                     }
                     row = conn.execute(
                         "SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
