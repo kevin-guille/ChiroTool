@@ -64,6 +64,44 @@ from gui_windowing import bind_modal, install_show_desktop_restore
 
 _log = logging.getLogger("chirotool.app")
 
+# Nuits en cours d'analyse : 1re vérification 1 min après l'ouverture,
+# puis toutes les 10 min, 30 nuits au plus par passage.
+ANALYSIS_POLL_FIRST_MS = 60_000
+ANALYSIS_POLL_EVERY_MS = 600_000
+ANALYSIS_POLL_MAX = 30
+
+
+def check_pending_analyses(items, token: str) -> list[dict]:
+    """État Tadarida des nuits ``[(nom, chemin)]`` (fil de travail).
+
+    Lit l'identifiant de participation dans chaque manifest, puis une
+    requête par nuit. Arrêt au premier jeton expiré. Une erreur réseau sur
+    une nuit la saute.
+    """
+    from manifest import Manifest
+    from vigiechiro_api import TokenExpiredError, VigieChiroClient
+    client = VigieChiroClient(token, source="background")
+    out: list[dict] = []
+    for name, path in items:
+        try:
+            m = Manifest.load(Path(path))
+            pid = (m.meta or {}).get("vigiechiro_participation_id") if m else None
+        except Exception:
+            pid = None
+        if not pid:
+            continue
+        try:
+            st = client.participation_status(pid)
+        except TokenExpiredError:
+            break
+        except Exception:
+            continue
+        out.append({"name": name, "path": str(path),
+                    "participation_id": pid,
+                    "etat": str(st.get("etat") or "").strip().upper(),
+                    "message": st.get("message")})
+    return out
+
 _BATCH_PHASE_LABELS = {
     "prep": "Préparer",
     "upload": "Upload + Tadarida",
@@ -375,6 +413,12 @@ class ChiroToolApp(ctk.CTk):
         # → aucun impact sur le temps de lancement. Throttle 1×/jour + réglage on/off.
         self.after(3000, self._auto_update_check)
         self.after(4000, self._poll_history_while_busy)
+        # Jeton vérifié à l'ouverture (une requête) : un jeton expiré se voit
+        # tout de suite, pas au milieu d'un Upload.
+        self.after(2500, self._check_token_async)
+        # Nuits en cours d'analyse : vérifiées de temps en temps.
+        self._analysis_seen: dict[str, str] = {}
+        self.after(ANALYSIS_POLL_FIRST_MS, self._poll_pending_analyses)
 
     def _auto_update_check(self):
         """Lance (si activé) une vérification de mise à jour en arrière-plan.
@@ -554,7 +598,191 @@ class ChiroToolApp(ctk.CTk):
         )
         about_btn.grid(row=0, column=6, padx=(6, 0))
 
+        # Bandeaux (jeton expiré, analyse terminée…) sous la barre du haut.
+        # Cachés tant qu'il n'y a rien à dire.
+        self._notice_box = ctk.CTkFrame(bar, fg_color="transparent")
+        self._notice_box.grid(row=1, column=0, columnspan=7, sticky="ew",
+                              pady=(6, 0))
+        self._notice_box.grid_columnconfigure(0, weight=1)
+        self._notice_box.grid_remove()
+        self._notices: dict[str, object] = {}
+
         return bar
+
+    # -- Bandeaux ------------------------------------------------------------
+
+    _NOTICE_COLORS = {
+        "warn": (("#fff4e5", "#3d2c12"), ("#9a6700", "#f2cc60")),
+        "ok": (("#e7f6ec", "#12321c"), ("#1a7f37", "#56d364")),
+    }
+
+    def _set_notice(self, key: str, text: str, *, kind: str = "warn",
+                    action_text: str | None = None, action=None) -> None:
+        """Affiche (ou remplace) un bandeau sous la barre du haut."""
+        self._clear_notice(key)
+        bg, fg = self._NOTICE_COLORS.get(kind, self._NOTICE_COLORS["warn"])
+        row = ctk.CTkFrame(self._notice_box, fg_color=bg, corner_radius=6)
+        row.pack(fill="x", pady=(0, 4))
+        row.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(row, text=text, text_color=fg, anchor="w",
+                     justify="left", wraplength=900,
+                     font=ctk.CTkFont(size=12)).grid(
+            row=0, column=0, sticky="ew", padx=(10, 6), pady=6)
+        col = 1
+        if action_text and action is not None:
+            ctk.CTkButton(row, text=action_text, height=26, width=10,
+                          command=action).grid(row=0, column=col, padx=(0, 6))
+            col += 1
+        ctk.CTkButton(row, text="✕", width=28, height=26,
+                      fg_color="transparent", text_color=fg,
+                      hover_color=("gray85", "gray25"),
+                      command=lambda k=key: self._clear_notice(k)).grid(
+            row=0, column=col, padx=(0, 6))
+        self._notices[key] = row
+        self._notice_box.grid()
+
+    def _clear_notice(self, key: str) -> None:
+        row = self._notices.pop(key, None)
+        if row is not None:
+            try:
+                row.destroy()
+            except Exception:
+                pass
+        if not self._notices:
+            try:
+                self._notice_box.grid_remove()
+            except Exception:
+                pass
+
+    # -- Jeton vérifié à l'ouverture -----------------------------------------
+
+    def _check_token_async(self) -> None:
+        """Une requête légère (/moi). Jeton expiré : bandeau. Réseau absent
+        ou pas de jeton : rien (on ne gêne pas qui n'utilise pas le portail).
+        """
+        token = load_token()
+        if not token:
+            self._clear_notice("token")
+            return
+
+        def _worker():
+            state = "unknown"
+            try:
+                from vigiechiro_api import TokenExpiredError, VigieChiroClient
+                try:
+                    VigieChiroClient(token, source="background").me()
+                    state = "ok"
+                except TokenExpiredError:
+                    state = "expired"
+            except Exception:
+                state = "unknown"
+            try:
+                self.after(0, lambda: self._on_token_checked(token, state))
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_token_checked(self, token: str, state: str) -> None:
+        if load_token() != token:
+            return   # jeton changé entre-temps : une autre vérification suit
+        if state == "expired":
+            self._set_notice(
+                "token",
+                "⚠ Jeton Vigie-Chiro expiré (il est valable 14 jours) : "
+                "l'envoi et le téléchargement échoueront tant qu'il n'est "
+                "pas renouvelé.",
+                kind="warn", action_text="Renouveler le jeton",
+                action=self._open_token_preferences)
+        elif state == "ok":
+            self._clear_notice("token")
+
+    def _open_token_preferences(self) -> None:
+        dlg = PreferencesDialog(self, self.settings,
+                                on_apply=self._on_settings_applied)
+        try:
+            dlg.tabs.set("API Vigie-Chiro")
+        except Exception:
+            pass
+        self._recheck_token_when_closed(dlg)
+
+    def _recheck_token_when_closed(self, dlg) -> None:
+        def _on_destroy(event, d=dlg):
+            if event.widget is d:
+                self.after(300, self._check_token_async)
+        try:
+            dlg.bind("<Destroy>", _on_destroy, add="+")
+        except Exception:
+            pass
+
+    # -- Analyses en cours ---------------------------------------------------
+
+    def _poll_pending_analyses(self) -> None:
+        """Toutes les 10 min : état des seules nuits en cours d'analyse.
+
+        Une requête par nuit en attente (participation connue, tableur
+        absent), 30 au plus, l'une après l'autre. Jamais tout l'historique.
+        Une nuit déjà suivie par une fenêtre ouverte est sautée.
+        """
+        try:
+            self._poll_pending_analyses_once()
+        finally:
+            try:
+                self.after(ANALYSIS_POLL_EVERY_MS, self._poll_pending_analyses)
+            except Exception:
+                pass
+
+    def _poll_pending_analyses_once(self) -> None:
+        token = load_token()
+        if not token or "token" in self._notices:
+            return
+        pending = [
+            s for s in self.sessions
+            if getattr(s, "flag_pending_fetch", False)
+            and not getattr(s, "flag_analyzed", False)
+            and not self._treatment_running_on(s.path)
+        ][:ANALYSIS_POLL_MAX]
+        if not pending:
+            return
+        items = [(s.name, s.path) for s in pending]
+
+        def _worker():
+            results = check_pending_analyses(items, token)
+            try:
+                self.after(0, lambda: self._on_pending_analyses(results))
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_pending_analyses(self, results: list[dict]) -> None:
+        done, failed = [], []
+        for r in results:
+            pid, etat = r.get("participation_id"), r.get("etat") or ""
+            if not pid or self._analysis_seen.get(pid) == etat:
+                continue
+            self._analysis_seen[pid] = etat
+            if etat in ("FINI", "TERMINE"):
+                done.append(r["name"])
+            elif etat in ("ERREUR", "ERROR"):
+                failed.append(r)
+        if done:
+            names = ", ".join(done[:3]) + (
+                f" et {len(done) - 3} autre(s)" if len(done) > 3 else "")
+            self._set_notice(
+                "analysis_done",
+                f"✓ Analyse Tadarida terminée : {names}. Relance « ☁ Upload » "
+                "sur la nuit : il télécharge le tableur sans rien renvoyer.",
+                kind="ok")
+        if failed:
+            r = failed[0]
+            cause = f" Cause : {r['message']}" if r.get("message") else ""
+            more = f" (+{len(failed) - 1} autre(s))" if len(failed) > 1 else ""
+            self._set_notice(
+                "analysis_error",
+                f"⚠ Analyse Tadarida en erreur : {r['name']}{more}.{cause} "
+                "« 🔧 Vérifier / Réparer » sur la nuit pour la relancer.",
+                kind="warn")
 
     def _on_about(self):
         """Affiche la fenêtre À propos."""
@@ -1259,7 +1487,10 @@ class ChiroToolApp(ctk.CTk):
 
     def _on_settings(self):
         """Ouvre la fenêtre Préférences (modale)."""
-        PreferencesDialog(self, self.settings, on_apply=self._on_settings_applied)
+        dlg = PreferencesDialog(self, self.settings,
+                                on_apply=self._on_settings_applied)
+        # Jeton peut-être changé : nouvelle vérification à la fermeture.
+        self._recheck_token_when_closed(dlg)
 
     def _on_settings_applied(self, new_settings):
         # Le thème peut avoir changé, tout le reste est déjà persisté côté

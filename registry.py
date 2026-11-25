@@ -721,6 +721,76 @@ class Registry:
             return False
         return True
 
+    @staticmethod
+    def _orphan_is_gone_local(s: dict) -> bool:
+        """Ligne locale sans participation dont le dossier n'existe plus."""
+        if s.get("vigiechiro_participation_id") or s.get("source") == "server":
+            return False
+        path = s.get("session_path") or ""
+        if not path:
+            return False
+        try:
+            return not Path(path).is_dir()
+        except OSError:
+            return False
+
+    @staticmethod
+    def _renamed_twin_locked(conn, orphan: dict, used: set) -> dict | None:
+        """La nuit renommée qui correspond à une ligne orpheline, ou None.
+
+        Une seule candidate : même dossier parent, dossier présent, même
+        nombre de WAV (non nul), pas encore servie. Sinon on ne devine pas.
+        """
+        try:
+            n_wav = int(orphan.get("n_wav") or 0)
+        except (TypeError, ValueError):
+            n_wav = 0
+        path = orphan.get("session_path") or ""
+        if n_wav <= 0 or not path:
+            return None
+        parent = Path(path).parent
+        rows = conn.execute(
+            "SELECT * FROM sessions WHERE archived=0 AND n_wav=? AND id<>?",
+            (n_wav, orphan["id"])).fetchall()
+        found = []
+        for r in rows:
+            d = dict(r)
+            p = d.get("session_path") or ""
+            if not p or d["id"] in used or d.get("source") == "server":
+                continue
+            try:
+                if Path(p).parent != parent or not Path(p).is_dir():
+                    continue
+            except (OSError, ValueError):
+                continue
+            found.append(d)
+        return found[0] if len(found) == 1 else None
+
+    @staticmethod
+    def _carry_notes_locked(conn, orphan: dict, twin: dict) -> None:
+        """Commentaire et colonnes personnalisées de l'orpheline vers la
+        nuit renommée (ajoutés, jamais écrasés)."""
+        fields: dict = {}
+        oc = (orphan.get("commentaires") or "").strip()
+        tc = (twin.get("commentaires") or "").strip()
+        if oc and oc not in tc:
+            fields["commentaires"] = f"{tc}\n---\n{oc}" if tc else oc
+        cf = load_custom_fields(twin.get("custom_fields"))
+        changed = False
+        for k, v in load_custom_fields(orphan.get("custom_fields")).items():
+            if v not in (None, "") and cf.get(k) in (None, ""):
+                cf[k] = v
+                changed = True
+        if changed:
+            fields["custom_fields"] = json.dumps(cf, ensure_ascii=False)
+        if not fields:
+            return
+        cols = ", ".join(f"{k}=?" for k in fields)
+        conn.execute(
+            f"UPDATE sessions SET {cols}, last_updated_at=? WHERE id=?",
+            list(fields.values()) + [
+                datetime.now().isoformat(timespec="seconds"), twin["id"]])
+
     def deduplicate(self, *, dry_run: bool = False) -> dict:
         """Fusionne les entrées doublonnées par (site, point, passage, jour).
 
@@ -736,7 +806,8 @@ class Registry:
         Retourne ``{groups, merged, deleted_orphans, dry_run}``.
         """
         report = {"groups": 0, "merged": 0, "deleted_orphans": 0,
-                  "kept_orphans": 0, "conflicts": [],
+                  "kept_orphans": 0, "archived_orphans": 0,
+                  "moved_orphans": 0, "archived_ids": [], "conflicts": [],
                   "dry_run": dry_run, "details": []}
 
         # 1. Doublons fonctionnels
@@ -850,8 +921,30 @@ class Registry:
             # une nuit avec commentaire ou colonne personnalisée, ni une
             # nuit dont le dossier existe encore.
             orphans = self.find_empty_entries()
+            twins_used: set[str] = set()
             for o in orphans:
                 if not self._orphan_is_disposable(o):
+                    # Dossier disparu (renommé par la 0.8.5 ou un autre
+                    # logiciel), ni portail ni fantôme : commentaire et
+                    # colonnes repris par la nuit renommée si on la reconnaît
+                    # sans doute possible, puis la ligne est archivée (jamais
+                    # supprimée : rien n'est perdu).
+                    if self._orphan_is_gone_local(o):
+                        twin = self._renamed_twin_locked(conn, o, twins_used)
+                        if twin is not None:
+                            twins_used.add(twin["id"])
+                            report["moved_orphans"] += 1
+                            if not dry_run:
+                                self._carry_notes_locked(conn, o, twin)
+                        report["archived_orphans"] += 1
+                        report["archived_ids"].append(o["id"])
+                        if not dry_run:
+                            conn.execute(
+                                "UPDATE sessions SET archived=1, "
+                                "last_updated_at=? WHERE id=?",
+                                (datetime.now().isoformat(timespec="seconds"),
+                                 o["id"]))
+                        continue
                     report["kept_orphans"] += 1
                     continue
                 if not dry_run:
@@ -1264,8 +1357,29 @@ class Registry:
         # (plafond du portail). Le compteur est notifié par paquets : l'appelant
         # rafraîchit l'interface sur son propre thread, pas à chaque nuit.
         participations = []
+        fetch_all = getattr(client, "fetch_all_pages", None)
+        if callable(fetch_all):
+            # Pages lues 4 à la fois : 1 500 nuits en 4 vagues au lieu de
+            # 16 pages l'une après l'autre. Progression et annulation gardées.
+            from vigiechiro_api import FetchCancelled
+
+            def _progress(n, total):
+                if on_progress is not None:
+                    on_progress(n, None)
+            try:
+                participations = fetch_all(
+                    "/moi/participations", page_size=99, workers=4,
+                    on_progress=_progress, cancel=cancel)
+            except FetchCancelled:
+                result["errors"].append("synchronisation annulée")
+                return result
+            except Exception as e:
+                result["errors"].append(f"pull API : {e}")
+                return result
         try:
-            for p in client.iter_participations(mine_only=True, page_size=99):
+            iterator = [] if callable(fetch_all) else \
+                client.iter_participations(mine_only=True, page_size=99)
+            for p in iterator:
                 if cancel is not None and getattr(cancel, "is_set", lambda: False)():
                     result["errors"].append("synchronisation annulée")
                     result["total_fetched"] = len(participations)

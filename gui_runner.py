@@ -645,7 +645,9 @@ def run_prep(session_path: Path, meta, *, dry_run: bool = False, force: bool = F
         try:
             from pipeline import _summarize_step
             steps = (result or {}).get("steps") or []
-            if steps:
+            # Refus (identité, méta) : le message d'erreur suffit, un bilan
+            # « rename : 0 OK » ferait croire que tout s'est bien passé.
+            if steps and not (result or {}).get("error"):
                 log("")
                 for step in steps:
                     log(f"  {_summarize_step(step)}")

@@ -587,6 +587,12 @@ def aggregate_xlsx(xlsx_path: Path, *,
     return result
 
 
+# Copie faite par Windows ou à la main : « … (1) », « … - Copie »,
+# « … - Copy ». Même participation, mêmes contacts.
+_COPY_SUFFIX_RE = re.compile(
+    r"(?:\s*\(\d+\)|\s*-\s*cop(?:ie|y)(?:\s*\(\d+\))?)+$", re.IGNORECASE)
+
+
 def _one_table_per_participation(paths: list[Path]) -> list[Path]:
     """Un seul tableur par participation.
 
@@ -600,7 +606,8 @@ def _one_table_per_participation(paths: list[Path]) -> list[Path]:
     from vigiechiro_api import observations_base_stem, pick_observations_xlsx
     groups: dict[str, list[Path]] = {}
     for p in paths:
-        groups.setdefault(observations_base_stem(p.stem).lower(), []).append(p)
+        stem = _COPY_SUFFIX_RE.sub("", p.stem)
+        groups.setdefault(observations_base_stem(stem).lower(), []).append(p)
     kept: list[Path] = []
     for group in groups.values():
         if len(group) == 1:

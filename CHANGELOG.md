@@ -13,6 +13,32 @@ puis `0.8.6-rc.2` (2026-11-25, `dist/0.8.6-rc.2/ChiroTool.exe`,
 `4D52BACF78664818BFA3C6F787A0868DC84EB95030B68FBBC01C181619A074E2`),
 avec le centrage « 📍 Carte » et la fiche de point compacte.
 
+### Confort et suivi
+
+- **Jeton vérifié à l'ouverture** : une requête légère. Jeton expiré, un
+  bandeau le dit tout de suite avec un bouton « Renouveler le jeton »
+  (Préférences, onglet API). Nouvelle vérification à la fermeture des
+  Préférences. Sans jeton ou sans réseau, rien n'est affiché.
+- **Analyse terminée** : ChiroTool ouvert, les seules nuits en cours
+  d'analyse (participation connue, tableur absent) sont vérifiées une
+  minute après l'ouverture puis toutes les 10 minutes, 30 au plus, une
+  requête par nuit. Un bandeau annonce les analyses terminées (relancer
+  « ☁ Upload » télécharge le tableur) ou en erreur (avec la cause). Une
+  nuit suivie par une fenêtre ouverte est sautée ; pas de répétition.
+- **Sync du Registre plus rapide** : pages lues 4 à la fois (1 500
+  nuits : 4 vagues au lieu de 16 pages l'une après l'autre). Progression
+  et annulation gardées.
+- **Onglet Activité** : une copie « … (1).xlsx » ou « … - Copie.xlsx »
+  n'est plus comptée en plus du tableur.
+- **Préparer refusé** : la fenêtre n'affiche plus « rename : 0 OK » sous
+  le message de refus.
+- **Registre, doublons de renommage** : « Nettoyer les doublons » traite
+  aussi les lignes dont le dossier a disparu après un renommage hors de
+  ChiroTool (LupasRename…) ou par une version précédente. Le commentaire
+  et les colonnes passent à la nuit renommée quand elle est reconnue sans
+  doute (même dossier parent, même nombre de WAV, une seule candidate),
+  puis la ligne est archivée, jamais supprimée.
+
 ### Nuits commencées avec la 0.8.5
 
 - **Nuit envoyée sur un mauvais carré** : après « reprendre la méta des

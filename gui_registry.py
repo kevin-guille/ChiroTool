@@ -1075,7 +1075,10 @@ class RegistryPanel(ctk.CTkFrame):
         n_orphans = report["deleted_orphans"]
         conflicts = report.get("conflicts") or []
         kept = report.get("kept_orphans", 0)
-        if report["merged"] == 0 and n_orphans == 0 and not conflicts:
+        n_archived = report.get("archived_orphans", 0)
+        n_moved = report.get("moved_orphans", 0)
+        if (report["merged"] == 0 and n_orphans == 0 and not conflicts
+                and not n_archived):
             messagebox.showinfo(
                 "Pas de doublons",
                 "Le registre est déjà propre : aucun doublon ni orpheline détectée.")
@@ -1102,11 +1105,19 @@ class RegistryPanel(ctk.CTkFrame):
             for c in conflicts[:5]:
                 k = c["key"]
                 extra += f"  • site {k[0]} / {k[1]} / Pass{k[2]} / {k[3]}\n"
+        if n_archived:
+            extra += (
+                f"\n{n_archived} ligne(s) d'un dossier disparu (renommé hors "
+                "de ChiroTool ou par une version précédente) seront "
+                "archivées, pas supprimées"
+                + (f" ; {n_moved} commentaire(s) repris par la nuit renommée"
+                   if n_moved else "")
+                + ". Filtre « archivées » pour les revoir.\n")
         if kept:
             extra += (
                 f"\n{kept} entrée(s) sans site/point/date sont gardées : "
                 "liées au portail, commentées, ou dossier encore présent.\n")
-        if report["merged"] == 0 and n_orphans == 0:
+        if report["merged"] == 0 and n_orphans == 0 and not n_archived:
             messagebox.showinfo("Rien à fusionner", extra.strip())
             return
         msg = (
@@ -1127,7 +1138,9 @@ class RegistryPanel(ctk.CTkFrame):
             messagebox.showinfo(
                 "Nettoyage terminé",
                 f"✓ {report['merged']} doublon(s) fusionné(s)\n"
-                f"✓ {report['deleted_orphans']} orpheline(s) supprimée(s)",
+                f"✓ {report['deleted_orphans']} orpheline(s) supprimée(s)\n"
+                f"✓ {report.get('archived_orphans', 0)} ligne(s) de dossier "
+                f"disparu archivée(s)",
             )
             self._apply_filters()
         except Exception as e:

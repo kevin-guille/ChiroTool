@@ -276,6 +276,17 @@ par nuit dans les parcours courants (ouverture, scan, Sync).
 | Relecture | `_request_never_sent` : ConnectTimeout, connexion refusée, DNS relancés même pour une création. `pieces_jointes` : seuls 404 et 405 basculent sur l'ancienne chaîne. Création sans réponse : recherche `strict=True` avec le point du formulaire ; recherche en échec, message « regarde le portail avant de relancer ». `rename_session` : idempotence avant validation. Upload : point hors règle refusé avant tout appel. Carte : `_suggest_next_point_name` et `_on_validate` suivent `point_accepted_by_portal`. Registre : `_same_night_after_rename` (même parent, carré, jour, participation). |
 | Dates | Envoyées en heure locale étiquetée GMT, relues telles quelles : les jours comparés sont cohérents, ne pas convertir en UTC d'un seul côté. |
 
+### 0.18 Confort et suivi (non publié, 25 novembre 2026)
+
+| Sujet | Règle |
+|---|---|
+| Jeton | `_check_token_async` 2,5 s après l'ouverture et à la fermeture des Préférences (`_recheck_token_when_closed`) : `me()`, `TokenExpiredError` donne le bandeau `token`. Pas de jeton ou réseau en doute : rien. |
+| Bandeaux | `_set_notice(key, …)` / `_clear_notice(key)` dans `_notice_box` (toolbar, ligne 1), cachée si vide. |
+| Analyses | `_poll_pending_analyses` : 1 min puis 10 min. `flag_pending_fetch` et pas `flag_analyzed`, nuit sans fenêtre ouverte, 30 au plus, `check_pending_analyses` (une requête par nuit, arrêt au jeton expiré). `_analysis_seen` évite les répétitions. Rien si le bandeau jeton est affiché. |
+| Sync | `sync_from_api` passe par `fetch_all_pages(on_progress, cancel)` ; `FetchCancelled` donne « synchronisation annulée ». |
+| Activité | `_COPY_SUFFIX_RE` (« (1) », « - Copie », « - Copy ») avant le regroupement par participation. |
+| Doublons | `deduplicate` : orpheline locale sans participation, dossier disparu, `_renamed_twin_locked` (même parent, dossier présent, même `n_wav` > 0, unique), `_carry_notes_locked` (ajout, jamais écrasement), puis `archived=1`. |
+
 ### 0.17 Lot 7 : onglet Activité (non publié, 25 novembre 2026)
 
 | Sujet | Règle |

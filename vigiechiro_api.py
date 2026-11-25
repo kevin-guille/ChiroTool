@@ -78,6 +78,10 @@ class ApiError(Exception):
     """Erreur API générique (4xx / 5xx autres que 401)."""
 
 
+class FetchCancelled(Exception):
+    """Lecture paginée interrompue par l'utilisateur."""
+
+
 class TokenExpiredError(ApiError):
     """Token invalide ou expiré (HTTP 401)."""
 
@@ -1148,16 +1152,25 @@ class VigieChiroClient:
 
     def fetch_all_pages(self, path: str, *, page_size: int = 99,
                         workers: int = 4,
-                        params: dict | None = None) -> list[dict]:
+                        params: dict | None = None,
+                        on_progress=None, cancel=None) -> list[dict]:
         """Toutes les pages d'une liste, les suivantes en parallèle.
 
         La 1re page donne le total ; les autres sont demandées ``workers``
         à la fois. 1 500 nuits : 16 pages en 4 vagues au lieu de 30 pages
         l'une après l'autre. Ordre des éléments conservé. Une page en
         échec lève l'erreur (pas de liste tronquée sans le dire).
+
+        ``on_progress(n_lus, total)`` : appelé sur le fil appelant après
+        chaque page. ``cancel`` (``threading.Event``) : levé, les pages pas
+        encore parties sont abandonnées et ``FetchCancelled`` est levée.
         """
         import math
-        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        def _cancelled() -> bool:
+            return cancel is not None and getattr(
+                cancel, "is_set", lambda: False)()
 
         def _page(n: int) -> list[dict]:
             p = {"max_results": page_size, "page": n}
@@ -1176,14 +1189,34 @@ class VigieChiroClient:
             total = int(meta.get("total") or 0)
         except (TypeError, ValueError):
             total = 0
+        if on_progress is not None:
+            on_progress(len(items), max(total, len(items)))
         if len(items) < page_size or total <= len(items):
             return items
         n_pages = min(math.ceil(total / page_size), 500)
         if n_pages <= 1:
             return items
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            for chunk in pool.map(_page, range(2, n_pages + 1)):
-                items.extend(chunk)
+        if _cancelled():
+            raise FetchCancelled("lecture annulée")
+        pages: dict[int, list[dict]] = {}
+        n_read = len(items)
+        pool = ThreadPoolExecutor(max_workers=max(1, workers))
+        try:
+            futures = {pool.submit(_page, n): n for n in range(2, n_pages + 1)}
+            for fut in as_completed(futures):
+                chunk = fut.result()
+                pages[futures[fut]] = chunk
+                n_read += len(chunk)
+                if on_progress is not None:
+                    on_progress(n_read, total)
+                if _cancelled():
+                    for f in futures:
+                        f.cancel()
+                    raise FetchCancelled("lecture annulée")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        for n in range(2, n_pages + 1):
+            items.extend(pages.get(n) or [])
         return items
 
     def list_participations(self, page_size: int = 50, mine_only: bool = False) -> list[Participation]:

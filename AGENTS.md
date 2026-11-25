@@ -148,6 +148,11 @@ rien, portail compris. La sonde 409 n'a lieu qu'à l'application. Une nuit
 sans participation n'est pas une panne : renvoyer vers Upload. Ne pas
 écrire un `api_etat` vide dans le registre.
 
+Suivi en arrière-plan (SPEC §0.18) : seulement les nuits en attente
+d'analyse, 30 au plus, toutes les 10 minutes. Jamais de boucle sur tout
+l'historique. Un doublon du Registre est archivé, pas supprimé, s'il porte
+un commentaire ou une colonne personnalisée.
+
 API (SPEC §0.16) : ne jamais relancer un POST de création après un délai
 dépassé (`retry_ambiguous=False`), relire l'état du portail. Aucune
 requête par nuit dans l'ouverture, le scan ou la Sync : les historiques

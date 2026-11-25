@@ -8769,6 +8769,224 @@ class TestMapFocusFromSession:
         assert later and moved == []          # pas de centrage à taille nulle
 
 
+class TestSmallGains:
+    """Jeton au démarrage, Sync parallèle, analyses terminées, restes."""
+
+    # -- 3. Jeton vérifié à l'ouverture ----------------------------------
+    def _notice_app(self, monkeypatch, token="T" * 32):
+        from types import SimpleNamespace
+        import gui_app
+        calls = []
+        monkeypatch.setattr(gui_app, "load_token", lambda: token)
+        app = SimpleNamespace(
+            _notices={},
+            _set_notice=lambda key, text, **k: calls.append(("set", key, text)),
+            _clear_notice=lambda key: calls.append(("clear", key)),
+            _open_token_preferences=lambda: None,
+            _analysis_seen={},
+        )
+        return app, calls
+
+    def test_expired_token_shows_a_banner(self, monkeypatch):
+        import gui_app
+        app, calls = self._notice_app(monkeypatch)
+        gui_app.ChiroToolApp._on_token_checked(app, "T" * 32, "expired")
+        assert calls[0][:2] == ("set", "token") and "14 jours" in calls[0][2]
+        gui_app.ChiroToolApp._on_token_checked(app, "T" * 32, "ok")
+        assert calls[-1] == ("clear", "token")
+
+    def test_network_doubt_or_changed_token_shows_nothing(self, monkeypatch):
+        import gui_app
+        app, calls = self._notice_app(monkeypatch)
+        gui_app.ChiroToolApp._on_token_checked(app, "T" * 32, "unknown")
+        gui_app.ChiroToolApp._on_token_checked(app, "ancien", "expired")
+        assert calls == []
+
+    def test_no_token_no_request(self, monkeypatch):
+        import gui_app
+        app, calls = self._notice_app(monkeypatch, token=None)
+        monkeypatch.setattr(
+            "vigiechiro_api.VigieChiroClient",
+            lambda *a, **k: (_ for _ in ()).throw(AssertionError("appel")))
+        gui_app.ChiroToolApp._check_token_async(app)
+        assert calls == [("clear", "token")]
+
+    # -- 4. Sync parallèle -------------------------------------------------
+    def test_cancel_stops_the_paged_read(self):
+        import threading
+        from vigiechiro_api import FetchCancelled
+        c, _state = TestMapSpeed._paged_client(self, 1500)
+        stop = threading.Event()
+        seen = []
+
+        def progress(n, total):
+            seen.append(n)
+            if n >= 300:
+                stop.set()
+        with pytest.raises(FetchCancelled):
+            c.fetch_all_pages("/moi/participations", on_progress=progress,
+                              cancel=stop)
+        assert seen[0] == 99
+
+    def test_progress_reaches_the_total(self):
+        c, _state = TestMapSpeed._paged_client(self, 250)
+        seen = []
+        items = c.fetch_all_pages("/moi/participations",
+                                  on_progress=lambda n, t: seen.append((n, t)))
+        assert len(items) == 250 and seen[-1] == (250, 250)
+
+    def test_registry_sync_uses_parallel_pages(self, tmp_path, monkeypatch):
+        from registry import Registry
+        used = []
+
+        class Client:
+            def __init__(self, token, source=None):
+                pass
+
+            def fetch_all_pages(self, path, **kw):
+                used.append(path)
+                return [{"_id": "p1", "site": "s1", "point": "Z1",
+                         "date_debut": "2026-06-24T21:00:00",
+                         "traitement": {"etat": "FINI"}}]
+
+            def iter_participations(self, **kw):
+                raise AssertionError("lecture page par page")
+
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", Client)
+        r = Registry(tmp_path / "ws")
+        try:
+            res = r.sync_from_api("T" * 32, apply_changes=False)
+        finally:
+            r.close()
+        assert used == ["/moi/participations"]
+        assert res["total_fetched"] == 1 and not res["errors"]
+
+    def test_registry_sync_cancelled(self, tmp_path, monkeypatch):
+        from registry import Registry
+        from vigiechiro_api import FetchCancelled
+
+        class Client:
+            def __init__(self, token, source=None):
+                pass
+
+            def fetch_all_pages(self, path, **kw):
+                raise FetchCancelled("stop")
+
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", Client)
+        r = Registry(tmp_path / "ws")
+        try:
+            res = r.sync_from_api("T" * 32, apply_changes=False)
+        finally:
+            r.close()
+        assert res["errors"] == ["synchronisation annulée"]
+
+    # -- 5. Analyses terminées --------------------------------------------
+    def test_pending_analyses_are_checked_one_night_each(self, tmp_path,
+                                                         monkeypatch):
+        import gui_app
+        from manifest import Manifest
+        nights = []
+        for name, pid in (("n1", "P1"), ("n2", "P2"), ("n3", None)):
+            p = tmp_path / name
+            m = Manifest.load_or_create(p)
+            if pid:
+                m.set_meta(vigiechiro_participation_id=pid)
+            m.save(p)
+            nights.append((name, p))
+        asked = []
+
+        class Client:
+            def __init__(self, token, source=None):
+                pass
+
+            def participation_status(self, pid):
+                asked.append(pid)
+                return {"etat": "FINI" if pid == "P1" else "ERREUR",
+                        "message": "ValueError: WAV vide"}
+
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", Client)
+        res = gui_app.check_pending_analyses(nights, "T" * 32)
+        assert asked == ["P1", "P2"]                  # pas de nuit sans id
+        assert [r["etat"] for r in res] == ["FINI", "ERREUR"]
+
+    def test_finished_analysis_is_announced_once(self, monkeypatch):
+        import gui_app
+        app, calls = self._notice_app(monkeypatch)
+        res = [{"name": "nuit A", "participation_id": "P1", "etat": "FINI"},
+               {"name": "nuit B", "participation_id": "P2", "etat": "ERREUR",
+                "message": "ValueError: WAV vide"},
+               {"name": "nuit C", "participation_id": "P3", "etat": "EN_COURS"}]
+        gui_app.ChiroToolApp._on_pending_analyses(app, res)
+        keys = [c[1] for c in calls if c[0] == "set"]
+        assert keys == ["analysis_done", "analysis_error"]
+        assert "nuit A" in calls[0][2] and "WAV vide" in calls[1][2]
+        calls.clear()
+        gui_app.ChiroToolApp._on_pending_analyses(app, res)
+        assert calls == []                            # pas de répétition
+
+    # -- 6. Copies « (1) » dans l'onglet Activité --------------------------
+    def test_windows_copies_are_one_participation(self, tmp_path):
+        from activity_graph import discover_activity_sources
+        names = ["participation-p1-observations.xlsx",
+                 "participation-p1-observations (1).xlsx",
+                 "participation-p1-observations - Copie.xlsx",
+                 "participation-p2-observations.xlsx"]
+        for n in names:
+            TestLot7Activity._xlsx(self, tmp_path / "nuit" / n, 1)
+        found = discover_activity_sources(tmp_path)
+        assert len(found) == 2
+
+    # -- 7. Préparer refusé : pas de bilan trompeur -------------------------
+    def test_refused_prep_shows_no_summary(self, tmp_path, monkeypatch):
+        import pipeline
+        from gui_runner import run_prep
+        monkeypatch.setattr(pipeline, "run_phase_prep", lambda *a, **k: {
+            "error": "Renommage refusé : point Z4 dans la méta, Z5 dans les fichiers",
+            "steps": [{"step": "rename", "executed": 0}]})
+        lines: list[str] = []
+        run_prep(tmp_path, _lot1_meta("Z4"))(lines.append, None)
+        assert not any("rename :" in line for line in lines)
+
+    # -- 8. Doublons laissés par un renommage hors ChiroTool ---------------
+    def _registry_with_orphan(self, tmp_path, *, twin_wavs=12):
+        from registry import Registry
+        camp = tmp_path / "camp"
+        renamed = camp / "20260624_site130286_Z5_Pass2_enr23"
+        renamed.mkdir(parents=True)
+        r = Registry(tmp_path / "ws")
+        r.upsert_session({"id": "SD1", "path": str(camp / "SD1"), "n_wav": 12,
+                          "commentaires": "batterie faible"})
+        r.upsert_session({"id": renamed.name, "path": str(renamed),
+                          "n_wav": twin_wavs, "n_site_tadarida": "130286",
+                          "n_point_fixe": "Z5", "n_passage": 2,
+                          "date_debut": "2026-06-24"})
+        return r, renamed
+
+    def test_lupasrename_orphan_comment_moves_and_row_is_archived(
+            self, tmp_path):
+        r, renamed = self._registry_with_orphan(tmp_path)
+        try:
+            dry = r.deduplicate(dry_run=True)
+            assert dry["archived_orphans"] == 1 and dry["moved_orphans"] == 1
+            assert r.get_session("SD1")["archived"] == 0      # simulation
+            rep = r.deduplicate(dry_run=False)
+            assert rep["archived_orphans"] == 1
+            assert r.get_session("SD1")["archived"] == 1      # gardée, cachée
+            assert r.get_session(renamed.name)["commentaires"] == "batterie faible"
+        finally:
+            r.close()
+
+    def test_unrecognised_orphan_is_only_archived(self, tmp_path):
+        r, renamed = self._registry_with_orphan(tmp_path, twin_wavs=40)
+        try:
+            rep = r.deduplicate(dry_run=False)
+            assert rep["archived_orphans"] == 1 and rep["moved_orphans"] == 0
+            assert r.get_session("SD1")["commentaires"] == "batterie faible"
+            assert not r.get_session(renamed.name).get("commentaires")
+        finally:
+            r.close()
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines
