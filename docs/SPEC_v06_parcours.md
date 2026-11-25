@@ -287,6 +287,8 @@ par nuit dans les parcours courants (ouverture, scan, Sync).
 | Activité | `_COPY_SUFFIX_RE` (« (1) », « - Copie », « - Copy ») avant le regroupement par participation. |
 | Scan | `_files_with_suffixes` (os.scandir, nom filtré avant `is_file`) pour `find_summary_file` et `_collect_annexes` ; `_find_data_k_subdir`, `_find_raw_wav_subdir`, `_has_session_markers`, `_dir_has_wavs` testent le nom avant `is_dir`/`is_file` : aucun appel disque par WAV (17 ms par nuit mesurés). Règle pour toute boucle sur un dossier de nuit : nom d'abord, disque ensuite. |
 | Tuiles | `tile_cache` : `PRAGMA synchronous=NORMAL` (WAL), pas de fsync par tuile. |
+| Tableurs | `ObservationTableCache(disk=TableDiskCache(config_dir()/"observation_tables.db"))` : clé chemin + `st_mtime_ns` + taille + `TABLE_CACHE_FORMAT` (à augmenter si `load_observation_table` change). JSON compressé, dates typées (`_encode_cell`), jamais de pickle. Erreur de cache : on relit le fichier. Plafond 5 000 tableurs (`prune`, moins récemment utilisés). |
+| `_Vu` | `harvest_vu_sidecars` : `os.scandir`, seuls les `.csv` ; `chirosurf/` créé seulement pour y copier. L'onglet Activité ne refait le parcours que si un `_Vu` a été copié. |
 | Doublons | `deduplicate` : orpheline locale sans participation, dossier disparu, `_renamed_twin_locked` (même parent, dossier présent, même `n_wav` > 0, unique), `_carry_notes_locked` (ajout, jamais écrasement), puis `archived=1`. |
 
 ### 0.17 Lot 7 : onglet Activité (non publié, 25 novembre 2026)

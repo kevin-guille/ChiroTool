@@ -56,6 +56,18 @@ _PALETTE = [
 ]
 
 
+def _table_disk_cache():
+    """Cache disque des tableurs (config de l'utilisateur), ou None."""
+    try:
+        from activity_graph import TableDiskCache
+        from gui_config import config_dir
+        cache = TableDiskCache(config_dir() / "observation_tables.db")
+        cache.prune()
+        return cache
+    except Exception:
+        return None
+
+
 class ActivityPanel(ctk.CTkFrame):
     """Panneau "Activité par tranche horaire" — onglet du panneau détail."""
 
@@ -68,7 +80,7 @@ class ActivityPanel(ctk.CTkFrame):
         # stables quand on coche la relecture _Vu (les autres carrés restent).
         self._universe: dict = {}
         self._all_xlsx: list[Path] = []
-        self._table_cache = ObservationTableCache()
+        self._table_cache = ObservationTableCache(disk=_table_disk_cache())
         self._loaded_tables: list[tuple[Path, list, list]] = []
         self._reload_gen = 0
         # Sélections actives — toutes ANDées au moment du rendu.
@@ -509,7 +521,8 @@ class ActivityPanel(ctk.CTkFrame):
             try:
                 from chirosurf_nights import harvest_vu_sidecars
                 sessions: set[Path] = set()
-                for p in discover_activity_sources(workspace):
+                first = discover_activity_sources(workspace)
+                for p in first:
                     parent = p.parent
                     if parent.name.lower() in (
                         "chirosurf", "chirosurf_nuits", "data_k", "data",
@@ -517,12 +530,15 @@ class ActivityPanel(ctk.CTkFrame):
                         sessions.add(parent.parent)
                     else:
                         sessions.add(parent)
+                copied = 0
                 for sess in sessions:
                     try:
-                        harvest_vu_sidecars(sess)
+                        copied += len(harvest_vu_sidecars(sess) or [])
                     except Exception:
                         pass
-                xlsx_paths = discover_activity_sources(workspace)
+                # Second parcours seulement si un _Vu a été rapatrié.
+                xlsx_paths = (discover_activity_sources(workspace)
+                              if copied else first)
                 loaded: list[tuple[Path, list, list]] = []
                 for p in xlsx_paths:
                     pair = cache.load(p)

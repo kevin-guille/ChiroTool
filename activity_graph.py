@@ -513,11 +513,162 @@ def load_observation_table(path: Path) -> tuple[list, list] | None:
             pass
 
 
-class ObservationTableCache:
-    """Cache (mtime, taille) → (headers, rows) pour ne plus relire le disque."""
+# Version du format du cache disque : à augmenter si
+# ``load_observation_table`` change ce qu'il rend (tout est alors relu).
+TABLE_CACHE_FORMAT = 1
+TABLE_CACHE_MAX = 5000
 
-    def __init__(self):
+
+def _encode_cell(v):
+    if isinstance(v, datetime):
+        return {"$d": "dt", "v": v.isoformat()}
+    if isinstance(v, time):
+        return {"$d": "t", "v": v.isoformat()}
+    from datetime import date as _date
+    if isinstance(v, _date):
+        return {"$d": "d", "v": v.isoformat()}
+    if isinstance(v, timedelta):
+        return {"$d": "td", "v": v.total_seconds()}
+    return str(v)
+
+
+def _decode_cell(obj):
+    kind = obj.get("$d") if isinstance(obj, dict) else None
+    if kind is None:
+        return obj
+    from datetime import date as _date
+    try:
+        if kind == "dt":
+            return datetime.fromisoformat(obj["v"])
+        if kind == "t":
+            return time.fromisoformat(obj["v"])
+        if kind == "d":
+            return _date.fromisoformat(obj["v"])
+        if kind == "td":
+            return timedelta(seconds=float(obj["v"]))
+    except (TypeError, ValueError, KeyError):
+        return None
+    return obj
+
+
+class TableDiskCache:
+    """Tableurs déjà lus, gardés sur disque entre deux lancements.
+
+    Lire un tableur d'observations prend ~0,3 s (openpyxl, déjà en mode
+    lecture seule) : 1 500 nuits, ~7 min à chaque démarrage. Clé : chemin,
+    date de modification (ns) et taille ; un tableur modifié est relu.
+    Contenu en JSON compressé (pas de pickle). Toute erreur rend le cache
+    muet : on relit le fichier, rien ne casse.
+    """
+
+    def __init__(self, path: Path):
+        import threading
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._conn = None
+        self._broken = False
+
+    def _connect(self):
+        import sqlite3
+        if self._broken:
+            return None
+        if self._conn is None:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                conn = sqlite3.connect(str(self.path), timeout=5,
+                                       check_same_thread=False)
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=NORMAL")
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS tables ("
+                    "path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, "
+                    "fmt INTEGER, used_at REAL, data BLOB)")
+                conn.commit()
+                self._conn = conn
+            except Exception:
+                self._broken = True
+                return None
+        return self._conn
+
+    def get(self, key: str, mtime_ns: int, size: int):
+        import json
+        import time as _time
+        import zlib
+        with self._lock:
+            conn = self._connect()
+            if conn is None:
+                return None
+            try:
+                row = conn.execute(
+                    "SELECT mtime_ns, size, fmt, data FROM tables WHERE path=?",
+                    (key,)).fetchone()
+                if not row or row[0] != mtime_ns or row[1] != size \
+                        or row[2] != TABLE_CACHE_FORMAT:
+                    return None
+                conn.execute("UPDATE tables SET used_at=? WHERE path=?",
+                             (_time.time(), key))
+                conn.commit()
+                payload = json.loads(zlib.decompress(row[3]).decode("utf-8"),
+                                     object_hook=_decode_cell)
+                return payload["h"], payload["r"]
+            except Exception:
+                return None
+
+    def put(self, key: str, mtime_ns: int, size: int, headers, rows) -> None:
+        import json
+        import time as _time
+        import zlib
+        try:
+            blob = zlib.compress(json.dumps(
+                {"h": headers, "r": rows}, default=_encode_cell,
+                ensure_ascii=False).encode("utf-8"), 1)
+        except Exception:
+            return
+        with self._lock:
+            conn = self._connect()
+            if conn is None:
+                return
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO tables "
+                    "(path, mtime_ns, size, fmt, used_at, data) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (key, mtime_ns, size, TABLE_CACHE_FORMAT, _time.time(),
+                     blob))
+                conn.commit()
+            except Exception:
+                pass
+
+    def prune(self, max_tables: int = TABLE_CACHE_MAX) -> int:
+        """Retire les tableurs les moins récemment utilisés au-delà du plafond."""
+        with self._lock:
+            conn = self._connect()
+            if conn is None:
+                return 0
+            try:
+                n = conn.execute("SELECT COUNT(*) FROM tables").fetchone()[0]
+                extra = n - max_tables
+                if extra <= 0:
+                    return 0
+                conn.execute(
+                    "DELETE FROM tables WHERE path IN (SELECT path FROM tables "
+                    "ORDER BY used_at ASC LIMIT ?)", (extra,))
+                conn.commit()
+                return extra
+            except Exception:
+                return 0
+
+
+class ObservationTableCache:
+    """Cache (mtime, taille) → (headers, rows) pour ne plus relire le disque.
+
+    En mémoire, et sur disque si ``disk`` est donné (``TableDiskCache``) :
+    un tableur déjà lu lors d'un lancement précédent n'est pas relu.
+    """
+
+    def __init__(self, disk: "TableDiskCache | None" = None):
         self._data: dict[str, tuple[float, int, list, list]] = {}
+        self._disk = disk
 
     def load(self, path: Path) -> tuple[list, list] | None:
         path = Path(path)
@@ -529,12 +680,21 @@ class ObservationTableCache:
         cached = self._data.get(key)
         if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
             return cached[2], cached[3]
+        mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))
+        if self._disk is not None:
+            hit = self._disk.get(key, mtime_ns, st.st_size)
+            if hit is not None:
+                headers, rows = hit
+                self._data[key] = (st.st_mtime, st.st_size, headers, rows)
+                return headers, rows
         loaded = load_observation_table(path)
         if loaded is None:
             self._data.pop(key, None)
             return None
         headers, rows = loaded
         self._data[key] = (st.st_mtime, st.st_size, headers, rows)
+        if self._disk is not None:
+            self._disk.put(key, mtime_ns, st.st_size, headers, rows)
         return headers, rows
 
     def drop_missing(self, keep: Iterable[Path]) -> None:

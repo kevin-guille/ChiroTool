@@ -29,6 +29,13 @@ avec le scan et le cache des tuiles accélérés.
   avant, 17 ms après (1 500 nuits : environ 25 s au lieu de 35 min).
   Même correction pour la liste des WAV de Vérifier / Réparer et la
   recherche du tableur avant téléchargement.
+- **Onglet Activité, ouverture** : les tableurs déjà lus sont gardés sur
+  disque entre deux lancements (`observation_tables.db` dans la config de
+  l'utilisateur), relus seulement s'ils ont changé. Mesuré : 252 ms par
+  tableur au premier lancement, 6 ms ensuite (1 500 nuits : environ 7 min
+  à chaque démarrage avant, une dizaine de secondes ensuite). Le
+  rapatriement des `_Vu` ne regarde plus chaque WAV de `Data_k` (301 ms
+  puis 1 ms par nuit) et ne crée plus de dossier `chirosurf/` vide.
 - **Cache des tuiles** : plus de synchronisation disque à chaque tuile
   (base toujours cohérente, au pire les dernières tuiles retéléchargées
   après une coupure). Écriture 3 fois plus rapide sur disque USB.

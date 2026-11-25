@@ -17,6 +17,7 @@ Logique pure + I/O fichier testable.
 from __future__ import annotations
 
 import csv
+import os
 import re
 import shutil
 from dataclasses import dataclass
@@ -337,22 +338,29 @@ def harvest_vu_sidecars(session_path: Path | str) -> list[Path]:
     N'écrase jamais un ``_Vu`` chirosurf/ plus récent.
     """
     session_path = Path(session_path)
-    dest_dir = ensure_chirosurf_dir(session_path)
+    dest_dir = session_path / CHIROSURF_DIRNAME
     copied: list[Path] = []
     for folder_name in _AUDIO_DIR_NAMES:
         src_dir = session_path / folder_name
-        if not src_dir.is_dir():
-            continue
+        # Nom d'abord (os.scandir) : Data_k contient des milliers de WAV,
+        # un appel disque par fichier coûtait ~0,5 s par nuit à chaque
+        # ouverture de l'onglet Activité.
         try:
-            entries = list(src_dir.iterdir())
+            with os.scandir(src_dir) as it:
+                names = [e.name for e in it
+                         if e.name.lower().endswith(".csv")]
         except OSError:
             continue
-        for p in entries:
-            if not p.is_file() or p.suffix.lower() != ".csv":
+        for name in names:
+            p = src_dir / name
+            if not p.is_file():
                 continue
             parsed = parse_chirosurf_csv_name(p.name)
             if parsed is None or not parsed[1]:
                 continue
+            # Dossier chirosurf/ créé seulement s'il y a un _Vu à y mettre
+            # (avant : un dossier vide dans chaque nuit).
+            ensure_chirosurf_dir(session_path)
             dest = dest_dir / p.name
             try:
                 if dest.exists() and dest.resolve() == p.resolve():

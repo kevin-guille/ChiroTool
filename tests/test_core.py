@@ -9049,6 +9049,94 @@ class TestScanSpeed:
         assert find_summary_file(tmp_path / "absent") is None
 
 
+class TestActivitySpeed:
+    """Onglet Activité : cache disque des tableurs, _Vu sans appel par WAV."""
+
+    def _xlsx(self, path, rows):
+        import openpyxl
+        path.parent.mkdir(parents=True, exist_ok=True)
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["nom du fichier", "tadarida_taxon", "tadarida_probabilite",
+                   "temps_debut", "date"])
+        for r in rows:
+            ws.append(r)
+        wb.save(path)
+
+    def test_disk_cache_returns_identical_rows(self, tmp_path):
+        from datetime import datetime
+        from activity_graph import (ObservationTableCache, TableDiskCache,
+                                    load_observation_table)
+        x = tmp_path / "n" / "participation-p1-observations.xlsx"
+        self._xlsx(x, [["a_000.wav", "Pippip", 0.9, 1.25,
+                        datetime(2026, 6, 24, 21, 30)],
+                       ["b_000.wav", None, 0.5, 2, None]])
+        db = tmp_path / "cfg" / "observation_tables.db"
+        first = ObservationTableCache(disk=TableDiskCache(db)).load(x)
+        calls = []
+        import activity_graph
+        real = activity_graph.load_observation_table
+
+        def counting(p):
+            calls.append(p)
+            return real(p)
+        try:
+            activity_graph.load_observation_table = counting
+            again = ObservationTableCache(disk=TableDiskCache(db)).load(x)
+        finally:
+            activity_graph.load_observation_table = real
+        assert calls == []                       # lu depuis le disque
+        assert again == first == load_observation_table(x)
+        assert isinstance(again[1][0][4], datetime)
+
+    def test_modified_table_is_read_again(self, tmp_path):
+        import os
+        from activity_graph import ObservationTableCache, TableDiskCache
+        x = tmp_path / "participation-p1-observations.xlsx"
+        self._xlsx(x, [["a_000.wav", "Pippip", 0.9, 1, None]])
+        db = tmp_path / "obs.db"
+        ObservationTableCache(disk=TableDiskCache(db)).load(x)
+        self._xlsx(x, [["a_000.wav", "Myodau", 0.9, 1, None],
+                       ["b_000.wav", "Pippip", 0.8, 2, None]])
+        os.utime(x, (1_900_000_000, 1_900_000_000))
+        rows = ObservationTableCache(disk=TableDiskCache(db)).load(x)[1]
+        assert [r[1] for r in rows] == ["Myodau", "Pippip"]
+
+    def test_unusable_cache_location_still_reads(self, tmp_path):
+        from activity_graph import ObservationTableCache, TableDiskCache
+        x = tmp_path / "participation-p1-observations.xlsx"
+        self._xlsx(x, [["a_000.wav", "Pippip", 0.9, 1, None]])
+        blocker = tmp_path / "pas_un_dossier"
+        blocker.write_text("x", encoding="utf-8")
+        cache = ObservationTableCache(
+            disk=TableDiskCache(blocker / "obs.db"))
+        assert cache.load(x)[1][0][1] == "Pippip"
+
+    def test_prune_keeps_the_most_recent(self, tmp_path):
+        from activity_graph import TableDiskCache
+        c = TableDiskCache(tmp_path / "obs.db")
+        for i in range(5):
+            c.put(f"t{i}", 1, 1, ["h"], [[i]])
+        assert c.prune(max_tables=3) == 2
+        assert c.get("t4", 1, 1) is not None and c.get("t0", 1, 1) is None
+
+    def test_vu_harvest_without_touching_each_wav(self, tmp_path,
+                                                  monkeypatch):
+        from chirosurf_nights import CHIROSURF_DIRNAME, harvest_vu_sidecars
+        sess = tmp_path / "nuit"
+        dk = sess / "Data_k"
+        dk.mkdir(parents=True)
+        for i in range(100):
+            (dk / f"a{i}_000.wav").write_bytes(b"")
+        calls = []
+        real = Path.is_file
+        monkeypatch.setattr(Path, "is_file", lambda self, *a, **k: (
+            calls.append(self.name), real(self, *a, **k))[1])
+        assert harvest_vu_sidecars(sess) == []
+        assert not any(n.endswith(".wav") for n in calls)
+        assert not (sess / CHIROSURF_DIRNAME).exists()   # pas de dossier vide
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines
