@@ -42,6 +42,48 @@ def config_dir() -> Path:
     return d
 
 
+def cache_dir() -> Path:
+    """Dossier des caches volumineux (tuiles, tableurs lus).
+
+    ``%LOCALAPPDATA%\\ChiroTool`` : le profil itinérant (``%APPDATA%``,
+    Roaming) est copié vers le serveur à chaque session dans beaucoup de
+    bureaux d'études, et SQLite en WAL y est déconseillé. Mode portable :
+    à côté de l'exe, comme le reste.
+    """
+    if is_portable():
+        return config_dir()
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        return config_dir()
+    d = Path(base) / APP_NAME
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return config_dir()
+    return d
+
+
+def cache_file(name: str) -> Path:
+    """Chemin d'un cache dans ``cache_dir()``.
+
+    Un cache laissé dans l'ancien dossier (``config_dir()``, versions
+    précédentes) y est déplacé une fois, avec ses fichiers ``-wal`` et
+    ``-shm``. En cas d'échec, l'ancien emplacement reste utilisé.
+    """
+    new = cache_dir() / name
+    old = config_dir() / name
+    if new == old or new.exists() or not old.exists():
+        return new
+    try:
+        for suffix in ("", "-wal", "-shm"):
+            src = Path(str(old) + suffix)
+            if src.exists():
+                os.replace(src, Path(str(new) + suffix))
+        return new
+    except OSError:
+        return old if old.exists() else new
+
+
 @dataclass
 class Settings:
     last_workspace: str | None = None           # dossier racine ouvert

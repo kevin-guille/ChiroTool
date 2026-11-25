@@ -26,6 +26,16 @@ avec l'onglet Activité accéléré.
 
 ### Confort et suivi
 
+- **Caches dans le dossier local** : le cache des tuiles et celui des
+  tableurs vont dans `%LOCALAPPDATA%\ChiroTool` (déplacés une fois depuis
+  `%APPDATA%`). Le profil itinérant, souvent copié vers le serveur à
+  chaque session en bureau d'études, n'a plus à transporter ces 100 à
+  300 Mo. Mode portable inchangé (à côté de l'exe).
+- **Cache des tableurs fiable** : une empreinte du contenu complète la
+  date et la taille (un tableur remplacé par un autre de même taille et
+  même date est relu) ; une base corrompue est mise de côté et recréée.
+- **Sync du Registre** : une page en échec a une seconde tentative ; les
+  nuits ajoutées pendant la lecture ne sont plus manquées.
 - **Relecture du suivi et des doublons** :
   - une nuit nettoyée (ou analysée selon son manifest) n'est plus
     annoncée « Analyse terminée » parce que son tableur a été supprimé ;

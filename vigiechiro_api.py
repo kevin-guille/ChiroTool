@@ -1172,12 +1172,25 @@ class VigieChiroClient:
             return cancel is not None and getattr(
                 cancel, "is_set", lambda: False)()
 
-        def _page(n: int) -> list[dict]:
+        def _page_once(n: int) -> list[dict]:
             p = {"max_results": page_size, "page": n}
             if params:
                 p.update(params)
             data = self._request("GET", path, params=p)
             return (data.get("_items") or []) if isinstance(data, dict) else []
+
+        def _page(n: int) -> list[dict]:
+            # Une page en échec fait échouer toute la lecture (pas de liste
+            # tronquée) : une seconde tentative, sauf jeton ou droits.
+            try:
+                return _page_once(n)
+            except (TokenExpiredError, ForbiddenError, NotFoundError):
+                raise
+            except (NetworkError, ApiError):
+                if _cancelled():
+                    raise
+                time.sleep(2.0)
+                return _page_once(n)
 
         p1 = {"max_results": page_size, "page": 1}
         if params:
@@ -1217,6 +1230,16 @@ class VigieChiroClient:
             pool.shutdown(wait=False, cancel_futures=True)
         for n in range(2, n_pages + 1):
             items.extend(pages.get(n) or [])
+        # Nuits ajoutées pendant la lecture : la dernière page était pleine,
+        # on lit les suivantes jusqu'à une page incomplète.
+        last = pages.get(n_pages) or []
+        n = n_pages
+        while len(last) >= page_size and n < 500 and not _cancelled():
+            n += 1
+            last = _page(n)
+            items.extend(last)
+            if on_progress is not None:
+                on_progress(len(items), max(total, len(items)))
         return items
 
     def list_participations(self, page_size: int = 50, mine_only: bool = False) -> list[Participation]:

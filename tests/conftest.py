@@ -18,3 +18,6 @@ def _isolated_appdata(tmp_path_factory, monkeypatch):
     Un test peut encore le changer avec ``monkeypatch.setenv``.
     """
     monkeypatch.setenv("APPDATA", str(tmp_path_factory.mktemp("appdata")))
+    # Caches volumineux (tuiles, tableurs) : %LOCALAPPDATA%.
+    monkeypatch.setenv("LOCALAPPDATA",
+                       str(tmp_path_factory.mktemp("localappdata")))

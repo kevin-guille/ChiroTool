@@ -515,7 +515,7 @@ def load_observation_table(path: Path) -> tuple[list, list] | None:
 
 # Version du format du cache disque : à augmenter si
 # ``load_observation_table`` change ce qu'il rend (tout est alors relu).
-TABLE_CACHE_FORMAT = 1
+TABLE_CACHE_FORMAT = 2   # 2 : empreinte du contenu (fp)
 TABLE_CACHE_MAX = 5000
 
 
@@ -551,6 +551,28 @@ def _decode_cell(obj):
     return obj
 
 
+def table_fingerprint(path: Path, size: int) -> str:
+    """Empreinte rapide du contenu : début et fin du fichier (64 Ko).
+
+    Un tableur remplacé par un autre de même taille et même date (copie
+    qui garde la date) aurait été relu depuis le cache. La fin d'un xlsx
+    porte le répertoire du zip et les CRC de chaque partie : elle change
+    avec le contenu. Coût : deux lectures courtes.
+    """
+    import hashlib
+    h = hashlib.blake2b(digest_size=16)
+    h.update(str(size).encode())
+    try:
+        with open(path, "rb") as f:
+            h.update(f.read(4096))
+            if size > 4096:
+                f.seek(max(4096, size - 65536))
+                h.update(f.read(65536))
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
 class TableDiskCache:
     """Tableurs déjà lus, gardés sur disque entre deux lancements.
 
@@ -573,6 +595,7 @@ class TableDiskCache:
         if self._broken:
             return None
         if self._conn is None:
+            conn = None
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 conn = sqlite3.connect(str(self.path), timeout=5,
@@ -582,16 +605,56 @@ class TableDiskCache:
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS tables ("
                     "path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, "
-                    "fmt INTEGER, used_at REAL, data BLOB)")
+                    "fmt INTEGER, used_at REAL, data BLOB, fp TEXT)")
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(tables)")}
+                if "fp" not in cols:
+                    conn.execute("ALTER TABLE tables ADD COLUMN fp TEXT")
                 conn.commit()
                 self._conn = conn
+            except sqlite3.DatabaseError:
+                # Windows : la connexion verrouille le fichier, on la ferme
+                # avant de le renommer.
+                try:
+                    if conn is not None:
+                        conn.close()
+                except Exception:
+                    pass
+                # Base illisible : mise de côté et recréée une fois, au
+                # lieu d'un cache éteint pour toujours.
+                if self._quarantine():
+                    return self._connect()
+                self._broken = True
+                return None
             except Exception:
                 self._broken = True
                 return None
         return self._conn
 
-    def get(self, key: str, mtime_ns: int, size: int):
+    def _quarantine(self) -> bool:
+        """Renomme une base corrompue (une fois par session)."""
+        if getattr(self, "_quarantined", False):
+            return False
+        self._quarantined = True
+        try:
+            if self._conn is not None:
+                self._conn.close()
+        except Exception:
+            pass
+        self._conn = None
+        import time as _time
+        stamp = _time.strftime("%Y%m%d_%H%M%S")
+        try:
+            for suffix in ("", "-wal", "-shm"):
+                src = Path(str(self.path) + suffix)
+                if src.exists():
+                    os.replace(src, Path(f"{self.path}.corrompu-{stamp}{suffix}"))
+            return True
+        except OSError:
+            return False
+
+    def get(self, key: str, mtime_ns: int, size: int, fp: str = ""):
         import json
+        import sqlite3
         import time as _time
         import zlib
         with self._lock:
@@ -600,10 +663,11 @@ class TableDiskCache:
                 return None
             try:
                 row = conn.execute(
-                    "SELECT mtime_ns, size, fmt, data FROM tables WHERE path=?",
-                    (key,)).fetchone()
+                    "SELECT mtime_ns, size, fmt, data, fp FROM tables "
+                    "WHERE path=?", (key,)).fetchone()
                 if not row or row[0] != mtime_ns or row[1] != size \
-                        or row[2] != TABLE_CACHE_FORMAT:
+                        or row[2] != TABLE_CACHE_FORMAT \
+                        or (row[4] or "") != (fp or ""):
                     return None
                 conn.execute("UPDATE tables SET used_at=? WHERE path=?",
                              (_time.time(), key))
@@ -611,10 +675,14 @@ class TableDiskCache:
                 payload = json.loads(zlib.decompress(row[3]).decode("utf-8"),
                                      object_hook=_decode_cell)
                 return payload["h"], payload["r"]
+            except sqlite3.DatabaseError:
+                self._quarantine()
+                return None
             except Exception:
                 return None
 
-    def put(self, key: str, mtime_ns: int, size: int, headers, rows) -> None:
+    def put(self, key: str, mtime_ns: int, size: int, headers, rows,
+            fp: str = "") -> None:
         import json
         import time as _time
         import zlib
@@ -631,10 +699,10 @@ class TableDiskCache:
             try:
                 conn.execute(
                     "INSERT OR REPLACE INTO tables "
-                    "(path, mtime_ns, size, fmt, used_at, data) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "(path, mtime_ns, size, fmt, used_at, data, fp) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (key, mtime_ns, size, TABLE_CACHE_FORMAT, _time.time(),
-                     blob))
+                     blob, fp or ""))
                 conn.commit()
             except Exception:
                 pass
@@ -681,8 +749,9 @@ class ObservationTableCache:
         if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
             return cached[2], cached[3]
         mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))
+        fp = table_fingerprint(path, st.st_size) if self._disk is not None else ""
         if self._disk is not None:
-            hit = self._disk.get(key, mtime_ns, st.st_size)
+            hit = self._disk.get(key, mtime_ns, st.st_size, fp)
             if hit is not None:
                 headers, rows = hit
                 self._data[key] = (st.st_mtime, st.st_size, headers, rows)
@@ -694,7 +763,7 @@ class ObservationTableCache:
         headers, rows = loaded
         self._data[key] = (st.st_mtime, st.st_size, headers, rows)
         if self._disk is not None:
-            self._disk.put(key, mtime_ns, st.st_size, headers, rows)
+            self._disk.put(key, mtime_ns, st.st_size, headers, rows, fp)
         return headers, rows
 
     def drop_missing(self, keep: Iterable[Path]) -> None:

@@ -9298,6 +9298,110 @@ class TestReview5:
         assert (shown[0]["lat"], shown[0]["lon"]) == (45.12, 4.9)
 
 
+class TestReview6:
+    """Relecture des optimisations : caches et lecture paginée."""
+
+    def test_same_size_same_date_replacement_is_read_again(self, tmp_path):
+        import os
+        from activity_graph import ObservationTableCache, TableDiskCache
+        x = tmp_path / "participation-p1-observations.xlsx"
+        TestActivitySpeed._xlsx(self, x, [["a_000.wav", "Pippip", 0.9, 1, None]])
+        st = x.stat()
+        db = tmp_path / "obs.db"
+        ObservationTableCache(disk=TableDiskCache(db)).load(x)
+        TestActivitySpeed._xlsx(self, x, [["a_000.wav", "Nyclei", 0.9, 1, None]])
+        # Même taille forcée ? On garde au moins la même date (copy2).
+        os.utime(x, ns=(st.st_atime_ns, st.st_mtime_ns))
+        rows = ObservationTableCache(disk=TableDiskCache(db)).load(x)[1]
+        assert rows[0][1] == "Nyclei"
+
+    def test_fingerprint_changes_with_content_not_with_nothing(self, tmp_path):
+        from activity_graph import table_fingerprint
+        a = tmp_path / "a.bin"
+        a.write_bytes(b"x" * 100_000)
+        f1 = table_fingerprint(a, 100_000)
+        assert f1 == table_fingerprint(a, 100_000)
+        a.write_bytes(b"x" * 99_999 + b"y")
+        assert table_fingerprint(a, 100_000) != f1
+
+    def test_corrupt_cache_is_set_aside_and_rebuilt(self, tmp_path):
+        from activity_graph import TableDiskCache
+        db = tmp_path / "obs.db"
+        db.write_bytes(b"ceci n'est pas une base" * 10)
+        c = TableDiskCache(db)
+        c.put("t", 1, 1, ["h"], [[1]], "fp")
+        assert c.get("t", 1, 1, "fp") == (["h"], [[1]])
+        assert any(p.name.startswith("obs.db.corrompu-")
+                   for p in tmp_path.iterdir())
+
+    def test_old_cache_without_fingerprint_column_is_upgraded(self, tmp_path):
+        import sqlite3
+        from activity_graph import TableDiskCache
+        db = tmp_path / "obs.db"
+        conn = sqlite3.connect(db)
+        conn.execute("CREATE TABLE tables (path TEXT PRIMARY KEY, "
+                     "mtime_ns INTEGER, size INTEGER, fmt INTEGER, "
+                     "used_at REAL, data BLOB)")
+        conn.commit()
+        conn.close()
+        c = TableDiskCache(db)
+        c.put("t", 1, 1, ["h"], [[1]], "fp")
+        assert c.get("t", 1, 1, "fp") is not None
+
+    def test_caches_move_to_local_appdata(self, tmp_path, monkeypatch):
+        import gui_config
+        monkeypatch.setattr(gui_config, "is_portable", lambda: False)
+        old = gui_config.config_dir() / "map_cache.db"
+        old.write_bytes(b"tuiles")
+        Path(str(old) + "-wal").write_bytes(b"wal")
+        new = gui_config.cache_file("map_cache.db")
+        assert new.parent == gui_config.cache_dir() != gui_config.config_dir()
+        assert new.read_bytes() == b"tuiles" and not old.exists()
+        assert Path(str(new) + "-wal").read_bytes() == b"wal"
+
+    def test_portable_mode_keeps_caches_next_to_the_exe(self, monkeypatch):
+        import gui_config
+        monkeypatch.setattr(gui_config, "is_portable", lambda: True)
+        monkeypatch.setattr(gui_config, "config_dir",
+                            lambda: Path("X:/ChiroTool_data"))
+        assert gui_config.cache_dir() == Path("X:/ChiroTool_data")
+
+    def test_nights_added_during_the_read_are_kept(self):
+        from vigiechiro_api import VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        state = {"total": 198}
+
+        def req(method, path, params=None, **kw):
+            n = params["page"]
+            if n == 2:
+                state["total"] = 203      # 5 nuits ajoutées entre-temps
+            start = (n - 1) * 99
+            items = [{"i": i} for i in range(start, min(start + 99, state["total"]))]
+            return {"_items": items, "_meta": {"total": state["total"]}}
+        c._request = req
+        items = c.fetch_all_pages("/moi/participations")
+        assert [it["i"] for it in items] == list(range(203))
+
+    def test_a_failed_page_gets_a_second_try(self, monkeypatch):
+        import vigiechiro_api
+        from vigiechiro_api import NetworkError, VigieChiroClient
+        monkeypatch.setattr(vigiechiro_api.time, "sleep", lambda s: None)
+        c = VigieChiroClient("A" * 32)
+        failed = []
+
+        def req(method, path, params=None, **kw):
+            n = params["page"]
+            if n == 2 and not failed:
+                failed.append(n)
+                raise NetworkError("coupure")
+            start = (n - 1) * 99
+            return {"_items": [{"i": i} for i in range(start, min(start + 99, 250))],
+                    "_meta": {"total": 250}}
+        c._request = req
+        assert len(c.fetch_all_pages("/moi/participations")) == 250
+        assert failed == [2]
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

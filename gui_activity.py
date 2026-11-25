@@ -60,8 +60,8 @@ def _table_disk_cache():
     """Cache disque des tableurs (config de l'utilisateur), ou None."""
     try:
         from activity_graph import TableDiskCache
-        from gui_config import config_dir
-        cache = TableDiskCache(config_dir() / "observation_tables.db")
+        from gui_config import cache_file
+        cache = TableDiskCache(cache_file("observation_tables.db"))
         cache.prune()
         return cache
     except Exception:

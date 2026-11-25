@@ -1025,7 +1025,8 @@ class MapPanel(ctk.CTkFrame):
         self.status_lbl.grid(row=0, column=4, sticky="e", padx=(8, 0))
 
         # Carte (pas de corner_radius : bug avec fg transparent du parent)
-        cache_path = config_dir() / "map_cache.db"
+        from gui_config import cache_file
+        cache_path = cache_file("map_cache.db")
         self.map = tkintermapview.TkinterMapView(
             self, corner_radius=0,
             database_path=str(cache_path),
