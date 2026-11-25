@@ -270,6 +270,13 @@ par nuit dans les parcours courants (ouverture, scan, Sync).
 | Jeton | Valable 14 jours (tutoriel corrigé). |
 | Dates | Envoyées en heure locale étiquetée GMT, relues telles quelles : les jours comparés sont cohérents, ne pas convertir en UTC d'un seul côté. |
 
+### 0.17 Lot 7 : onglet Activité (non publié, 25 novembre 2026)
+
+| Sujet | Règle |
+|---|---|
+| Sources | `discover_activity_sources` garde un seul tableur par participation (`_one_table_per_participation`, clé `observations_base_stem`), choisi par `pick_observations_xlsx` : copie à initiales, la plus récente. Les `_Vu` gardent leur règle (priment sur la nuit). |
+| Seuil | `_threshold_applies` : sans effet avec validées seulement, taxons observateur ou interprétation _Vu ; le menu est alors grisé et le sous-titre ne cite pas le seuil. |
+
 ---
 
 ## 0. Décisions actées

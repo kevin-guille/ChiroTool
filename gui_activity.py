@@ -443,9 +443,16 @@ class ActivityPanel(ctk.CTkFrame):
         """Recharge depuis le disque (bouton Recharger / nouveau workspace)."""
         self._reload_from_disk()
 
+    def _threshold_applies(self) -> bool:
+        """Le seuil Tadarida ne joue que sur les lignes sans identification
+        humaine : sans effet avec « validées seulement », « taxons
+        observateur » ou l'interprétation _Vu."""
+        return not (self._only_validated or self._use_mnhn
+                    or self._observer_taxon)
+
     def _agg_kwargs(self) -> dict:
         thr = None
-        if not self._only_validated and not self._use_mnhn:
+        if self._threshold_applies():
             thr = self._min_tadarida_prob
         return dict(
             bin_minutes=self._bin_minutes,
@@ -458,7 +465,7 @@ class ActivityPanel(ctk.CTkFrame):
 
     def _sync_conf_menu(self):
         """Le seuil ne s'applique pas aux lignes déjà identifiées, ni au _Vu."""
-        busy = self._only_validated or self._use_mnhn
+        busy = not self._threshold_applies()
         menu = getattr(self, "conf_menu", None)
         if menu is None:
             return
@@ -951,6 +958,7 @@ class ActivityPanel(ctk.CTkFrame):
             self.mnhn_var.set(False)
             self._use_mnhn = False
         self._observer_taxon = bool(self.observer_taxon_var.get())
+        self._sync_conf_menu()
         self._reaggregate()
 
     # =========================================================================
@@ -1072,7 +1080,7 @@ class ActivityPanel(ctk.CTkFrame):
         if self._only_validated:
             sub_parts.append("validés humains uniquement")
         if (self._min_tadarida_prob is not None
-                and not self._use_mnhn and not self._only_validated):
+                and self._threshold_applies()):
             pct = int(round(self._min_tadarida_prob * 100))
             sub_parts.append(f"confiance min. {pct} %")
         if self._observer_taxon:

@@ -8238,6 +8238,70 @@ class TestLot6Api:
         assert found["_id"] == "mien"
 
 
+class TestLot7Activity:
+    """Lot 7 : onglet Activité, un tableur par participation."""
+
+    def _xlsx(self, path: Path, n_rows: int):
+        import openpyxl
+        path.parent.mkdir(parents=True, exist_ok=True)
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["nom du fichier", "tadarida_taxon", "tadarida_probabilite",
+                   "observateur_taxon", "validateur_taxon"])
+        for i in range(n_rows):
+            ws.append([f"Car130286-2026-Pass2-Z5-2MU08016_20260624_2230{i:02d}_000.wav",
+                       "Pippip", 0.9, None, None])
+        wb.save(path)
+
+    def test_validation_copy_is_not_added_to_the_download(self, tmp_path):
+        import os
+        import time
+        from activity_graph import aggregate_multi_xlsx, discover_activity_sources
+        sess = tmp_path / "camp" / "nuit"
+        raw = sess / "participation-p1-observations.xlsx"
+        kg = sess / "participation-p1-observations_KG.xlsx"
+        self._xlsx(raw, 3)
+        self._xlsx(kg, 3)
+        os.utime(raw, (time.time() - 60, time.time() - 60))
+        found = discover_activity_sources(tmp_path)
+        assert found == [kg]
+        agg = aggregate_multi_xlsx(found, bin_minutes=30)
+        assert sum(sum(b) for b in agg.values()) == 3
+
+    def test_other_participations_are_all_kept(self, tmp_path):
+        from activity_graph import discover_activity_sources
+        a = tmp_path / "n1" / "participation-p1-observations.xlsx"
+        b = tmp_path / "n2" / "participation-p2-observations.xlsx"
+        cleanup = tmp_path / "n2" / "participation-p2-observations_cleanup.xlsx"
+        for p in (a, b, cleanup):
+            self._xlsx(p, 1)
+        assert discover_activity_sources(tmp_path) == [a, b]
+
+    def test_backup_copy_elsewhere_is_counted_once(self, tmp_path):
+        from activity_graph import discover_activity_sources
+        a = tmp_path / "n1" / "participation-p1-observations.xlsx"
+        b = tmp_path / "sauvegarde" / "participation-p1-observations.xlsx"
+        self._xlsx(a, 1)
+        self._xlsx(b, 1)
+        assert len(discover_activity_sources(tmp_path)) == 1
+
+    def test_threshold_is_greyed_with_observer_taxa(self):
+        from types import SimpleNamespace
+        import gui_activity
+        states = []
+        panel = SimpleNamespace(
+            _only_validated=False, _use_mnhn=False, _observer_taxon=True,
+            _min_tadarida_prob=0.8, _bin_minutes=30, _chiros_only=False,
+            conf_menu=SimpleNamespace(configure=lambda **k: states.append(k)))
+        cls = gui_activity.ActivityPanel
+        panel._threshold_applies = lambda: cls._threshold_applies(panel)
+        cls._sync_conf_menu(panel)
+        assert states == [{"state": "disabled"}]
+        assert cls._agg_kwargs(panel)["min_tadarida_prob"] is None
+        panel._observer_taxon = False
+        assert cls._agg_kwargs(panel)["min_tadarida_prob"] == 0.8
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

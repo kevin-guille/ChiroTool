@@ -433,6 +433,7 @@ def discover_activity_sources(workspace: Path, *, max_depth: int = 6
         0 if q.parent.name.lower() in ("chirosurf", "chirosurf_nuits") else 1,
         str(q).lower(),
     ))
+    xlsx = _one_table_per_participation(xlsx)
     vu_kept: list[Path] = []
     seen_vu: set[tuple] = set()
     try:
@@ -584,6 +585,30 @@ def aggregate_xlsx(xlsx_path: Path, *,
                     else:
                         cur.append(n)
     return result
+
+
+def _one_table_per_participation(paths: list[Path]) -> list[Path]:
+    """Un seul tableur par participation.
+
+    Le téléchargement ``participation-<id>-observations.xlsx`` et sa copie
+    de validation ``…_KG.xlsx`` portent les mêmes contacts : les deux
+    étaient additionnés (activité doublée). Même règle que la validation
+    (``pick_observations_xlsx``) : la copie à initiales gagne, la plus
+    récente si plusieurs. Une copie de la nuit dans un autre dossier
+    (sauvegarde) n'est pas comptée deux fois non plus.
+    """
+    from vigiechiro_api import observations_base_stem, pick_observations_xlsx
+    groups: dict[str, list[Path]] = {}
+    for p in paths:
+        groups.setdefault(observations_base_stem(p.stem).lower(), []).append(p)
+    kept: list[Path] = []
+    for group in groups.values():
+        if len(group) == 1:
+            kept.append(group[0])
+            continue
+        chosen = pick_observations_xlsx(group)
+        kept.append(chosen if chosen is not None else group[0])
+    return kept
 
 
 def _activity_cover_key(key: tuple) -> tuple:

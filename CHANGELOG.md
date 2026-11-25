@@ -7,6 +7,17 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 Sur `main`, pas dans l'exe 0.8.5.
 
+### Lot 7 : onglet Activité
+
+- **Activité doublée** : le tableur téléchargé et sa copie de validation
+  (`…_KG.xlsx`) étaient additionnés. Un seul tableur par participation est
+  lu, la copie à initiales en priorité (même règle que la validation).
+  Une copie de sauvegarde dans un autre dossier n'est plus comptée deux
+  fois.
+- **Confiance min.** : le menu est grisé aussi avec « taxons observateur »,
+  où le seuil Tadarida ne s'applique pas, et le sous-titre ne l'annonce
+  plus dans ce cas.
+
 ### Lot 6 : API du portail et robustesse
 
 - **Points refusés par le portail** : un point hors A1 à H2 ou Z1, Z2…
