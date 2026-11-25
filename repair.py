@@ -878,10 +878,13 @@ def diagnose_and_repair_session(
     # Listing vide ou 403 (GET /fichiers → S3 AccessDenied) alors que Data_k
     # a des WAV et que Tadarida n'a jamais produit de /donnees : sonder un
     # échantillon de titres via POST /fichiers. HTTP 409 = déjà enregistré.
+    # Une liste vide est une vraie réponse depuis ``pieces_jointes``
+    # (fichiers listés avant l'analyse) : rien n'est sur le serveur, on
+    # propose de reprendre l'Upload. Sonde seulement si la liste a échoué.
     need_probe = (
         bool(local_wavs)
         and not report.coverage_ok
-        and (not report.listing_ok or not server_names)
+        and not report.listing_ok
         and (etat or "").strip().upper() not in _ETAT_DONE
         and not report.has_xlsx
     )

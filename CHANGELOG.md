@@ -7,6 +7,21 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 Sur `main`, pas dans l'exe 0.8.5.
 
+### Nuits commencées avec la 0.8.5
+
+- **Nuit envoyée sur un mauvais carré** : après « reprendre la méta des
+  fichiers », la nuit redevient « à envoyer » (l'Upload répondait « déjà
+  uploadé » et l'attente « pas encore envoyée »).
+- **Nuit déjà envoyée** : l'Upload ne refait plus le contrôle méta /
+  fichiers (rien ne repart) et envoie le point corrigé s'il y en a un.
+- **Vérifier / Réparer** : si le portail ne liste aucun fichier, le
+  diagnostic propose de reprendre l'Upload (et non de relancer l'analyse).
+- **Registre** : le suivi d'un dossier renommé vaut pour les renommages
+  faits par cette version. Les doublons laissés par des renommages
+  antérieurs restent, à archiver à la main.
+- **Retour à la 0.8.5 déconseillé** : son premier scan efface les
+  commentaires et colonnes personnalisées du Registre (défaut corrigé ici).
+
 ### Carte, encore plus rapide
 
 - **Recherche de commune** : le service officiel geo.api.gouv.fr répond

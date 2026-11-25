@@ -228,15 +228,21 @@ def _find_existing_participation(client, *, site_id: str, point: str,
     site_iter = getattr(client, "iter_site_participations", None)
     if my_id and callable(site_iter):
         try:
+            saw_observer = False
             for p in site_iter(site_id):
                 obs = p.get("observateur")
+                if obs:
+                    saw_observer = True
                 obs_id = obs.get("_id") if isinstance(obs, dict) \
                     else str(obs or "")
                 if str(obs_id) != my_id:
                     continue
                 if _same_night(p):
                     return p
-            return None
+            if saw_observer:
+                return None
+            # Réponse sans observateur : on ne peut pas trier, on parcourt
+            # le compte plutôt que de conclure « absente ».
         except Exception:
             pass   # route absente ou refusée : parcours du compte
 
@@ -451,6 +457,11 @@ def align_manifest_on_files(manifest: Manifest, identity: dict) -> list[str]:
                 meta.pop("vigiechiro_participation_date", None)
                 meta.pop("participation_point_pending", None)
                 changed.append("participation de l'ancien carré écartée")
+                # Sans ça, l'Upload répondait « déjà uploadé » et l'attente
+                # « pas encore envoyée » : la nuit tournait en boucle.
+                for flag in ("uploaded", "analyzed"):
+                    if manifest.flags.get(flag):
+                        manifest.flags[flag] = False
     if old_point != identity["point"]:
         meta["n_point_fixe"] = identity["point"]
         changed.append("point")
@@ -872,6 +883,35 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
     return out
 
 
+def _send_pending_point(m: Manifest, session: Path, token: str,
+                        out: dict) -> None:
+    """Envoie une fois le point corrigé par un alignement sur les fichiers.
+
+    Aussi pour une nuit déjà envoyée : la participation existe, seul son
+    point change. En échec, la clé reste et l'Upload suivant réessaie.
+    """
+    pending_point = (m.meta or {}).get("participation_point_pending")
+    part_id = (m.meta or {}).get("vigiechiro_participation_id")
+    if not (pending_point and part_id and token):
+        return
+    from vigiechiro_api import VigieChiroClient
+    try:
+        VigieChiroClient(token).edit_participation(
+            part_id, point=pending_point)
+        m.meta.pop("participation_point_pending", None)
+        m.save(session)
+        out.setdefault("steps", []).append(
+            {"step": "patch_point", "point": pending_point})
+        print(f"  point de la participation corrigé : {pending_point}",
+              flush=True)
+    except Exception as e:
+        print(f"  ⚠ point de la participation non corrigé : {e}",
+              flush=True)
+        out.setdefault("warnings", []).append(
+            f"point de la participation non corrigé sur le portail "
+            f"({pending_point}) : {e}")
+
+
 def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                      token: str | None,
                      participation_payload: dict | None = None,
@@ -900,6 +940,8 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
     m = Manifest.load_or_create(session)
     if m.is_done("upload"):
         out["skipped"] = "déjà uploadé selon le manifest"
+        if not dry_run:
+            _send_pending_point(m, session, token, out)
         return out
 
     # Avant toute création de participation. Un dossier Data_k vide ne doit
@@ -1139,22 +1181,8 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
 
     # Point corrigé par un alignement sur les fichiers : envoyé une fois,
     # seul. Pas de PATCH à chaque reprise d'Upload.
-    pending_point = (m.meta or {}).get("participation_point_pending")
-    if part_id and pending_point and not dry_run:
-        try:
-            VigieChiroClient(token).edit_participation(
-                part_id, point=pending_point)
-            m.meta.pop("participation_point_pending", None)
-            m.save(session)
-            out["steps"].append({"step": "patch_point", "point": pending_point})
-            print(f"  point de la participation corrigé : {pending_point}",
-                  flush=True)
-        except Exception as e:
-            print(f"  ⚠ point de la participation non corrigé : {e}",
-                  flush=True)
-            out.setdefault("warnings", []).append(
-                f"point de la participation non corrigé sur le portail "
-                f"({pending_point}) : {e}")
+    if part_id and not dry_run:
+        _send_pending_point(m, session, token, out)
 
     # Le dossier a déjà été contrôlé avant toute création de participation.
     data_k = session / "Data_k"

@@ -4277,7 +4277,7 @@ class TestDiagnoseAndRepairSession:
         assert client.trigger_calls == 0
 
     def test_empty_listing_409_probe_suggests_trigger(self, tmp_path):
-        """GET /fichiers vide → lancer Tadarida est proposé, pas un re-upload.
+        """Liste du portail en échec, sonde 409 → lancer Tadarida est proposé.
 
         Lot 3 : le diagnostic ne sonde plus le portail (la sonde crée puis
         supprime une fiche). Elle est reportée à l'application.
@@ -4287,7 +4287,7 @@ class TestDiagnoseAndRepairSession:
         )
         wavs = [f"f{i}.wav" for i in range(12)]
         session = _session_with_manifest(tmp_path, wavs=wavs, flags={})
-        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        client = _FakeRepairClient(etat="", files=[], fail_list=True, probe_result="registered")
         report = diagnose_and_repair_session(
             session, apply=False, client=client,
         )
@@ -4302,7 +4302,7 @@ class TestDiagnoseAndRepairSession:
         from repair import diagnose_and_repair_session, ACTION_TRIGGER
         wavs = [f"f{i}.wav" for i in range(12)]
         session = _session_with_manifest(tmp_path, wavs=wavs, flags={})
-        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        client = _FakeRepairClient(etat="", files=[], fail_list=True, probe_result="registered")
         report = diagnose_and_repair_session(
             session, apply=True, client=client,
             allow_trigger=True, confirm_trigger=True,
@@ -4322,7 +4322,7 @@ class TestDiagnoseAndRepairSession:
         from repair import diagnose_and_repair_session
         session = _session_with_manifest(
             tmp_path, wavs=[f"f{i}.wav" for i in range(12)], flags={})
-        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        client = _FakeRepairClient(etat="", files=[], fail_list=True, probe_result="registered")
         report = diagnose_and_repair_session(
             session, apply=True, client=client, allow_sync_meta=True)
         assert client.probe_calls == []
@@ -4333,7 +4333,7 @@ class TestDiagnoseAndRepairSession:
         from repair import diagnose_and_repair_session
         session = _session_with_manifest(
             tmp_path, wavs=[f"f{i}.wav" for i in range(6)], flags={})
-        client = _FakeRepairClient(etat="", files=[], probe_result="absent")
+        client = _FakeRepairClient(etat="", files=[], fail_list=True, probe_result="absent")
         report = diagnose_and_repair_session(
             session, apply=True, client=client,
             allow_trigger=True, confirm_trigger=True,
@@ -4347,7 +4347,7 @@ class TestDiagnoseAndRepairSession:
         session = _session_with_manifest(
             tmp_path, wavs=["a.wav", "b.wav", "c.wav"], flags={},
         )
-        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        client = _FakeRepairClient(etat="", files=[], fail_list=True, probe_result="registered")
         report = diagnose_and_repair_session(
             session, apply=True, client=client,
             allow_trigger=True, confirm_trigger=True,
@@ -8575,6 +8575,96 @@ class TestReview3:
         res = run_phase_upload(sess, _lot1_meta("A3"), dry_run=False,
                                token="x" * 32)
         assert "refusé par le portail" in res["error"]
+
+
+class TestReview4:
+    """Revue de non-régression : nuits commencées sous 0.8.5."""
+
+    def test_square_realignment_makes_the_night_sendable_again(self):
+        from manifest import Manifest
+        from pipeline import align_manifest_on_files
+        m = Manifest(session_id="n")
+        m.meta.update(n_site_tadarida="130287", n_point_fixe="Z5",
+                      n_passage=2, vigiechiro_participation_id="P_FAUX")
+        m.flags.update(uploaded=True, analyzed=True, renamed=True)
+        align_manifest_on_files(
+            m, {"site": "130286", "point": "Z5", "passage": 2})
+        assert not m.is_done("upload")
+        assert not m.flags["analyzed"] and m.flags["renamed"]
+
+    def test_pending_point_is_sent_for_an_already_sent_night(
+            self, tmp_path, monkeypatch):
+        from manifest import Manifest
+        from pipeline import run_phase_upload
+        sess, edits = TestReviewLots1To4._existing_participation(
+            self, tmp_path, monkeypatch, pending=True)
+        m = Manifest.load(sess)
+        m.flags["uploaded"] = True
+        m.save(sess)
+        res = run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False,
+                               token="x" * 16)
+        assert res["skipped"]
+        assert edits == [("P1", {"point": "Z5"})]
+        assert "participation_point_pending" not in Manifest.load(sess).meta
+
+    def test_empty_portal_listing_proposes_resuming_the_upload(self, tmp_path):
+        from repair import (
+            ACTION_RESUME_UPLOAD, ACTION_TRIGGER, diagnose_and_repair_session)
+        session = _session_with_manifest(
+            tmp_path, wavs=["a.wav", "b.wav", "c.wav"], flags={})
+        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        report = diagnose_and_repair_session(session, apply=False, client=client)
+        assert ACTION_RESUME_UPLOAD in report["suggested_actions"]
+        assert ACTION_TRIGGER not in report["suggested_actions"]
+        assert client.probe_calls == []
+
+    def test_upload_of_a_sent_night_skips_the_files_check(
+            self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        import gui_app
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point="Z5", suffix="_000")
+        m = Manifest.load_or_create(sess)
+        m.flags["uploaded"] = True
+        m.save(sess)
+        checked = []
+        monkeypatch.setattr(gui_app, "load_token", lambda: "x" * 32)
+        fake = SimpleNamespace(
+            _run_dialogs={},
+            _refuse_if_this_night_is_running=lambda s: False,
+            _reveal_run_dialog=lambda key: False,
+            _resolve_meta_interactive=lambda s: _lot1_meta("Z4"),
+            _files_identity_ok=lambda *a, **k: checked.append(1) or False,
+            _cached_participation_point=lambda s: None,
+        )
+        # La suite (formulaire, fenêtre) n'existe pas sur ce faux objet :
+        # seule compte l'absence du contrôle méta / fichiers.
+        try:
+            gui_app.ChiroToolApp._run_upload(fake, gui_app.SessionState(
+                path=sess, name=sess.name, campaign="c"))
+        except Exception:
+            pass
+        assert checked == []
+
+    def test_square_listing_without_observer_scans_the_account(self):
+        from pipeline import _find_existing_participation
+
+        class Client:
+            def me(self):
+                return {"_id": "moi"}
+
+            def iter_site_participations(self, site_id):
+                return iter([{"_id": "x", "point": "Z5",
+                              "date_debut": "2026-06-24"}])
+
+            def iter_participations(self, mine_only=True):
+                return iter([{"_id": "mien", "site": "s1", "point": "Z5",
+                              "date_debut": "2026-06-24"}])
+
+        found = _find_existing_participation(
+            Client(), site_id="s1", point="Z5", date_debut="2026-06-24")
+        assert found["_id"] == "mien"
 
 
 class TestPrepActionLines:

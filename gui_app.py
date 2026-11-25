@@ -2581,7 +2581,15 @@ class ChiroToolApp(ctk.CTk):
             return
         # Les WAV de Data_k doivent porter le carré, le point et le passage
         # qui partent au portail. Sinon : participation Z4, fichiers Z5.
-        if not self._files_identity_ok(
+        # Nuit déjà envoyée : rien ne repart, l'Upload ne fait que suivre
+        # l'analyse ; le contrôle bloquerait une nuit à mi-parcours.
+        try:
+            from manifest import Manifest as _M
+            _m = _M.load(s.path)
+            already_sent = bool(_m is not None and _m.is_done("upload"))
+        except Exception:
+            already_sent = False
+        if not already_sent and not self._files_identity_ok(
                 s, meta, action="Upload", data_k_first=True,
                 point=self._cached_participation_point(s)):
             return
