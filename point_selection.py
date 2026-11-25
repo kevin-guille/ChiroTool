@@ -95,6 +95,25 @@ def _norm_site(numero) -> str:
     return s
 
 
+def selection_matches_fields(selection, site, point) -> bool:
+    """True si un point retenu (carte, récent, point actif) est celui saisi.
+
+    Le champ saisi gagne : si l'utilisateur a corrigé le carré ou le point
+    après avoir choisi un point, la sélection ne doit plus écrire son carré,
+    son point ni son GPS dans le manifest (retour terrain 2026-11-23 : Z5
+    validé, Z4 enregistré). Champ vide : pas de correspondance.
+    """
+    if selection is None:
+        return False
+    sel_site = _norm_site(getattr(selection, "site_numero", None))
+    sel_point = str(getattr(selection, "point_code", "") or "").strip().upper()
+    want_site = _norm_site(site)
+    want_point = str(point or "").strip().upper()
+    if not (sel_site and sel_point and want_site and want_point):
+        return False
+    return sel_site == want_site and sel_point == want_point
+
+
 def format_point_label(
     site_numero: str,
     point_code: str,

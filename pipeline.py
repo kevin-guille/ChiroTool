@@ -313,6 +313,97 @@ def _resolve_upload_payload(participation_payload, manifest_meta) -> dict:
     return coerce_participation_payload(raw)
 
 
+def files_identity_conflict(session: Path, meta: SessionMeta, *,
+                            data_k_first: bool = True,
+                            point: str | None = None,
+                            ) -> tuple[list[tuple[str, str, str]], dict | None]:
+    """Écarts entre la méta et le nom d'un WAV de la nuit.
+
+    Lit un seul nom (``chiro_core.sample_canonical_wav_name``), pas toute la
+    nuit. ``point`` remplace le point de la méta : à l'envoi, c'est celui
+    du formulaire de participation qui part au portail. Retourne
+    ``(écarts, identité lue)``. Nuit brute : ``([], None)``.
+    """
+    from dataclasses import replace
+
+    from chiro_core import sample_canonical_wav_name
+    from naming import identity_from_wav_name, identity_mismatches
+
+    name = sample_canonical_wav_name(session, data_k_first=data_k_first)
+    ident = identity_from_wav_name(name) if name else None
+    if ident is None:
+        return [], None
+    checked = replace(meta, n_point_fixe=point) if point else meta
+    return identity_mismatches(checked, ident), ident
+
+
+def prep_action_lines(*, folder_name: str, canonical_name: str | None,
+                      n_raw: int, n_canonical: int,
+                      has_data_k: bool) -> list[str]:
+    """Lignes « Actions » de la confirmation de Préparer.
+
+    N'annonce que ce qui sera fait : la confirmation disait « renommage
+    des 557 WAV » sur une nuit dont les 557 WAV étaient déjà renommés.
+    """
+    lines: list[str] = []
+    if canonical_name and folder_name == canonical_name:
+        lines.append("dossier déjà au nom canonique")
+    elif canonical_name:
+        lines.append(f"renommage du dossier en {canonical_name}")
+    else:
+        lines.append("renommage du dossier au format canonique")
+    if n_raw:
+        lines.append(f"renommage des {n_raw} WAV au format Vigie-Chiro")
+    if n_canonical:
+        lines.append(f"{n_canonical} WAV déjà au format Vigie-Chiro, inchangés")
+    if has_data_k:
+        lines.append("Data_k/ (TE×10) complété, les tranches déjà là sont gardées")
+    else:
+        lines.append("génération du dossier Data_k/ (TE×10)")
+    lines.append("mise à jour du Suivi (s'il existe) et du registre")
+    return lines
+
+
+def align_manifest_on_files(manifest: Manifest, identity: dict) -> list[str]:
+    """Reprend carré, point et passage des noms de fichiers dans le manifest.
+
+    Aucun fichier n'est touché. Si le carré ou le point change, le GPS et la
+    commune du point ne lui correspondent plus : ils sont retirés. Si le
+    carré change, l'identifiant de carré du portail aussi. Le point mis en
+    cache par le formulaire de participation suit, sinon il repartirait au
+    portail à la place de celui des fichiers. Retourne les champs changés.
+    """
+    meta = manifest.meta
+    changed: list[str] = []
+    old_site = str(meta.get("n_site_tadarida") or "")
+    old_point = str(meta.get("n_point_fixe") or "").upper()
+    if old_site != identity["site"]:
+        meta["n_site_tadarida"] = identity["site"]
+        meta.pop("vigiechiro_site_id", None)
+        changed.append("carré")
+    if old_point != identity["point"]:
+        meta["n_point_fixe"] = identity["point"]
+        changed.append("point")
+    if changed:
+        for key in ("point_lat", "point_lon", "point_commune",
+                    "point_provenance"):
+            meta.pop(key, None)
+    try:
+        old_pass = int(meta.get("n_passage"))
+    except (TypeError, ValueError):
+        old_pass = None
+    if old_pass != identity["passage"]:
+        meta["n_passage"] = identity["passage"]
+        changed.append("passage")
+    pp = meta.get("participation_payload")
+    if isinstance(pp, dict) and pp.get("point") and \
+            str(pp["point"]).upper() != identity["point"]:
+        pp["point"] = identity["point"]
+        if "point" not in changed:
+            changed.append("point du formulaire de participation")
+    return changed
+
+
 def meta_is_complete_for_batch(meta) -> bool:
     """Vrai si la meta a tous les champs requis pour le renommage."""
     if meta is None:
@@ -749,6 +840,27 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                 "Data_k ne contient aucun WAV. Rien n'est envoyé, "
                 "et la nuit n'est pas marquée envoyée."
             ),
+        }
+
+    # Avant tout appel au portail : la méta (et le point du formulaire de
+    # participation, qui part en priorité) doit suivre les noms de Data_k.
+    # Sinon la participation est créée en Z4 avec des WAV nommés Z5
+    # (retour terrain 2026-11-23). Un lot passe à la nuit suivante.
+    from naming import format_identity_mismatches
+    pp_early = _resolve_upload_payload(
+        participation_payload, m.meta if m else None)
+    diffs, _ident = files_identity_conflict(
+        session, meta, data_k_first=True, point=pp_early.get("point"))
+    if diffs:
+        return {
+            "phase": "upload",
+            "error": (
+                "Les métadonnées ne suivent pas les fichiers de Data_k : "
+                f"{format_identity_mismatches(diffs)}. Rien n'est envoyé. "
+                "Aligne les métadonnées sur les fichiers (✎ Métadonnées), "
+                "puis relance."
+            ),
+            "identity_conflict": True,
         }
 
     # Besoin de l'ID site Vigie-Chiro (pas juste le n° Tadarida)

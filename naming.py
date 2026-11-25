@@ -77,6 +77,13 @@ def validate_meta(meta: SessionMeta) -> list[str]:
         errs.append("n_site_tadarida manquant")
     elif not _SITE_RE.match(str(meta.n_site_tadarida)):
         errs.append(f"n_site_tadarida doit être 6 chiffres, reçu {meta.n_site_tadarida!r}")
+    elif str(meta.n_site_tadarida).startswith("00"):
+        # Les deux premiers chiffres du carré sont le département. Aucun
+        # département ne porte le numéro 00 : un « 4 » complété en 000004
+        # n'est pas un carré (issue #21).
+        errs.append(
+            f"n_site_tadarida {meta.n_site_tadarida!r} : les deux premiers "
+            "chiffres sont le département, 00 n'existe pas")
 
     if not meta.n_point_fixe:
         errs.append("n_point_fixe manquant")
@@ -261,6 +268,90 @@ def compute_new_wav_name(meta: SessionMeta, original_name: str,
                 except ValueError:
                     seg = None
     return build_wav_name(meta, dt, ms=None, segment_suffix=seg)
+
+
+# ---------------------------------------------------------------------------
+# Saisie du n° de carré
+# ---------------------------------------------------------------------------
+
+def normalize_site_input(text) -> tuple[str | None, str | None]:
+    """N° de carré saisi à la main : ``(carré à 6 chiffres, erreur)``.
+
+    6 chiffres : tel quel. 5 chiffres : département 01 à 09, un zéro devant.
+    Moins de 5 chiffres : refus. Compléter « 4 » en 000004 donnait un carré
+    de département 00, qui n'existe pas (issue #21). Vide : ``(None, None)``,
+    l'absence est signalée par ``validate_meta``.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None, None
+    if not raw.isdigit():
+        return None, f"n° de carré : chiffres seulement, reçu {raw!r}"
+    if len(raw) == 6:
+        return raw, None
+    if len(raw) == 5:
+        return raw.zfill(6), None
+    return None, (
+        f"n° de carré {raw!r} : 6 chiffres attendus "
+        "(5 si le département va de 01 à 09)")
+
+
+# ---------------------------------------------------------------------------
+# Identité portée par les noms de fichiers (carré, point, passage)
+# ---------------------------------------------------------------------------
+
+def identity_from_wav_name(name: str) -> dict | None:
+    """Carré, point et passage écrits dans un nom Vigie-Chiro. None sinon.
+
+    Les noms bruts (Wildlife, AudioMoth, Titley) n'ont pas encore d'identité :
+    ils renvoient None. La série n'est pas comparée : le bloc après le point
+    varie selon les outils (``SMU03126``, ``VC4-1715-0``).
+    """
+    m = VIGIECHIRO_RE.match(str(name or ""))
+    if not m:
+        return None
+    return {
+        "site": m.group("site"),
+        "point": m.group("point").upper(),
+        "passage": int(m.group("pass_num")),
+    }
+
+
+def identity_mismatches(meta: SessionMeta, identity: dict | None
+                        ) -> list[tuple[str, str, str]]:
+    """Écarts ``(champ, méta, fichiers)`` entre la méta et un nom de fichier.
+
+    Un champ absent de la méta n'est pas comparé. Liste vide : cohérent,
+    ou fichier sans identité.
+    """
+    if not identity:
+        return []
+    out: list[tuple[str, str, str]] = []
+    site = str(meta.n_site_tadarida or "").strip()
+    if site and site.isdigit():
+        site = site.zfill(6)
+    if site and site != identity["site"]:
+        out.append(("carré", site, identity["site"]))
+    point = str(meta.n_point_fixe or "").strip().upper()
+    if point and point != identity["point"]:
+        out.append(("point", point, identity["point"]))
+    if meta.n_passage is not None:
+        try:
+            passage = int(meta.n_passage)
+        except (TypeError, ValueError):
+            passage = None
+        if passage is not None and passage != identity["passage"]:
+            out.append(("passage", f"Pass{passage}",
+                        f"Pass{identity['passage']}"))
+    return out
+
+
+def format_identity_mismatches(mismatches) -> str:
+    """Texte court : « point Z4 dans la méta, Z5 dans les fichiers »."""
+    return " ; ".join(
+        f"{label} {meta_v} dans la méta, {file_v} dans les fichiers"
+        for label, meta_v, file_v in mismatches
+    )
 
 
 # ---------------------------------------------------------------------------

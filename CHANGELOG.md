@@ -23,6 +23,30 @@ Sur `main`, pas dans l'exe 0.8.5.
 - Le PDF du tutoriel est régénéré. `docs/sitemap.xml` date la page et le
   PDF au 2026-11-25.
 
+### Corrigé
+
+- **Métadonnées et fichiers** (test terrain du 2026-11-23 : dossier Z5,
+  méta Z4, participation créée en Z4). Préparer ne renomme plus des WAV
+  déjà nommés avec un autre carré ou un autre point (même règle que le
+  passage). L'Upload refuse de partir si le carré, le point ou le passage
+  de la méta, ou le point gardé par le formulaire de participation,
+  diffèrent des noms de `Data_k`. Un seul nom de fichier est lu. Le lot
+  passe à la nuit suivante. Dans la fenêtre, un écart propose de reprendre
+  la méta des fichiers : aucun fichier n'est touché, le GPS d'un autre
+  point est retiré.
+- **Formulaire de métadonnées** : un point choisi (carte, point récent,
+  dernier point créé) puis corrigé à la main n'écrit plus son carré, son
+  point ni son GPS dans le manifest. Le menu des points récents n'affiche
+  plus comme choisi un point qui n'est pas celui des champs. Une erreur
+  n'est plus affichée deux fois.
+- **Préparer** : une nuit déjà préparée n'est plus relancée et sa méta
+  n'est plus réécrite. La confirmation n'annonce que ce qui sera fait.
+  Enregistrer une méta différente des fichiers d'une nuit préparée
+  demande confirmation.
+- **N° de carré** (issue #21) : « 4 » n'est plus complété en 000004.
+  Seuls 5 chiffres (département 01 à 09) prennent un zéro. Un carré qui
+  commence par 00 est refusé.
+
 ## [0.8.5] - 2026-10-26
 
 `version.py` = `0.8.5` (build 2026-10-26). **Release GitHub Latest**

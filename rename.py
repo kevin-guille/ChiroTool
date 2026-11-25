@@ -69,6 +69,9 @@ from naming import (
     check_serial_consistency,
     compute_new_wav_name,
     extract_serial_from_name,
+    format_identity_mismatches,
+    identity_from_wav_name,
+    identity_mismatches,
     validate_meta,
     vigiechiro_wav_prefix,
 )
@@ -175,6 +178,43 @@ def _passage_conflict(wav_paths, n_passage: int | None) -> str | None:
     )
 
 
+def _identity_conflict(wav_paths, meta: SessionMeta) -> str | None:
+    """Refuse de réécrire un carré ou un point déjà présent dans les noms.
+
+    Même règle que le passage : des WAV déjà nommés ``…-Z5-…`` ne sont pas
+    renommés en Z4 parce que la méta le dit (retour terrain 2026-11-23).
+    Plusieurs carrés ou points dans le même dossier : refus aussi. Les noms
+    bruts ne sont pas concernés. Le passage est traité par
+    ``_passage_conflict``.
+    """
+    sites: dict[str, int] = {}
+    points: dict[str, int] = {}
+    for src in wav_paths:
+        ident = identity_from_wav_name(src.name)
+        if ident is None:
+            continue
+        sites[ident["site"]] = sites.get(ident["site"], 0) + 1
+        points[ident["point"]] = points.get(ident["point"], 0) + 1
+    if not sites:
+        return None
+    for label, counts in (("carrés", sites), ("points", points)):
+        if len(counts) > 1:
+            detail = ", ".join(f"{k} ({v})" for k, v in sorted(counts.items()))
+            return (f"les WAV portent plusieurs {label} ({detail}). "
+                    "Aucun renommage effectué.")
+    found = {"site": next(iter(sites)), "point": next(iter(points)),
+             "passage": int(meta.n_passage) if meta.n_passage is not None else 0}
+    diffs = [d for d in identity_mismatches(meta, found) if d[0] != "passage"]
+    if not diffs:
+        return None
+    n = next(iter(sites.values()))
+    return (
+        f"les WAV sont déjà nommés ({n} fichier(s)) autrement que la méta : "
+        f"{format_identity_mismatches(diffs)}. Aucun renommage effectué. "
+        "Aligne les métadonnées sur les fichiers (✎ Métadonnées)."
+    )
+
+
 def rename_session(
     session: Path,
     meta: SessionMeta,
@@ -254,6 +294,11 @@ def rename_session(
         if passage_err:
             out["errors"].append(passage_err)
             out["passage_conflict"] = True
+            return out
+        identity_err = _identity_conflict(wav_paths, meta)
+        if identity_err:
+            out["errors"].append(identity_err)
+            out["identity_conflict"] = True
             return out
 
     # --- 4. vérification cohérence série observée vs meta

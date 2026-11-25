@@ -6340,6 +6340,469 @@ class TestPreRelease082:
         assert "CSV par nuit (s'il y en a)" in export
 
 
+# ---------------------------------------------------------------------------
+# Lot 1 (2026-11-25) : la méta suit les fichiers. Retour terrain du
+# 2026-11-23 (dossier Z5, méta Z4, participation créée en Z4) et issue #21
+# (carré « 4 » complété en 000004).
+# ---------------------------------------------------------------------------
+
+def _lot1_meta(point="Z5", site="130286", passage=2):
+    from naming import SessionMeta
+    return SessionMeta(
+        date_debut=datetime(2026, 6, 24, 21, 0), n_site_tadarida=site,
+        n_point_fixe=point, n_passage=passage, n_enregistreur=23,
+        n_serie="2MU08016", nom_contrat="ASF")
+
+
+def _lot1_wav(folder: Path, point="Z5", site="130286", passage=2, i=0,
+              suffix=""):
+    folder.mkdir(parents=True, exist_ok=True)
+    name = (f"Car{site}-2026-Pass{passage}-{point}-2MU08016_"
+            f"20260624_2100{i:02d}{suffix}.wav")
+    (folder / name).write_bytes(b"RIFF")
+    return name
+
+
+class TestSiteInput:
+    """Issue #21 : un carré trop court n'est plus complété en 0000xx."""
+
+    def test_six_digits_kept(self):
+        from naming import normalize_site_input
+        assert normalize_site_input("130286") == ("130286", None)
+        assert normalize_site_input(" 130286 ") == ("130286", None)
+
+    def test_five_digits_get_one_zero(self):
+        from naming import normalize_site_input
+        assert normalize_site_input("12345") == ("012345", None)
+
+    def test_too_short_is_refused(self):
+        from naming import normalize_site_input
+        for raw in ("4", "1234", "99"):
+            site, err = normalize_site_input(raw)
+            assert site is None
+            assert "6 chiffres" in err
+
+    def test_letters_and_empty(self):
+        from naming import normalize_site_input
+        assert normalize_site_input("") == (None, None)
+        site, err = normalize_site_input("13a286")
+        assert site is None and "chiffres" in err
+
+    def test_department_00_is_not_a_square(self):
+        from naming import validate_meta
+        errs = validate_meta(_lot1_meta(site="000004"))
+        assert any("00" in e and "département" in e for e in errs)
+        assert validate_meta(_lot1_meta(site="012345")) == []
+
+
+class TestFilesIdentity:
+    """Carré, point et passage lus dans un seul nom de WAV."""
+
+    def test_identity_from_canonical_name(self):
+        from naming import identity_from_wav_name
+        ident = identity_from_wav_name(
+            "Car130286-2026-Pass2-z5-2MU08016_20260624_210000_000.wav")
+        assert ident == {"site": "130286", "point": "Z5", "passage": 2}
+
+    def test_raw_names_have_no_identity(self):
+        from naming import identity_from_wav_name
+        for name in ("2MU08016_20260624_210000.wav",
+                     "20260624_210000.WAV",
+                     "2026-08-21 20-45-29.wav", "notes.txt"):
+            assert identity_from_wav_name(name) is None
+
+    def test_mismatches(self):
+        from naming import identity_from_wav_name, identity_mismatches
+        ident = identity_from_wav_name(
+            "Car130286-2026-Pass2-Z5-2MU08016_20260624_210000.wav")
+        assert identity_mismatches(_lot1_meta("Z5"), ident) == []
+        assert identity_mismatches(_lot1_meta("Z4"), ident) == [
+            ("point", "Z4", "Z5")]
+        diffs = identity_mismatches(
+            _lot1_meta("Z5", site="130287", passage=1), ident)
+        assert ("carré", "130287", "130286") in diffs
+        assert ("passage", "Pass1", "Pass2") in diffs
+
+    def test_passage_not_chosen_is_not_compared(self):
+        from naming import identity_from_wav_name, identity_mismatches
+        ident = identity_from_wav_name(
+            "Car130286-2026-Pass2-Z5-2MU08016_20260624_210000.wav")
+        assert identity_mismatches(_lot1_meta("Z5", passage=None), ident) == []
+
+    def test_series_is_not_compared(self):
+        # Le bloc après le point varie selon l'outil (VC4-1715-0).
+        from naming import identity_from_wav_name, identity_mismatches
+        ident = identity_from_wav_name(
+            "Car130286-2014-Pass2-Z5-VC4-1715-0_20200322_230545.wav")
+        assert identity_mismatches(_lot1_meta("Z5"), ident) == []
+
+    def test_sample_prefers_data_k_or_raw(self, tmp_path):
+        from chiro_core import sample_canonical_wav_name
+        sess = tmp_path / "nuit"
+        raw = _lot1_wav(sess, point="Z5")
+        dk = _lot1_wav(sess / "Data_k", point="Z6", suffix="_000")
+        assert sample_canonical_wav_name(sess, data_k_first=True) == dk
+        assert sample_canonical_wav_name(sess, data_k_first=False) == raw
+
+    def test_sample_reads_campaign_mirror_and_skips_raw(self, tmp_path):
+        from chiro_core import sample_canonical_wav_name
+        sess = tmp_path / "camp" / "nuit"
+        (sess / "Data").mkdir(parents=True)
+        (sess / "Data" / "2MU08016_20260624_210000.wav").write_bytes(b"RIFF")
+        assert sample_canonical_wav_name(sess) is None
+        mirror = _lot1_wav(tmp_path / "camp" / "Data_k" / "nuit")
+        assert sample_canonical_wav_name(sess) == mirror
+
+
+class TestRenameIdentityGuard:
+    """Préparer ne réécrit plus des WAV déjà nommés Z5 en Z4."""
+
+    def test_point_already_written_is_not_rewritten(self, tmp_path):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        name = _lot1_wav(sess, point="Z5")
+        res = rename_session(sess, _lot1_meta("Z4"), dry_run=False,
+                             rename_folder=True, force=False)
+        assert res.get("identity_conflict") is True
+        assert "point Z4 dans la méta, Z5 dans les fichiers" in res["errors"][0]
+        assert res["executed"] == 0
+        assert (sess / name).exists()
+        assert sess.is_dir()          # dossier non renommé
+
+    def test_square_already_written_is_not_rewritten(self, tmp_path):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        name = _lot1_wav(sess, site="130286")
+        res = rename_session(sess, _lot1_meta("Z5", site="130287"),
+                             dry_run=False, rename_folder=False, force=False)
+        assert res.get("identity_conflict") is True
+        assert (sess / name).exists()
+
+    def test_mixed_points_are_refused(self, tmp_path):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, point="Z5", i=0)
+        _lot1_wav(sess, point="Z6", i=1)
+        res = rename_session(sess, _lot1_meta("Z5"), dry_run=False,
+                             rename_folder=False, force=False)
+        assert res.get("identity_conflict") is True
+        assert "plusieurs points" in res["errors"][0]
+
+    def test_same_identity_is_not_a_conflict(self, tmp_path):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, point="Z5")
+        res = rename_session(sess, _lot1_meta("Z5"), dry_run=False,
+                             rename_folder=False, force=False)
+        assert not res.get("identity_conflict")
+        assert not res.get("errors"), res.get("errors")
+        assert res["skipped_same_name"] == 1
+
+    def test_passage_conflict_keeps_its_own_message(self, tmp_path):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, point="Z5", passage=2)
+        res = rename_session(sess, _lot1_meta("Z4", passage=1), dry_run=False,
+                             rename_folder=False, force=False)
+        assert res.get("passage_conflict") is True
+        assert not res.get("identity_conflict")
+
+    def test_force_still_rewrites(self, tmp_path):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        name = _lot1_wav(sess, point="Z5")
+        res = rename_session(sess, _lot1_meta("Z4"), dry_run=False,
+                             rename_folder=False, force=True)
+        assert not res.get("errors"), res.get("errors")
+        assert res["executed"] == 1
+        assert not (sess / name).exists()
+
+    def test_prep_phase_reports_the_refusal(self, tmp_path):
+        from pipeline import run_phase_prep
+        sess = tmp_path / "nuit"
+        name = _lot1_wav(sess, point="Z5")
+        res = run_phase_prep(sess, _lot1_meta("Z4"), dry_run=False, force=False)
+        assert "point Z4 dans la méta, Z5 dans les fichiers" in res["error"]
+        assert (sess / name).exists()
+        assert not (sess / "Data_k").exists()
+
+
+class TestUploadIdentityGuard:
+    """L'Upload ne crée plus une participation Z4 pour des WAV Z5."""
+
+    def _night(self, tmp_path, *, point="Z5", cached_point=None):
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point=point, suffix="_000")
+        m = Manifest.load_or_create(sess)
+        m.set_meta(vigiechiro_site_id="site1")
+        if cached_point:
+            m.set_meta(participation_payload={"point": cached_point})
+        m.save(sess)
+        return sess
+
+    def _no_client(self, monkeypatch):
+        from vigiechiro_api import VigieChiroClient
+
+        def refuse(self, *a, **k):
+            raise AssertionError("aucun appel au portail attendu")
+
+        monkeypatch.setattr(VigieChiroClient, "__init__", refuse)
+
+    def test_meta_point_differs_from_files(self, tmp_path, monkeypatch):
+        from manifest import Manifest
+        from pipeline import run_phase_upload
+        self._no_client(monkeypatch)
+        sess = self._night(tmp_path, point="Z5")
+        res = run_phase_upload(sess, _lot1_meta("Z4"), dry_run=False,
+                               token="x" * 16)
+        assert res.get("identity_conflict") is True
+        assert "point Z4 dans la méta, Z5 dans les fichiers" in res["error"]
+        assert not res.get("stop_batch")
+        loaded = Manifest.load(sess)
+        assert not loaded.meta.get("vigiechiro_participation_id")
+        assert not loaded.is_done("upload")
+
+    def test_cached_participation_point_is_checked(self, tmp_path, monkeypatch):
+        # Le point du formulaire de participation part en priorité.
+        from pipeline import run_phase_upload
+        self._no_client(monkeypatch)
+        sess = self._night(tmp_path, point="Z5", cached_point="Z4")
+        res = run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False,
+                               token="x" * 16)
+        assert res.get("identity_conflict") is True
+
+    def test_coherent_night_goes_on(self, tmp_path):
+        from pipeline import run_phase_upload
+        sess = self._night(tmp_path, point="Z5")
+        res = run_phase_upload(sess, _lot1_meta("Z5"), dry_run=True,
+                               token="x" * 16)
+        assert not res.get("error"), res.get("error")
+        step = [s for s in res["steps"] if s["step"] == "create_participation"]
+        assert step and step[0]["payload"]["point"] == "Z5"
+
+    def test_raw_names_are_not_blocked(self, tmp_path):
+        from pipeline import files_identity_conflict
+        sess = tmp_path / "nuit"
+        (sess / "Data_k").mkdir(parents=True)
+        (sess / "Data_k" / "f0.wav").write_bytes(b"RIFF")
+        assert files_identity_conflict(sess, _lot1_meta("Z4")) == ([], None)
+
+
+class TestAlignManifestOnFiles:
+    def test_point_and_dependent_fields(self):
+        from manifest import Manifest
+        from pipeline import align_manifest_on_files
+        m = Manifest()
+        m.set_meta(n_site_tadarida="130286", n_point_fixe="Z4", n_passage=2,
+                   vigiechiro_site_id="site1", point_lat=47.1, point_lon=4.9,
+                   point_commune="X", point_provenance="created",
+                   participation_payload={"point": "Z4", "commentaire": "c"},
+                   vigiechiro_participation_id="p1", n_serie="2MU08016")
+        changed = align_manifest_on_files(
+            m, {"site": "130286", "point": "Z5", "passage": 2})
+        assert changed == ["point"]
+        assert m.meta["n_point_fixe"] == "Z5"
+        assert m.meta["participation_payload"] == {"point": "Z5",
+                                                   "commentaire": "c"}
+        for key in ("point_lat", "point_lon", "point_commune",
+                    "point_provenance"):
+            assert key not in m.meta
+        # Le carré n'a pas changé : son identifiant portail reste.
+        assert m.meta["vigiechiro_site_id"] == "site1"
+        # Rien d'autre n'est touché.
+        assert m.meta["vigiechiro_participation_id"] == "p1"
+        assert m.meta["n_serie"] == "2MU08016"
+
+    def test_square_and_passage(self):
+        from manifest import Manifest
+        from pipeline import align_manifest_on_files
+        m = Manifest()
+        m.set_meta(n_site_tadarida="130287", n_point_fixe="Z5", n_passage=1,
+                   vigiechiro_site_id="site1")
+        changed = align_manifest_on_files(
+            m, {"site": "130286", "point": "Z5", "passage": 2})
+        assert changed == ["carré", "passage"]
+        assert m.meta["n_site_tadarida"] == "130286"
+        assert m.meta["n_passage"] == 2
+        assert "vigiechiro_site_id" not in m.meta
+
+    def test_coherent_manifest_is_left_alone(self):
+        from manifest import Manifest
+        from pipeline import align_manifest_on_files
+        m = Manifest()
+        m.set_meta(n_site_tadarida="130286", n_point_fixe="Z5", n_passage=2,
+                   point_lat=47.1)
+        assert align_manifest_on_files(
+            m, {"site": "130286", "point": "Z5", "passage": 2}) == []
+        assert m.meta["point_lat"] == 47.1
+
+
+class TestTypedFieldWins:
+    """Un point choisi puis corrigé à la main n'écrit plus son carré ni son GPS."""
+
+    def test_selection_matches_fields(self):
+        from point_selection import PointSelection, selection_matches_fields
+        ps = PointSelection(site_numero="130286", point_code="Z4",
+                            lat=47.1, lon=4.9)
+        assert selection_matches_fields(ps, "130286", "z4")
+        assert not selection_matches_fields(ps, "130286", "Z5")
+        assert not selection_matches_fields(ps, "130287", "Z4")
+        assert not selection_matches_fields(ps, "", "Z4")
+        assert not selection_matches_fields(None, "130286", "Z4")
+        five = PointSelection(site_numero="12345", point_code="A1")
+        assert selection_matches_fields(five, "012345", "A1")
+
+    def _merge(self, monkeypatch, *, point_saisi, active=None):
+        import gui_app
+        import gui_map
+        from manifest import Manifest
+        from point_selection import PointSelection
+        monkeypatch.setattr(gui_map, "load_active_point", lambda: active)
+        m = Manifest()
+        meta = _lot1_meta(point_saisi)
+        m.set_meta(n_site_tadarida="130286", n_point_fixe=point_saisi)
+        meta._point_selection = PointSelection(
+            site_numero="130286", point_code="Z4", lat=47.1, lon=4.9,
+            site_id="site_z4", provenance="created")
+        gui_app.ChiroToolApp._merge_point_selection_into_manifest(m, meta)
+        return m
+
+    def test_corrected_point_is_kept(self, monkeypatch):
+        m = self._merge(monkeypatch, point_saisi="Z5")
+        assert m.meta["n_point_fixe"] == "Z5"
+        assert "point_lat" not in m.meta
+        assert "vigiechiro_site_id" not in m.meta
+
+    def test_matching_selection_still_brings_gps(self, monkeypatch):
+        m = self._merge(monkeypatch, point_saisi="Z4")
+        assert m.meta["n_point_fixe"] == "Z4"
+        assert m.meta["point_lat"] == 47.1
+        assert m.meta["vigiechiro_site_id"] == "site_z4"
+
+    def test_active_point_of_another_point_is_ignored(self, monkeypatch):
+        from datetime import datetime as _dt
+        active = {"site_id": "s", "numero": "130286", "point": "Z4",
+                  "lat": 47.1, "lon": 4.9, "is_mine": True,
+                  "source": "create",
+                  "selected_at": _dt.now().isoformat(timespec="seconds")}
+        import gui_app
+        import gui_map
+        from manifest import Manifest
+        monkeypatch.setattr(gui_map, "load_active_point", lambda: active)
+        m = Manifest()
+        meta = _lot1_meta("Z5")
+        m.set_meta(n_site_tadarida="130286", n_point_fixe="Z5")
+        gui_app.ChiroToolApp._merge_point_selection_into_manifest(m, meta)
+        assert m.meta["n_point_fixe"] == "Z5"
+        assert "point_lat" not in m.meta
+
+
+@pytest.fixture(scope="module")
+def tk_root():
+    # Une seule racine Tk par processus : en créer plusieurs de suite
+    # échoue parfois sous Windows (« Tcl wasn't installed properly »).
+    import tkinter
+    try:
+        import customtkinter as ctk
+        root = ctk.CTk()
+    except tkinter.TclError as e:
+        pytest.skip(f"pas d'affichage : {e}")
+    root.withdraw()
+    yield root
+    try:
+        root.destroy()
+    except Exception:
+        pass
+
+
+class TestWizardTypedFieldWins:
+    """Formulaire réel (fenêtre Tk) : le champ saisi gagne, le menu suit."""
+
+    @pytest.fixture
+    def wizard(self, tk_root, tmp_path, monkeypatch):
+        monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+        import credentials
+        import gui_map
+        monkeypatch.setattr(credentials, "load_token", lambda: None)
+        active = {"site_id": "s", "numero": "130286", "point": "Z4",
+                  "lat": 47.1, "lon": 4.9, "is_mine": True,
+                  "source": "create",
+                  "selected_at": datetime.now().isoformat(timespec="seconds")}
+        monkeypatch.setattr(gui_map, "load_active_point", lambda: active)
+        root = tk_root
+        from gui_wizard import SessionMetaWizard
+        from naming import SessionMeta
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        w = SessionMetaWizard(root, prefill=SessionMeta(n_serie="2MU08016"),
+                              session_name="nuit", session_path=sess)
+        root.update()
+        yield w, root
+        try:
+            w.destroy()
+            root.update()
+        except Exception:
+            pass
+
+    def test_correction_drops_selection_and_menu(self, wizard):
+        w, root = wizard
+        # Carré et point vides : le point actif pré-remplit (inchangé).
+        assert (w.site_var.get(), w.point_var.get()) == ("130286", "Z4")
+        assert w.get_point_selection() is not None
+        assert w._recent_menu.get().startswith("★ Z4")
+        w.point_var.set("Z5")
+        root.update()
+        assert w.get_point_selection() is None
+        assert w._recent_menu.get() == "(choisir un point récent)"
+
+    def test_picking_recent_point_keeps_it(self, wizard):
+        w, root = wizard
+        w.point_var.set("Z5")
+        root.update()
+        label = next(iter(w._recent_label_map))
+        w._recent_menu.set(label)
+        w._on_pick_recent_point(label)
+        root.update()
+        assert w.point_var.get() == "Z4"
+        assert w._recent_menu.get() == label
+        assert w.get_point_selection() is not None
+
+    def test_short_square_refused_once(self, wizard):
+        w, root = wizard
+        w.site_var.set("4")
+        w._on_validate()
+        text = w.err_lbl.cget("text")
+        assert "n° de carré '4'" in text
+        assert w.get() is None
+        # Un champ manquant n'est signalé qu'une fois.
+        assert text.lower().count("date") == 1
+        assert text.lower().count("enregistreur") == 1
+
+
+class TestPrepActionLines:
+    def test_already_canonical_night(self):
+        from pipeline import prep_action_lines
+        lines = prep_action_lines(
+            folder_name="20260624_site130286_Z5_Pass2_enr23",
+            canonical_name="20260624_site130286_Z5_Pass2_enr23",
+            n_raw=0, n_canonical=557, has_data_k=True)
+        text = "\n".join(lines)
+        assert "dossier déjà au nom canonique" in text
+        assert "557 WAV déjà au format Vigie-Chiro" in text
+        assert "renommage des" not in text
+
+    def test_raw_night(self):
+        from pipeline import prep_action_lines
+        lines = prep_action_lines(
+            folder_name="20260619", canonical_name="20260619_site130286_Z2_Pass1_enr01",
+            n_raw=729, n_canonical=0, has_data_k=False)
+        text = "\n".join(lines)
+        assert "renommage du dossier en 20260619_site130286_Z2_Pass1_enr01" in text
+        assert "renommage des 729 WAV" in text
+        assert "génération du dossier Data_k/" in text
+
+
 if __name__ == "__main__":
     # Permet de lancer directement : python tests/test_core.py
     import sys

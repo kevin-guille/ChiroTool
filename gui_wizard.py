@@ -28,7 +28,7 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from naming import SessionMeta, validate_meta
+from naming import SessionMeta, normalize_site_input, validate_meta
 
 # Valeur vide des menus vent / couverture. CTkOptionMenu recolle une
 # valeur inconnue sur values[0], donc le blanc doit être la première entrée.
@@ -84,7 +84,41 @@ class SessionMetaWizard(ctk.CTkToplevel):
         self._load_recording_conditions()
 
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        # Le menu « Points récents » suit les champs : corriger le carré ou
+        # le point à la main ne laisse plus « ★ Z4 » affiché comme choisi.
+        self._recent_sync_pending = False
+        for var in (self.site_var, self.point_var):
+            var.trace_add("write", lambda *_: self._schedule_recent_sync())
         self._load_recent_points_async()
+
+    def _schedule_recent_sync(self):
+        # Choisir un point récent écrit le carré puis le point : on attend
+        # la fin des deux écritures avant de comparer.
+        if self._recent_sync_pending:
+            return
+        self._recent_sync_pending = True
+        try:
+            self.after_idle(self._sync_recent_menu_with_fields)
+        except Exception:
+            self._recent_sync_pending = False
+
+    def _sync_recent_menu_with_fields(self):
+        self._recent_sync_pending = False
+        if not self._safe_widget(getattr(self, "_recent_menu", None)):
+            return
+        try:
+            p = self._recent_label_map.get(self._recent_menu.get())
+            if not p:
+                return
+            from point_selection import PointSelection, selection_matches_fields
+            site_now, _err = normalize_site_input(self.site_var.get())
+            shown = PointSelection(site_numero=str(p.get("numero") or ""),
+                                   point_code=str(p.get("point") or ""))
+            if not selection_matches_fields(shown, site_now,
+                                            self.point_var.get()):
+                self._recent_menu.set("(choisir un point récent)")
+        except Exception:
+            pass
 
     # -- UI -----------------------------------------------------------------
 
@@ -658,14 +692,24 @@ class SessionMetaWizard(ctk.CTkToplevel):
         try:
             cur = self._recent_menu.get()
             self._recent_menu.configure(values=values)
-            # Si un point actif est en tête, le présélectionner pour le voir
+            # Le point actif n'est affiché comme choisi que s'il est déjà
+            # celui des champs. Sinon le menu montrait « ★ Z4 » alors que
+            # le formulaire gardait Z5 : on croyait l'avoir appliqué.
+            from point_selection import selection_matches_fields
+            from point_selection import PointSelection as _PS
+            site_now, _err = normalize_site_input(self.site_var.get())
             active_label = next(
                 (self._label_for_recent(p) for p in self._recent_points
-                 if p.get("is_active")),
+                 if p.get("is_active") and selection_matches_fields(
+                     _PS(site_numero=str(p.get("numero") or ""),
+                         point_code=str(p.get("point") or "")),
+                     site_now, self.point_var.get())),
                 None,
             )
             if cur not in values:
                 self._recent_menu.set(active_label or values[0])
+            else:
+                self._sync_recent_menu_with_fields()
         except Exception:
             pass
 
@@ -744,8 +788,20 @@ class SessionMetaWizard(ctk.CTkToplevel):
             pass
 
     def get_point_selection(self):
-        """PointSelection retenu (pick / récent avec coords), ou None."""
-        return getattr(self, "_picked_selection", None)
+        """PointSelection retenu, seulement s'il est encore celui des champs.
+
+        Un point choisi (carte, récent, point actif) puis corrigé à la main
+        n'est plus rendu : le carré et le point saisis gagnent.
+        """
+        ps = getattr(self, "_picked_selection", None)
+        try:
+            from point_selection import selection_matches_fields
+            site, _err = normalize_site_input(self.site_var.get())
+            if not selection_matches_fields(ps, site, self.point_var.get()):
+                return None
+        except Exception:
+            return None
+        return ps
 
     def _on_pick_recent_point(self, label: str):
         p = self._recent_label_map.get(label)
@@ -1394,9 +1450,11 @@ class SessionMetaWizard(ctk.CTkToplevel):
             except ValueError:
                 errs.append(f"date invalide : {date_str!r} (format YYYY-MM-DD)")
 
-        site = self.site_var.get().strip()
-        if site and site.isdigit():
-            site = site.zfill(6)
+        # « 4 » n'est plus complété en 000004 (issue #21) : seuls 5 chiffres
+        # (département 01 à 09) prennent un zéro devant.
+        site, site_err = normalize_site_input(self.site_var.get())
+        if site_err:
+            errs.append(site_err)
         point = self.point_var.get().strip().upper()
         try:
             n_pass = int(self.pass_var.get())
@@ -1443,7 +1501,18 @@ class SessionMetaWizard(ctk.CTkToplevel):
                     "n_passage": "Passage", "n_enregistreur": "N° enregistreur",
                     "n_serie": "Série", "date_debut": "Date de début",
                     "nom_contrat": "Contrat"}
+            # Un champ déjà signalé plus haut ne l'est pas une 2e fois
+            # (« date début manquante » puis « Date de début manquante »).
+            already = {
+                "n_site_tadarida": bool(site_err),
+                "date_debut": date_debut is None,
+                "n_passage": n_pass is None,
+                "n_enregistreur": n_enr is None,
+            }
             for e in validation_errs:
+                field = e.split(" ", 1)[0]
+                if already.get(field):
+                    continue
                 for k, v in _lbl.items():
                     e = e.replace(k, v)
                 errs.append(e)

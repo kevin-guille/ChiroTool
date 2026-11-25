@@ -1351,6 +1351,42 @@ def _top_wav_names(p: Path) -> set[str]:
     return names
 
 
+def sample_canonical_wav_name(session: Path | str, *,
+                              data_k_first: bool = True,
+                              max_per_dir: int = 200) -> str | None:
+    """Premier nom WAV au format Vigie-Chiro trouvé dans la session.
+
+    Sert à comparer la méta aux fichiers sans lister toute la nuit : on
+    s'arrête au premier nom canonique. ``data_k_first`` : Data_k (ce qui
+    part au portail) avant les bruts, sinon l'inverse (ce que Préparer
+    renomme). Au plus ``max_per_dir`` entrées WAV lues par dossier. None si
+    aucun nom canonique (nuit brute, dossier absent).
+    """
+    session = Path(session)
+    data_k = [session / "Data_k", session.parent / "Data_k" / session.name]
+    raw: list[Path] = [session]
+    sub = _find_raw_wav_subdir(session)
+    if sub is not None:
+        raw.append(sub)
+    order = data_k + raw if data_k_first else raw + data_k
+    for folder in order:
+        try:
+            with os.scandir(folder) as it:
+                seen = 0
+                for entry in it:
+                    name = entry.name
+                    if not name.lower().endswith(".wav"):
+                        continue
+                    if VIGIECHIRO_RE.match(name):
+                        return name
+                    seen += 1
+                    if seen >= max_per_dir:
+                        break
+        except OSError:
+            continue
+    return None
+
+
 def _select_te10_mirror(folder: Path) -> tuple[Path | None, set[str] | None]:
     """Miroir TE×10 le plus fourni, et ses noms si plusieurs candidats.
 

@@ -11,6 +11,7 @@ Usage :
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -60,6 +61,8 @@ from gui_validation import ValidationView, find_observations_xlsx
 from gui_synthesis import SynthesisView
 from gui_wizard import open_wizard
 from gui_windowing import bind_modal, install_show_desktop_restore
+
+_log = logging.getLogger("chirotool.app")
 
 
 APP_TITLE = "ChiroTool"
@@ -1917,11 +1920,110 @@ class ChiroToolApp(ctk.CTk):
 
     # -- Actions réelles ----------------------------------------------------
 
+    def _files_identity_ok(self, s: SessionState, meta, *, action: str,
+                           data_k_first: bool, point: str | None = None) -> bool:
+        """True si la méta suit les noms des WAV. Sinon propose d'aligner.
+
+        Lit un seul nom de fichier. Les fichiers ne sont jamais renommés
+        ici : on propose seulement de reprendre la méta des fichiers.
+        """
+        from pipeline import align_manifest_on_files, files_identity_conflict
+        from naming import format_identity_mismatches
+        try:
+            diffs, ident = files_identity_conflict(
+                s.path, meta, data_k_first=data_k_first, point=point)
+        except Exception:
+            _log.exception("contrôle méta / fichiers impossible : %s", s.path)
+            return True
+        if not diffs:
+            return True
+        detail = "\n".join(
+            f"  • {label} : {mv} dans la méta, {fv} dans les fichiers"
+            for label, mv, fv in diffs)
+        if not messagebox.askyesno(
+            "Métadonnées différentes des fichiers",
+            f"Session : {s.name}\n\n"
+            f"Les WAV de cette nuit ne portent pas les mêmes informations "
+            f"que les métadonnées :\n{detail}\n\n"
+            f"« {action} » est arrêté pour ne pas mélanger les deux.\n\n"
+            "Oui : reprendre carré, point et passage des fichiers dans les "
+            "métadonnées. Aucun fichier n'est modifié.\n"
+            "Non : ne rien changer. Corrige alors les métadonnées "
+            "(✎ Métadonnées).",
+        ):
+            return False
+        try:
+            from manifest import Manifest
+            m = Manifest.load_or_create(s.path)
+            changed = align_manifest_on_files(m, ident)
+            m.save(s.path)
+            _log.info("méta alignée sur les fichiers (%s) : %s",
+                      ", ".join(changed), s.path)
+        except Exception as e:
+            messagebox.showerror(
+                "Alignement impossible",
+                f"Les métadonnées n'ont pas pu être enregistrées :\n{e}")
+            return False
+        messagebox.showinfo(
+            "Métadonnées alignées",
+            f"Session : {s.name}\n\n"
+            f"Repris des fichiers : {format_identity_mismatches(diffs)}.\n\n"
+            f"Vérifie la nuit, puis relance « {action} ».")
+        self._after_phase_done({})
+        return False
+
+    @staticmethod
+    def _prep_action_lines(s: SessionState, meta) -> list[str]:
+        from naming import canonical_session_dirname
+        from pipeline import prep_action_lines
+        try:
+            canonical = canonical_session_dirname(meta)
+        except Exception:
+            canonical = None
+        return prep_action_lines(
+            folder_name=s.name, canonical_name=canonical,
+            n_raw=s.n_wav_raw, n_canonical=s.n_wav_vigiechiro,
+            has_data_k=bool(s.has_data_k_mirror),
+        )
+
+    @staticmethod
+    def _cached_participation_point(s: SessionState) -> str | None:
+        """Point gardé par le formulaire de participation. Il part en priorité."""
+        try:
+            from manifest import Manifest
+            m = Manifest.load(s.path)
+            pp = (m.meta or {}).get("participation_payload") if m else None
+            if isinstance(pp, dict) and pp.get("point"):
+                return str(pp["point"])
+        except Exception:
+            pass
+        return None
+
     def _run_prep(self, s: SessionState):
         if self._refuse_if_this_night_is_running(s):
             return
         meta = self._resolve_meta_interactive(s)
         if meta is None:
+            return
+        # Des WAV déjà nommés Z5 ne sont pas réécrits en Z4, et la méta
+        # n'est pas enregistrée tant que les deux ne concordent pas.
+        if not self._files_identity_ok(s, meta, action="Préparer",
+                                       data_k_first=False):
+            return
+        try:
+            from manifest import Manifest as _Mf
+            done = _Mf.load(s.path)
+            already = bool(done and done.is_done("rename")
+                           and done.is_done("te10"))
+        except Exception:
+            already = False
+        if already:
+            # Rien à refaire, et surtout rien à réécrire dans le manifest.
+            messagebox.showinfo(
+                "Nuit déjà préparée",
+                f"Session : {s.name}\n\n"
+                "Le renommage et l'expansion (Data_k) sont déjà faits. "
+                "Rien à refaire.\n\nÉtape suivante : ☁ Upload.")
             return
         warn_block = ""
         date_s = (meta.date_debut.strftime("%Y-%m-%d")
@@ -1939,7 +2041,8 @@ class ChiroToolApp(ctk.CTk):
                 warn_block = "\n\n⚠ " + info["warning"] + "\n"
         except Exception:
             pass
-        # Confirmation
+        # Confirmation : n'annonce que ce qui sera vraiment fait.
+        actions = self._prep_action_lines(s, meta)
         if not messagebox.askyesno(
             "Confirmer la préparation",
             f"Session : {s.name}\n"
@@ -1948,11 +2051,8 @@ class ChiroToolApp(ctk.CTk):
             f"Pass{meta.n_passage} / enr#{meta.n_enregistreur} ({meta.n_serie})"
             f"{warn_block}\n"
             f"Actions :\n"
-            f"  • renommage du dossier au format canonique\n"
-            f"  • renommage des {s.n_wav} WAV au format Vigie-Chiro\n"
-            f"  • génération du dossier Data_k/ (TE×10)\n"
-            f"  • mise à jour du registre\n\n"
-            f"Continuer ?"):
+            + "".join(f"  • {line}\n" for line in actions)
+            + "\nContinuer ?"):
             return
         # Persiste lat/lon (PointSelection) avant rename (D8)
         try:
@@ -2328,6 +2428,12 @@ class ChiroToolApp(ctk.CTk):
             return
         meta = self._resolve_meta_interactive(s)
         if meta is None:
+            return
+        # Les WAV de Data_k doivent porter le carré, le point et le passage
+        # qui partent au portail. Sinon : participation Z4, fichiers Z5.
+        if not self._files_identity_ok(
+                s, meta, action="Upload", data_k_first=True,
+                point=self._cached_participation_point(s)):
             return
 
         # Si la participation a déjà été créée (visible dans le manifest),
@@ -2775,6 +2881,28 @@ class ChiroToolApp(ctk.CTk):
                            session_path=s.path)
         if meta is None:
             return
+        # Nuit déjà préparée : changer ici le carré, le point ou le passage
+        # ne renomme pas les WAV. L'Upload serait refusé ensuite.
+        try:
+            from pipeline import files_identity_conflict
+            diffs, _ident = files_identity_conflict(
+                s.path, meta, data_k_first=True)
+        except Exception:
+            diffs = []
+        if diffs:
+            detail = "\n".join(
+                f"  • {label} : {mv} saisi, {fv} dans les fichiers"
+                for label, mv, fv in diffs)
+            if not messagebox.askyesno(
+                "Métadonnées différentes des fichiers",
+                f"Session : {s.name}\n\n"
+                f"Les WAV de cette nuit sont déjà nommés :\n{detail}\n\n"
+                "Enregistrer ces métadonnées ne renomme pas les fichiers. "
+                "Tant que les deux ne concordent pas, l'Upload sera refusé.\n\n"
+                "Enregistrer quand même ?",
+                default="no",
+            ):
+                return
         m = Manifest.load_or_create(s.path)
         m.set_meta(
             nom_contrat=meta.nom_contrat,
@@ -2815,7 +2943,14 @@ class ChiroToolApp(ctk.CTk):
         ``active_point`` frais correspond au site+point de la meta, on
         reprend ses coords (cas « Préparer » sans repasser par le pick).
         """
+        from point_selection import selection_matches_fields
+        site = meta.n_site_tadarida
+        point = meta.n_point_fixe
         ps = getattr(meta, "_point_selection", None)
+        # Le champ saisi gagne. Un point retenu puis corrigé à la main ne
+        # réécrit ni le carré, ni le point, ni le GPS (Z5 saisi, Z4 écrit).
+        if not selection_matches_fields(ps, site, point):
+            ps = None
         if ps is None or not getattr(ps, "has_coords", lambda: False)():
             try:
                 from gui_map import load_active_point, active_point_is_fresh
@@ -2823,21 +2958,10 @@ class ChiroToolApp(ctk.CTk):
                 ap = load_active_point()
                 if active_point_is_fresh(ap):
                     cand = point_selection_from_active(ap)
-                    if cand and cand.has_coords():
-                        meta_site = str(meta.n_site_tadarida or "").strip()
-                        meta_pt = str(meta.n_point_fixe or "").strip().upper()
-                        cand_site = str(cand.site_numero or "").strip()
-                        cand_pt = str(cand.point_code or "").strip().upper()
-                        # Exige concordance site+point si la meta les a
-                        # (évite de coller le GPS d'un autre point actif).
-                        site_ok = (not meta_site) or (
-                            cand_site == meta_site
-                            or cand_site == meta_site.zfill(6)
-                            or cand_site.zfill(6) == meta_site.zfill(6)
-                        )
-                        point_ok = (not meta_pt) or (cand_pt == meta_pt)
-                        if site_ok and point_ok and meta_site and meta_pt:
-                            ps = cand
+                    # Le point actif ne sert qu'au GPS d'un point identique.
+                    if (cand and cand.has_coords()
+                            and selection_matches_fields(cand, site, point)):
+                        ps = cand
             except Exception:
                 pass
         if ps is None:

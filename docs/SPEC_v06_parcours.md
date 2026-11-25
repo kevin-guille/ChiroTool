@@ -174,6 +174,24 @@ Ces deux ajouts sont dans l'exe **0.8.5**. Une seule instance (D14).
 | #14 Envoi groupé | Si `participation_status` vaut TERMINE ou FINI, `run_phase_upload` n'appelle pas `list_participation_files` et n'envoie pas les WAV. Tableur local absent : la phase 2 télécharge sans `run_phase_wait`. Tableur présent : la nuit est marquée envoyée. Une exception de lecture d'état, autre qu'un jeton expiré, ne saute pas le listing. Un jeton expiré renvoie `stop_batch`. Une nuit terminée sur le portail n'est pas revérifiée fichier par fichier. |
 | Carte OSM | Les tuiles partent avec le User-Agent ChiroTool vers `https://tile.openstreetmap.org`. Une réponse avec l'en-tête `x-blocked` n'est pas affichée, même en HTTP 200. Le User-Agent `TkinterMapView` est refusé par le serveur (image « Access blocked »). Le test de la suite couvre ce refus. L'exe publié le 2026-10-27 (`331c7f6`) l'inclut. Le tag reste sur `fc44307`. |
 
+### 0.11 Lot 1 : la méta suit les fichiers (non publié, 25 novembre 2026)
+
+Test terrain du 23 novembre : dossier et WAV en Z5, méta en Z4 après un
+passage dans le formulaire (dernier point créé). Préparer répondait
+« déjà préparée », l'Upload aurait créé la participation en Z4. Issue #21 :
+carré « 4 » complété en 000004.
+
+| Sujet | Règle |
+|---|---|
+| Préparer | `rename_session` refuse un carré ou un point déjà écrits dans les noms et différents de la méta (`identity_conflict`), comme le passage. `force` (CLI) reste la seule sortie. Une nuit déjà préparée n'ouvre plus la fenêtre de traitement et sa méta n'est pas réécrite. |
+| Upload | `run_phase_upload` compare la méta, avec le point de `participation_payload`, au nom d'un WAV de `Data_k` (`files_identity_conflict`), avant tout appel au portail. Écart : erreur, pas de participation, le lot continue. Noms bruts : pas de contrôle. |
+| Écart dans la fenêtre | Préparer, Upload : proposition de reprendre carré, point et passage des fichiers (`align_manifest_on_files`). Aucun fichier renommé. GPS, commune et identifiant de carré d'un autre point retirés. Métadonnées : enregistrer un écart demande confirmation. |
+| Formulaire | Le champ saisi gagne : un point retenu n'est fusionné que s'il a le même carré et le même point (`selection_matches_fields`). Le menu des points récents suit les champs. |
+| N° de carré | `normalize_site_input` : 6 chiffres, ou 5 (département 01 à 09). « 4 » est refusé. `validate_meta` refuse un carré en 00. |
+
+Pas de migration. Une nuit déjà incohérente est refusée à l'Upload, avec
+la correction proposée. Une nuit cohérente ne voit aucune différence.
+
 ---
 
 ## 0. Décisions actées
@@ -648,6 +666,7 @@ Le tutoriel **ne décrit pas** les features non livrées comme déjà disponible
 | 2026-10-26 | v0.8.5 | Latest GitHub. Tag `v0.8.5` sur `fc44307`. Les 0.8.3 et 0.8.4 ne sont pas publiées. §0.10 : seuil « Confiance min. » sur l'onglet Activité, raccourci TERMINE / FINI dans l'envoi groupé. Une seule instance. |
 | 2026-10-27 | v0.8.5 | Asset GitHub remplacé, même numéro. Tag inchangé sur `fc44307`. L'exe publié correspond à `331c7f6` : tuiles OSM avec le User-Agent ChiroTool. 37474903 octets, SHA-256 `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`. |
 | 2026-10-26 | issues | Réponses postées sur #12 à #19. Fermées : #12, #14, #15, #16, #17, #18, #19. #13 reste ouverte. #16 fermée sans relancer la nuit du 12 août 2026 (carré 430827, Z1, passage 2). |
+| 2026-11-25 | lot 1 | §0.11 : la méta suit les fichiers (Préparer, Upload, formulaire), carré « 4 » refusé (issue #21). Non publié. |
 
 ---
 

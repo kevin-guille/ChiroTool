@@ -125,8 +125,17 @@ comptée OK. Erreur de lecture du manifest ou du Suivi : `chirotool.log`.
 ## Gardes (lot, et agents)
 
 Un lot n'a pas de formulaire. Une garde qui échoue est un refus, pas un
-succès : passage déjà écrit dans les noms et différent de la méta,
-`Data_k` vide, jeton Vigie-Chiro expiré. Une exception pendant le listing
+succès : passage, carré ou point déjà écrits dans les noms et différents
+de la méta, `Data_k` vide, jeton Vigie-Chiro expiré.
+
+La méta suit les fichiers (non publié, SPEC §0.11). Préparer ne réécrit
+pas un carré, un point ou un passage déjà présents dans les noms. L'Upload
+compare la méta, et le point de `participation_payload`, au nom d'un seul
+WAV de `Data_k` avant tout appel au portail. Ne pas lister toute la nuit
+pour ce contrôle. Ne jamais renommer de fichier pour « réparer » un écart :
+on propose de reprendre la méta des fichiers (`align_manifest_on_files`).
+Dans le formulaire, le champ saisi gagne sur un point retenu
+(`selection_matches_fields`). Un carré de moins de 5 chiffres est refusé. Une exception pendant le listing
 des fichiers du portail n'est pas une liste vide, et elle n'autorise pas
 à marquer la nuit envoyée.
 
