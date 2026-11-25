@@ -288,6 +288,35 @@ def _points_from_raw(raw: dict) -> list[dict]:
     return pts
 
 
+def site_entry_from_raw(raw: dict | None, *, is_mine: bool = False
+                        ) -> dict | None:
+    """Site brut du portail vers l'entrée lue par la carte."""
+    import re
+    if not isinstance(raw, dict) or not raw.get("_id"):
+        return None
+    titre = raw.get("titre") or ""
+    m = re.search(r"-(\d{5,6})\s*$", titre)
+    return {
+        "id": raw.get("_id"),
+        "numero": m.group(1).zfill(6) if m else None,
+        "titre": titre,
+        "points": _points_from_raw(raw),
+        "is_mine": bool(is_mine),
+    }
+
+
+def square_centre_from_raw(raw: dict | None) -> tuple[float, float] | None:
+    """Centre de la maille STOC du carré (``grille_stoc.centre``), ou None."""
+    try:
+        coords = raw["grille_stoc"]["centre"]["coordinates"]
+        lon, lat = float(coords[0]), float(coords[1])
+    except (TypeError, KeyError, IndexError, ValueError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return lat, lon
+
+
 def _external_sites_path():
     """Fichier mémorisant les carrés d'AUTRES observateurs où l'utilisateur a
     ajouté un point (l'API /moi/sites ne les liste pas → il faut les re-fetch
@@ -1524,14 +1553,18 @@ class MapPanel(ctk.CTkFrame):
                                             self._focus_campaign_paths)
 
         if self._focus_state:
-            try:
-                self.map.set_position(
+            if not (recenter is False and getattr(
+                    self, "_current_focus", None) == (
                     float(self._focus_state["lat"]),
-                    float(self._focus_state["lon"]),
-                )
-                self.map.set_zoom(15)
-            except Exception:
-                pass
+                    float(self._focus_state["lon"]))):
+                try:
+                    self.map.set_position(
+                        float(self._focus_state["lat"]),
+                        float(self._focus_state["lon"]),
+                    )
+                    self.map.set_zoom(15)
+                except Exception:
+                    pass
             self._render_markers()
             self._schedule_zoom_watch()
             lbl = self._focus_state.get("label") or "point"
@@ -3044,7 +3077,8 @@ class MapPanel(ctk.CTkFrame):
         self._focus_markers = []
 
     def focus_on_session(self, session, *, force: bool = True,
-                         campaign_session_paths: list | None = None):
+                         campaign_session_paths: list | None = None,
+                         allow_fetch: bool = True):
         """Centre la carte sur une session (SPEC §2 — mode FOCUS).
 
         Priorité coords : manifest (D8) → active_point → cache API → campagne.
@@ -3055,13 +3089,39 @@ class MapPanel(ctk.CTkFrame):
         self._focus_campaign_paths = list(campaign_session_paths or [])
         ok = self._resolve_focus_from_session(session, self._focus_campaign_paths)
         if not ok:
+            # Le carré de la nuit n'est pas sur la carte (carré d'un autre
+            # observateur, ou pas encore chargé) : une requête au portail,
+            # pour cette nuit seulement.
+            if allow_fetch and self._fetch_focus_site_async(session):
+                self.status_lbl.configure(
+                    text="📍 recherche du point de cette nuit sur le portail…",
+                    text_color=("gray40", "gray60"))
+                return
             self.status_lbl.configure(
                 text="📍 Coordonnées inconnues : chargement des sites, "
                      "ou choisissez le point une fois sur la carte",
                 text_color=("#bf8700", "#d29922"),
             )
             return
+        self._show_focus(force=force)
 
+    def _show_focus(self, *, force: bool = True, tries: int = 0) -> None:
+        """Centre la carte sur ``_focus_state``.
+
+        Juste après le passage à l'onglet Carte, le widget n'a pas encore sa
+        taille : centrer à ce moment place la vue au mauvais endroit. On
+        attend qu'il soit affiché (2 s au plus).
+        """
+        if not self._focus_state:
+            return
+        try:
+            width = int(self.map.winfo_width())
+        except Exception:
+            width = 2
+        if width <= 1 and tries < 40:
+            self.after(50, lambda: self._show_focus(force=force,
+                                                    tries=tries + 1))
+            return
         lat = float(self._focus_state["lat"])
         lon = float(self._focus_state["lon"])
         if not force and self._current_focus == (lat, lon):
@@ -3070,7 +3130,7 @@ class MapPanel(ctk.CTkFrame):
         self._current_focus = (lat, lon)
         try:
             self.map.set_position(lat, lon)
-            self.map.set_zoom(15)
+            self.map.set_zoom(int(self._focus_state.get("zoom") or 15))
         except Exception:
             pass
 
@@ -3089,6 +3149,95 @@ class MapPanel(ctk.CTkFrame):
             text=f"📍 {label}  ({lat:.4f}, {lon:.4f})",
             text_color=("#e11d48", "#fb7185"),
         )
+
+    def _fetch_focus_site_async(self, session) -> bool:
+        """Lit sur le portail le carré de la nuit, puis centre dessus.
+
+        Une ou deux requêtes, au clic, pour une seule nuit (jamais pour tout
+        l'historique). Le carré est ajouté aux points de la carte et retenu
+        pour les chargements suivants. Point absent du portail : centre du
+        carré. Retourne False si rien ne permet de chercher.
+        """
+        from pathlib import Path as _P
+        from manifest import Manifest
+        path = _P(getattr(session, "path", None) or session)
+        m = Manifest.load(path)
+        meta = (m.meta if m else None) or {}
+        site_id = str(meta.get("vigiechiro_site_id") or "").strip()
+        numero = str(meta.get("n_site_tadarida") or "").strip()
+        point = str(meta.get("n_point_fixe") or "").strip().upper()
+        token = load_token()
+        if not token or not (site_id or numero):
+            return False
+
+        def _worker():
+            raw = None
+            err = None
+            try:
+                from vigiechiro_api import VigieChiroClient
+                client = VigieChiroClient(token)
+                if site_id:
+                    try:
+                        raw = client.get_site_raw(site_id)
+                    except Exception:
+                        raw = None
+                if raw is None and numero:
+                    found = client.find_site_by_numero(numero)
+                    raw = getattr(found, "raw", None) if found else None
+            except Exception as e:
+                err = str(e)
+            try:
+                self.after(0, lambda: self._on_focus_site_fetched(
+                    session, raw, numero, point, err))
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return True
+
+    def _on_focus_site_fetched(self, session, raw, numero, point,
+                               err) -> None:
+        if self._focus_session_ref is not session:
+            return   # une autre nuit a été demandée entre-temps
+        entry = site_entry_from_raw(raw)
+        if entry is None:
+            self.status_lbl.configure(
+                text=(f"📍 carré {numero} introuvable sur le portail"
+                      + (f" ({err})" if err else "")),
+                text_color=("#bf8700", "#d29922"))
+            return
+        sites = list(self._sites_cache or [])
+        known = {s.get("id"): s for s in sites}
+        if entry["id"] in known:
+            known[entry["id"]]["points"] = entry["points"]
+        else:
+            sites.append(entry)
+            self._sites_cache = sites
+            try:
+                _remember_external_site_id(entry["id"])
+            except Exception:
+                pass
+        if self._resolve_focus_from_session(session,
+                                            self._focus_campaign_paths):
+            self._show_focus(force=True)
+            return
+        centre = square_centre_from_raw(raw)
+        if centre is None:
+            self.status_lbl.configure(
+                text=f"📍 point {point} absent du carré {numero} sur le portail",
+                text_color=("#bf8700", "#d29922"))
+            return
+        from pathlib import Path as _P
+        self._focus_state = {
+            "lat": centre[0], "lon": centre[1],
+            "label": f"carré {numero}, point {point} absent du portail",
+            "campaign": [], "numero": numero, "point": point,
+            "session_name": _P(getattr(session, "path", None)
+                               or session).name,
+            "n_nights": 1,
+            "zoom": 13,
+        }
+        self._show_focus(force=True)
 
     def _resolve_focus_from_session(self, session, campaign_paths) -> bool:
         """Calcule ``_focus_state`` depuis manifest / active / cache / campagne.

@@ -8667,6 +8667,108 @@ class TestReview4:
         assert found["_id"] == "mien"
 
 
+class TestMapFocusFromSession:
+    """« 📍 Carte » depuis la vue session : la carte va sur la nuit."""
+
+    RAW = {
+        "_id": "site_autre", "titre": "Vigiechiro - Point Fixe-260155",
+        "localites": [
+            {"nom": "Z5", "geometries": {"type": "GeometryCollection",
+                                         "geometries": [{"type": "Point",
+                                                         "coordinates": [45.12, 4.9]}]}}],   # [lat, lon] côté portail
+        "grille_stoc": {"numero": "260155", "centre": {
+            "type": "Point", "coordinates": [4.9173, 45.1164]}},
+    }
+
+    def test_raw_site_helpers(self):
+        import gui_map
+        entry = gui_map.site_entry_from_raw(self.RAW)
+        assert entry["numero"] == "260155" and not entry["is_mine"]
+        assert gui_map.square_centre_from_raw(self.RAW) == (45.1164, 4.9173)
+        assert gui_map.square_centre_from_raw({"grille_stoc": "id"}) is None
+        assert gui_map.site_entry_from_raw(None) is None
+
+    def _panel(self, tmp_path, point):
+        from types import MethodType, SimpleNamespace
+        import gui_map
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        m = Manifest.load_or_create(sess)
+        m.set_meta(n_site_tadarida="260155", n_point_fixe=point,
+                   vigiechiro_site_id="site_autre")
+        m.save(sess)
+        shown = []
+        status = []
+        panel = SimpleNamespace(
+            _sites_cache=[{"id": "mien", "numero": "710688", "points": [],
+                           "is_mine": True}],
+            _focus_campaign_paths=[], _focus_state=None,
+            _show_focus=lambda force=True: shown.append(
+                dict(panel._focus_state)),
+            status_lbl=SimpleNamespace(
+                configure=lambda **k: status.append(k.get("text"))),
+        )
+        panel._focus_session_ref = sess
+        for name in ("_resolve_focus_from_session", "_count_nights_at_point"):
+            setattr(panel, name,
+                    MethodType(getattr(gui_map.MapPanel, name), panel))
+        return panel, sess, shown, status
+
+    def test_point_found_on_the_portal(self, tmp_path, monkeypatch):
+        import gui_map
+        remembered = []
+        monkeypatch.setattr(gui_map, "_remember_external_site_id",
+                            remembered.append)
+        monkeypatch.setattr(gui_map, "load_active_point", lambda: None)
+        panel, sess, shown, _ = self._panel(tmp_path, "Z5")
+        gui_map.MapPanel._on_focus_site_fetched(
+            panel, sess, self.RAW, "260155", "Z5", None)
+        assert (shown[0]["lat"], shown[0]["lon"]) == (45.12, 4.9)
+        assert any(s["id"] == "site_autre" for s in panel._sites_cache)
+        assert remembered == ["site_autre"]
+
+    def test_missing_point_centres_on_the_square(self, tmp_path, monkeypatch):
+        import gui_map
+        monkeypatch.setattr(gui_map, "_remember_external_site_id",
+                            lambda sid: None)
+        monkeypatch.setattr(gui_map, "load_active_point", lambda: None)
+        panel, sess, shown, _ = self._panel(tmp_path, "Z9")
+        gui_map.MapPanel._on_focus_site_fetched(
+            panel, sess, self.RAW, "260155", "Z9", None)
+        assert (shown[0]["lat"], shown[0]["lon"]) == (45.1164, 4.9173)
+        assert shown[0]["zoom"] == 13
+        assert "absent du portail" in shown[0]["label"]
+
+    def test_answer_for_another_night_is_ignored(self, tmp_path):
+        import gui_map
+        panel, sess, shown, status = self._panel(tmp_path, "Z5")
+        panel._focus_session_ref = tmp_path / "autre"
+        gui_map.MapPanel._on_focus_site_fetched(
+            panel, sess, self.RAW, "260155", "Z5", None)
+        assert shown == [] and status == []
+
+    def test_unknown_square_says_so(self, tmp_path):
+        import gui_map
+        panel, sess, shown, status = self._panel(tmp_path, "Z5")
+        gui_map.MapPanel._on_focus_site_fetched(
+            panel, sess, None, "260155", "Z5", "HTTP 404")
+        assert shown == [] and "introuvable" in status[-1]
+
+    def test_centring_waits_for_the_map_size(self):
+        from types import SimpleNamespace
+        import gui_map
+        later = []
+        moved = []
+        panel = SimpleNamespace(
+            _focus_state={"lat": 45.0, "lon": 4.0},
+            map=SimpleNamespace(winfo_width=lambda: 1,
+                                set_position=lambda *a: moved.append(a)),
+            after=lambda ms, fn: later.append(fn))
+        gui_map.MapPanel._show_focus(panel)
+        assert later and moved == []          # pas de centrage à taille nulle
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

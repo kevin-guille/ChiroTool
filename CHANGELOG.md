@@ -27,6 +27,15 @@ non publié, sans tag.
 
 ### Carte, encore plus rapide
 
+- **« 📍 Carte » depuis la vue session** : la carte va vraiment sur le
+  point de la nuit. Avant, elle ne cherchait que dans les points déjà
+  chargés : un carré d'un autre observateur, ou pas encore affiché,
+  laissait la carte où elle était. Le carré de cette nuit est maintenant
+  lu sur le portail (une requête, au clic) et ajouté à la carte. Point
+  absent du portail : la carte se centre sur le carré et le dit. Le
+  centrage attend que la carte soit affichée (il partait parfois trop
+  tôt, au mauvais endroit).
+
 - **Recherche de commune** : le service officiel geo.api.gouv.fr répond
   en quelques centièmes de seconde, contre 1 à 3 s pour Nominatim, sans
   limite d'une requête par seconde. Recherche par nom ou par code postal,
