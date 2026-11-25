@@ -285,6 +285,7 @@ par nuit dans les parcours courants (ouverture, scan, Sync).
 | Analyses | `_poll_pending_analyses` : 1 min puis 10 min. `flag_pending_fetch` et pas `flag_analyzed`, nuit sans fenêtre ouverte, 30 au plus, `check_pending_analyses` (une requête par nuit, arrêt au jeton expiré). `_analysis_seen` évite les répétitions. Rien si le bandeau jeton est affiché. |
 | Sync | `sync_from_api` passe par `fetch_all_pages(on_progress, cancel)` ; `FetchCancelled` donne « synchronisation annulée ». |
 | Activité | `_COPY_SUFFIX_RE` (« (1) », « - Copie », « - Copy ») avant le regroupement par participation. |
+| Scan | `_files_with_suffixes` (os.scandir, nom filtré avant `is_file`) pour `find_summary_file` et `_collect_annexes` : aucun appel disque par WAV. Ne pas revenir à `iterdir()` + `is_file()`. |
 | Doublons | `deduplicate` : orpheline locale sans participation, dossier disparu, `_renamed_twin_locked` (même parent, dossier présent, même `n_wav` > 0, unique), `_carry_notes_locked` (ajout, jamais écrasement), puis `archived=1`. |
 
 ### 0.17 Lot 7 : onglet Activité (non publié, 25 novembre 2026)

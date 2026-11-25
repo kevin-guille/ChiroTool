@@ -1491,10 +1491,8 @@ def find_summary_file(folder: Path) -> Path | None:
       2. sinon, tout autre ``.txt`` dont le contenu est un vrai tableau Summary
          (en-tête ``DATE,TIME,LAT,…`` validé par ``parse_summary_txt``).
     """
-    try:
-        txts = [c for c in folder.iterdir()
-                if c.is_file() and c.suffix.lower() == ".txt"]
-    except (OSError, PermissionError):
+    txts = _files_with_suffixes(folder, (".txt",))
+    if txts is None:
         return None
     for c in txts:                       # 1. nom canonique (rapide)
         low = c.name.lower()
@@ -1506,6 +1504,32 @@ def find_summary_file(folder: Path) -> Path | None:
     return None
 
 
+def _files_with_suffixes(folder: Path, suffixes: tuple) -> list[Path] | None:
+    """Fichiers du dossier dont le nom finit par un des suffixes.
+
+    Le nom est filtré AVANT de demander « fichier ou dossier ? », et
+    ``os.scandir`` donne cette information sans appel disque de plus sous
+    Windows. Avec ``iterdir()`` + ``is_file()``, chaque WAV coûtait un
+    appel (0,3 ms sur un disque USB) : 1,7 s par nuit de 1 000 WAV au scan.
+    None si le dossier est illisible.
+    """
+    out: list[Path] = []
+    try:
+        with os.scandir(folder) as it:
+            for entry in it:
+                low = entry.name.lower()
+                if not low.endswith(suffixes):
+                    continue
+                try:
+                    if entry.is_file():
+                        out.append(Path(entry.path))
+                except OSError:
+                    continue
+    except (OSError, PermissionError):
+        return None
+    return out
+
+
 def _collect_annexes(folder: Path, state: SessionState) -> None:
     """Cherche Summary.txt, observations xlsx/csv et stats json dans `folder`."""
     summ = find_summary_file(folder)
@@ -1513,19 +1537,15 @@ def _collect_annexes(folder: Path, state: SessionState) -> None:
         state.has_summary_txt = True
         if state.summary is None:
             state.summary = parse_summary_txt(summ)
-    try:
-        for child in folder.iterdir():
-            if not child.is_file():
-                continue
-            low = child.name.lower()
-            if low.startswith("participation-") and (low.endswith(".xlsx") or low.endswith(".csv")):
-                if "observations" in low:
-                    state.has_observations_xlsx = True
-                    state.observations_paths.append(child)
-            elif low == "_stats_before_cleanup.json":
-                state.has_stats_snapshot = True
-    except (OSError, PermissionError):
-        pass
+    for child in _files_with_suffixes(
+            folder, (".xlsx", ".csv", ".json")) or []:
+        low = child.name.lower()
+        if low.startswith("participation-") and (low.endswith(".xlsx") or low.endswith(".csv")):
+            if "observations" in low:
+                state.has_observations_xlsx = True
+                state.observations_paths.append(child)
+        elif low == "_stats_before_cleanup.json":
+            state.has_stats_snapshot = True
 
 
 def _scan_wavs(wav_dir: Path, state: SessionState, sample_wav_for_sr: int = 3) -> list[tuple[Path, int]]:

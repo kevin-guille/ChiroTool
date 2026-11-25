@@ -8987,6 +8987,44 @@ class TestSmallGains:
             r.close()
 
 
+class TestScanSpeed:
+    """Scan : pas d'appel disque par WAV pour chercher les annexes."""
+
+    def _night(self, tmp_path):
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        for i in range(200):
+            (sess / f"2MU08016_20260624_21{i:04d}.wav").write_bytes(b"")
+        (sess / "2MU08016_Summary.txt").write_text("x", encoding="utf-8")
+        (sess / "participation-p1-observations.xlsx").write_bytes(b"")
+        (sess / "_stats_before_cleanup.json").write_text("{}", encoding="utf-8")
+        (sess / "participation-faux-observations.xlsx").mkdir()   # un dossier
+        return sess
+
+    def test_annexes_found_without_touching_each_wav(self, tmp_path,
+                                                     monkeypatch):
+        from chiro_core import SessionState, _collect_annexes
+        sess = self._night(tmp_path)
+        calls = []
+        real = Path.is_file
+
+        def counting(self, *a, **k):
+            calls.append(self.name)
+            return real(self, *a, **k)
+        monkeypatch.setattr(Path, "is_file", counting)
+        st = SessionState(path=sess, name=sess.name, campaign="c")
+        _collect_annexes(sess, st)
+        assert st.has_summary_txt and st.has_stats_snapshot
+        assert [p.name for p in st.observations_paths] == [
+            "participation-p1-observations.xlsx"]
+        assert not any(n.endswith(".wav") for n in calls)
+
+    def test_unreadable_folder_is_not_an_error(self, tmp_path):
+        from chiro_core import _files_with_suffixes, find_summary_file
+        assert _files_with_suffixes(tmp_path / "absent", (".txt",)) is None
+        assert find_summary_file(tmp_path / "absent") is None
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

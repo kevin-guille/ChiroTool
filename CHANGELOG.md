@@ -19,6 +19,11 @@ avec la section « Confort et suivi ».
 
 ### Confort et suivi
 
+- **Scan 12 à 15 fois plus rapide** : la recherche du Summary et des
+  tableurs interrogeait le disque une fois par WAV. Mesuré sur un vrai
+  dossier de 14 nuits (14 188 WAV, disque USB) : 1,2 à 1,5 s par nuit
+  avant, 0,1 s après (1 500 nuits : environ 2 min 30 au lieu de 35 min).
+
 - **Jeton vérifié à l'ouverture** : une requête légère. Jeton expiré, un
   bandeau le dit tout de suite avec un bouton « Renouveler le jeton »
   (Préférences, onglet API). Nouvelle vérification à la fermeture des
