@@ -22,7 +22,10 @@ avec le scan et le cache des tuiles accélérés, puis `0.8.6-rc.5`
 (2026-11-25, `dist/0.8.6-rc.5/ChiroTool.exe`, 37695915 octets,
 SHA-256
 `E28AC57AA63153EDF5AFD6FB10D9B563C87A4442D881A53FAF7EDB363875DB7A`),
-avec l'onglet Activité accéléré.
+avec l'onglet Activité accéléré, puis `0.8.6-rc.6` (2026-11-25,
+`dist/0.8.6-rc.6/ChiroTool.exe`, 37702227 octets, SHA-256
+`1A7D032F9E3A848F783F764B1EA54527D71D268F736C094B4208DF6CBB3C8A1F`),
+avec les corrections des deux dernières relectures.
 
 ### Confort et suivi
 
