@@ -351,7 +351,15 @@ def files_identity_conflict(session: Path, meta: SessionMeta, *,
     if ident is None:
         return [], None
     checked = replace(meta, n_point_fixe=point) if point else meta
-    return identity_mismatches(checked, ident), ident
+    diffs = identity_mismatches(checked, ident)
+    meta_point = str(meta.n_point_fixe or "").strip().upper()
+    if point and str(point).strip().upper() != meta_point:
+        # Le point qui diffère vient du formulaire de participation, pas de
+        # la méta : le dire, sinon « point Z4 dans la méta » est faux.
+        diffs = [("point du formulaire de participation", m, f)
+                 if label == "point" else (label, m, f)
+                 for label, m, f in diffs]
+    return diffs, ident
 
 
 def prep_action_lines(*, folder_name: str, canonical_name: str | None,

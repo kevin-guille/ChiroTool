@@ -6571,6 +6571,8 @@ class TestUploadIdentityGuard:
         res = run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False,
                                token="x" * 16)
         assert res.get("identity_conflict") is True
+        # Le message nomme la vraie source de l'écart.
+        assert "point du formulaire de participation Z4" in res["error"]
 
     def test_coherent_night_goes_on(self, tmp_path):
         from pipeline import run_phase_upload
