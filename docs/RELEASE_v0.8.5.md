@@ -6,6 +6,8 @@ L'exe publié précédent reste la [v0.8.2](https://github.com/kevin-guille/Chir
 
 `ChiroTool.exe` : 37474903 octets, FileVersion 0.8.5.0, SHA-256 `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`.
 
+Déposé sur la release le 2026-10-27, à la place du fichier de la veille. Même numéro, même FileVersion. Le tag `v0.8.5` reste sur `fc44307`. Cet exe correspond au commit `331c7f6`. Un fichier 0.8.5 téléchargé avant ce remplacement n'est pas celui-ci.
+
 On remplace l'exe. Dossiers, registre (schéma 3), Suivi, WAV et participations déjà créées restent.
 
 ## Ce qui change

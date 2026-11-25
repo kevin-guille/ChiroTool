@@ -42,9 +42,11 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
 ## Version et git
 
 - Stable publiée : tag GitHub Latest `v0.8.5` (2026-10-26).
-  Le tag pointe sur `fc44307`. Asset `ChiroTool.exe`, 37474903 octets,
-  FileVersion 0.8.5.0, SHA-256
+  Le tag pointe sur `fc44307`. L'asset a été remplacé le 2026-10-27.
+  Il correspond au commit `331c7f6` (tuiles OSM), pas à l'arbre du tag.
+  `ChiroTool.exe`, 37474903 octets, FileVersion 0.8.5.0, SHA-256
   `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`.
+  Empreinte vérifiée sur la release le 2026-10-27.
   `version.py` = `0.8.5`. Les builds 0.8.3 et 0.8.4 ne sont pas publiés.
 - Stable précédente : tag `v0.8.1` (exe du 2026-09-19,
   SHA-256 `14C620BC40BC1E2DB9059653B6830E5B107A1726DCF0107DB3D16BD4123B19AE`).
@@ -85,6 +87,10 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
 - Ne pas committer `samples/issue4_mickael/`, `samples/issue8_mickael/`,
   `samples/issue9_10/` (journaux terrain, packets d'audit).
 - Tests : `python -m pytest tests/ -q`.
+  Tuiles OSM : le test refuse une réponse avec l'en-tête `x-blocked`
+  et n'envoie pas le User-Agent `TkinterMapView`. Une image HTTP 200
+  peut être la tuile d'interdiction. Ne pas publier un exe de carte
+  si ce contrôle n'est pas dans la suite.
 
 ## Issues (ne pas relire le premier message comme un backlog)
 

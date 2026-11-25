@@ -7,6 +7,9 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 `version.py` = `0.8.5` (build 2026-10-26). **Release GitHub Latest**
 du 2026-10-26. Le tag `v0.8.5` pointe sur `fc44307`.
+L'exe de cette release a été remplacé le 2026-10-27. Il correspond
+à `331c7f6`, pas à l'arbre du tag. Un fichier 0.8.5 téléchargé
+la veille n'est pas celui-ci.
 Les builds locaux 0.8.3 (2026-10-18) et 0.8.4 (2026-10-22) ne sont pas
 publiés. Cette version reprend leur contenu et ajoute le seuil de
 confiance de l'onglet Activité et le raccourci des nuits déjà analysées

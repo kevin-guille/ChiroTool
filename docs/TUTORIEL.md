@@ -1278,7 +1278,7 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
 | **Fenêtres** | Après **Afficher le bureau** (Win+D), recliquer ChiroTool ramène la progression. Plus besoin de tuer le process |
 | **Dates** | WAV font foi si Summary cumulé |
 | **SM2** | `.wac` / `.w4v` : conversion Kaleidoscope Lite en amont (issue #6) |
-| **v0.8.5** | Release stable. Les 0.8.3 et 0.8.4 ne sont pas publiées : heures, températures, vent et couverture, lot, carte, sync, tableur et export sont dans cet exe. En plus : menu « Confiance min. » sur l'onglet Activité. Une nuit déjà analysée sur le portail n'est plus listée dans l'envoi groupé. Une seule instance. La pastille verte reste lue sur le dossier |
+| **v0.8.5** | Release stable. Les 0.8.3 et 0.8.4 ne sont pas publiées : heures, températures, vent et couverture, lot, carte, sync, tableur et export sont dans cet exe. En plus : menu « Confiance min. » sur l'onglet Activité. Une nuit déjà analysée sur le portail n'est plus listée dans l'envoi groupé. Une seule instance. La pastille verte reste lue sur le dossier. Le fond OpenStreetMap s'identifie comme ChiroTool. L'exe sur la release a été remplacé le 2026-10-27, même numéro : un fichier téléchargé la veille n'est pas celui-ci |
 
 La **v0.6** (carte pick/FOCUS, Vérifier / Réparer, export USB, météo non
 bloquante, CSV par nuit) reste le socle : voir le
@@ -1300,6 +1300,12 @@ Conception / dev : [`SPEC_v06_parcours.md`](SPEC_v06_parcours.md) · issues
 Livré dans l'exe 0.8.5 (release stable du 2026-10-26). Les 0.8.3 et
 0.8.4 n'ont pas été publiées : ce qui suit reprend aussi ce qui avait
 été préparé pour elles. L'exe publié précédent est la 0.8.2.
+Le fichier sur la release a été remplacé le 2026-10-27, sous le même
+numéro. Un exe 0.8.5 téléchargé avant cette date n'a pas le fond de
+carte corrigé.
+
+- **Fond OpenStreetMap**. Les tuiles s'identifient comme ChiroTool.
+  Le message « Access blocked » ne s'affiche plus.
 
 - **Confiance min., onglet Activité**
   ([#12](https://github.com/kevin-guille/ChiroTool/issues/12)).

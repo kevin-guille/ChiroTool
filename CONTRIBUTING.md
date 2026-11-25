@@ -85,7 +85,8 @@ Vigie-Chiro) ; CSV pour ouvrir une nuit dans le logiciel externe déjà en 0.7.1
   et ajoute le seuil « Confiance min. » de l'onglet Activité (#12),
   le raccourci TERMINE / FINI dans l'envoi groupé (#14), et le fond
   OSM identifié comme ChiroTool. Une seule
-  instance. `version.py` = 0.8.5. Asset : 37474903 octets,
+  instance. `version.py` = 0.8.5. L'asset a été remplacé le 2026-10-27 :
+  il correspond à `331c7f6`, pas à l'arbre du tag. 37474903 octets,
   FileVersion 0.8.5.0, SHA-256
   `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`
   ([v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)).

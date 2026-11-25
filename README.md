@@ -53,7 +53,9 @@ Idéal pour les **bureaux d’études**, **associations** et **observateurs** qu
 La **v0.8.5** (2026-10-26, **Latest**,
 [tag v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5),
 SHA-256 `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`)
-est la release stable. Les builds 0.8.3 et 0.8.4 ne sont pas publiés :
+est la release stable. L'exe sur la release a été remplacé le 2026-10-27
+(même numéro). Un fichier téléchargé la veille n'a pas ce SHA.
+Les builds 0.8.3 et 0.8.4 ne sont pas publiés :
 cette note reprend leur contenu.
 L'exe publié précédent reste la
 [v0.8.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.2).
