@@ -7,6 +7,20 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 Sur `main`, pas dans l'exe 0.8.5.
 
+### Carte, encore plus rapide
+
+- **Recherche de commune** : le service officiel geo.api.gouv.fr répond
+  en quelques centièmes de seconde, contre 1 à 3 s pour Nominatim, sans
+  limite d'une requête par seconde. Recherche par nom ou par code postal,
+  résultat « commune · code postal · département ». Nominatim reste le
+  secours (lieux-dits, panne). Suggestions après 250 ms de frappe.
+- **Points du compte** : au premier lancement (rien en cache), tes points
+  s'affichent dès que la liste de tes sites arrive, sans attendre
+  l'historique des nuits. L'historique est lu en même temps que les
+  sites, par pages de 99 lues 4 à la fois (1 500 nuits : 16 pages en
+  4 vagues, au lieu de 30 pages l'une après l'autre). Les carrés des
+  autres observateurs déjà connus partent dès le début.
+
 ### Lot 7 : onglet Activité
 
 - **Activité doublée** : le tableur téléchargé et sa copie de validation

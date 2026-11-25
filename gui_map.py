@@ -653,6 +653,100 @@ def nominatim_search(query: str, *, limit: int = 7, timeout: float = 8.0) -> lis
 
 _reverse_cache: dict[tuple, str] = {}
 
+# Découpage administratif officiel (geo.api.gouv.fr, Etalab) : 40 à 60 ms
+# par recherche contre 1 à 3 s pour Nominatim, sans la limite d'une
+# requête par seconde. Nominatim reste le secours (lieux-dits, panne).
+GEO_API_COMMUNES = "https://geo.api.gouv.fr/communes"
+_geo_session_holder: list = []
+_geo_lock = threading.Lock()
+
+
+def _geo_session():
+    import requests
+    with _geo_lock:
+        if not _geo_session_holder:
+            s = requests.Session()
+            s.headers["User-Agent"] = NOMINATIM_UA
+            _geo_session_holder.append(s)
+        return _geo_session_holder[0]
+
+
+def _geo_commune_results(items) -> list[dict]:
+    """Réponse geo.api.gouv.fr vers le format lu par la carte
+    (``display_name``, ``lat``, ``lon``, ``short``)."""
+    out: list[dict] = []
+    for c in items or []:
+        try:
+            lon, lat = (c.get("centre") or {}).get("coordinates")[:2]
+        except (TypeError, ValueError):
+            continue
+        nom = str(c.get("nom") or "").strip()
+        if not nom:
+            continue
+        dep = c.get("departement") or {}
+        dep_code = str(dep.get("code") or "").strip()
+        dep_nom = str(dep.get("nom") or "").strip()
+        cps = c.get("codesPostaux") or []
+        cp = str(cps[0]) if cps else ""
+        label_dep = f"{dep_nom} ({dep_code})" if dep_nom and dep_code \
+            else (dep_nom or dep_code)
+        out.append({
+            "display_name": ", ".join(x for x in (nom, cp, label_dep, "France") if x),
+            "short": "  ·  ".join(x for x in (nom, cp, label_dep) if x),
+            "lat": str(lat), "lon": str(lon),
+        })
+    return out
+
+
+def commune_search(query: str, *, limit: int = 7) -> list[dict]:
+    """Communes par nom ou code postal ; Nominatim si rien ou en panne.
+
+    Même format de résultat que ``nominatim_search``. Exceptions réseau
+    propagées seulement si les deux services échouent.
+    """
+    q = str(query or "").strip()
+    if not q:
+        return []
+    key = ("geo", q.lower(), limit)
+    if key in _nominatim_cache:
+        return _nominatim_cache[key]
+    params = {"fields": "nom,codesPostaux,centre,departement",
+              "boost": "population", "limit": limit}
+    compact = q.replace(" ", "")
+    if compact.isdigit() and len(compact) == 5:
+        params["codePostal"] = compact
+    else:
+        params["nom"] = q
+    results: list[dict] = []
+    try:
+        r = _geo_session().get(GEO_API_COMMUNES, params=params, timeout=4)
+        r.raise_for_status()
+        results = _geo_commune_results(r.json())
+    except Exception:
+        results = []
+    if not results:
+        return nominatim_search(q, limit=limit)
+    if len(_nominatim_cache) >= _nominatim_cache_max:
+        try:
+            _nominatim_cache.pop(next(iter(_nominatim_cache)))
+        except StopIteration:
+            pass
+    _nominatim_cache[key] = results
+    return results
+
+
+def _geo_reverse_commune(lat: float, lon: float) -> str | None:
+    try:
+        r = _geo_session().get(
+            GEO_API_COMMUNES,
+            params={"lat": lat, "lon": lon, "fields": "nom"}, timeout=4)
+        r.raise_for_status()
+        items = r.json() or []
+        nom = str((items[0] or {}).get("nom") or "").strip() if items else ""
+        return nom or None
+    except Exception:
+        return None
+
 
 def reverse_commune(lat: float, lon: float, *, timeout: float = 8.0) -> str | None:
     """Commune (ville/village) depuis des coordonnées via Nominatim reverse.
@@ -665,6 +759,16 @@ def reverse_commune(lat: float, lon: float, *, timeout: float = 8.0) -> str | No
     key = (round(float(lat), 4), round(float(lon), 4))
     if key in _reverse_cache:
         return _reverse_cache[key]
+    # Service officiel d'abord (rapide, France entière), Nominatim ensuite.
+    commune = _geo_reverse_commune(lat, lon)
+    if commune:
+        if len(_reverse_cache) >= _nominatim_cache_max:
+            try:
+                _reverse_cache.pop(next(iter(_reverse_cache)))
+            except StopIteration:
+                pass
+        _reverse_cache[key] = commune
+        return commune
     with _nominatim_lock:
         elapsed = time.monotonic() - _nominatim_last_call[0]
         if elapsed < NOMINATIM_MIN_INTERVAL_S:
@@ -972,9 +1076,19 @@ class MapPanel(ctk.CTkFrame):
                   else "chargement des sites…"),
             text_color=("gray40", "gray60"))
 
+        def _own_sites_ready(own):
+            # Premier lancement (rien en cache) : les points du compte
+            # s'affichent sans attendre l'historique des nuits.
+            if not recenter:
+                return
+            try:
+                self.after(0, lambda: self._on_own_sites_early(own, seq))
+            except Exception:
+                pass
+
         def _worker():
             try:
-                sites = self._fetch_sites(token)
+                sites = self._fetch_sites(token, on_own_sites=_own_sites_ready)
             except Exception as e:
                 from vigiechiro_api import TokenExpiredError
                 log = logging.getLogger("chirotool.map")
@@ -998,6 +1112,27 @@ class MapPanel(ctk.CTkFrame):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _on_own_sites_early(self, own: list[dict], seq: int) -> None:
+        """Dessine les carrés du compte avant la fin du chargement.
+
+        Ignoré si un chargement plus récent a eu lieu ou si des points sont
+        déjà affichés. Rien n'est écrit dans le cache : seul le résultat
+        complet l'est (``_on_sites_refreshed``).
+        """
+        if seq != getattr(self, "_sites_load_seq", seq):
+            return
+        if self._sites_cache or not own:
+            return
+        try:
+            self._on_sites_loaded(own)
+            # Le résultat complet ne recentrera pas une carte déjà montrée.
+            self._early_shown_seq = seq
+            self.status_lbl.configure(
+                text="historique des nuits en cours de chargement…",
+                text_color=("gray40", "gray60"))
+        except Exception:
+            logging.getLogger("chirotool.map").exception("affichage anticipé")
+
     def _on_sites_refreshed(self, sites: list[dict], recenter: bool, *,
                             seq: int | None = None,
                             token: str | None = None) -> None:
@@ -1008,6 +1143,8 @@ class MapPanel(ctk.CTkFrame):
         """
         if seq is not None and seq != getattr(self, "_sites_load_seq", seq):
             return
+        if seq is not None and getattr(self, "_early_shown_seq", None) == seq:
+            recenter = False
         if token:
             save_sites_cache(token, sites)
         if sites == self._sites_cache:
@@ -1019,13 +1156,19 @@ class MapPanel(ctk.CTkFrame):
         self._site_states_cache.clear()
         self._on_sites_loaded(sites, recenter=recenter)
 
-    def _fetch_sites(self, token: str | None = None) -> list[dict]:
+    def _fetch_sites(self, token: str | None = None, *,
+                     on_own_sites=None) -> list[dict]:
         """
         Retourne une liste de dicts avec :
             {id, numero, titre, protocole, points: [{nom, lat, lon}, ...]}
 
         Lève ``TokenExpiredError`` (jeton expiré) et les erreurs réseau :
         l'appelant garde alors les points en cache et le dit.
+
+        ``on_own_sites(sites)`` : appelé (sur ce fil) dès que les carrés du
+        compte sont lus, avant l'historique des nuits et les carrés des
+        autres observateurs. Les pages sont lues 4 à la fois, et
+        l'historique est lu pendant que les sites arrivent.
         """
         if token is None:
             token = load_token()
@@ -1033,11 +1176,42 @@ class MapPanel(ctk.CTkFrame):
             # Fallback : à partir des manifests connus dans le workspace courant
             return self._fetch_from_manifests()
 
+        from concurrent.futures import ThreadPoolExecutor
         from vigiechiro_api import VigieChiroClient
         client = VigieChiroClient(token)
         out = []
         import re
-        for raw in client.iter_sites(mine_only=True):
+
+        def _all(path):
+            fetch = getattr(client, "fetch_all_pages", None)
+            if callable(fetch):
+                return fetch(path, page_size=99, workers=4)
+            if path == "/moi/sites":
+                return list(client.iter_sites(mine_only=True))
+            return list(client.iter_participations(mine_only=True))
+
+        def _one(ext_id):
+            try:
+                return ext_id, client.get_site_raw(ext_id)
+            except Exception:
+                return ext_id, None
+
+        pool = ThreadPoolExecutor(max_workers=4)
+        try:
+            return self._fetch_sites_with(
+                client, pool, _all, _one, re, out, on_own_sites)
+        finally:
+            pool.shutdown(wait=False)
+
+    def _fetch_sites_with(self, client, pool, _all, _one, re, out,
+                          on_own_sites) -> list[dict]:
+        # L'historique des nuits (le plus long) part tout de suite, avec les
+        # carrés étrangers déjà connus ; les sites du compte en même temps.
+        parts_future = pool.submit(_all, "/moi/participations")
+        remembered = list(_load_external_site_ids())
+        ext_futures = {ext_id: pool.submit(_one, ext_id)
+                       for ext_id in remembered}
+        for raw in _all("/moi/sites"):
             titre = raw.get("titre") or ""
             m = re.search(r"-(\d{5,6})\s*$", titre)   # n° Tadarida depuis le titre
             out.append({
@@ -1047,6 +1221,11 @@ class MapPanel(ctk.CTkFrame):
                 "points": _points_from_raw(raw),
                 "is_mine": True,
             })
+        if on_own_sites is not None:
+            try:
+                on_own_sites([dict(s) for s in out])
+            except Exception:
+                pass
 
         # Récupère aussi les participations de l'utilisateur pour nourrir
         # les fiches récap au clic sur un marker. Mis en cache indexé
@@ -1055,7 +1234,7 @@ class MapPanel(ctk.CTkFrame):
         # historique côté serveur (mais pas encore dans le registre local).
         by_site: dict[str, list[dict]] = {}
         try:
-            for p in client.iter_participations(mine_only=True):
+            for p in parts_future.result():
                 site_ref = p.get("site")
                 # "site" peut être soit un string (ObjectId) soit un dict
                 # embedded selon l'état de la réponse Eve
@@ -1085,18 +1264,15 @@ class MapPanel(ctk.CTkFrame):
         ext_ids = foreign_square_ids(
             own_ids,
             site_ids_from_participations(flat_parts),
-            _load_external_site_ids())
+            remembered)
 
-        def _one(ext_id):
-            try:
-                return ext_id, client.get_site_raw(ext_id)
-            except Exception:
-                return ext_id, None
-
-        # Un appel par carré, 4 à la fois au lieu de l'un après l'autre.
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            fetched = list(pool.map(_one, ext_ids))
+        # Un appel par carré, 4 à la fois. Les carrés déjà mémorisés sont
+        # partis au début ; un carré devenu le mien n'est pas affiché deux
+        # fois (foreign_square_ids l'écarte).
+        for ext_id in ext_ids:
+            if ext_id not in ext_futures:
+                ext_futures[ext_id] = pool.submit(_one, ext_id)
+        fetched = [ext_futures[ext_id].result() for ext_id in ext_ids]
         for ext_id, raw in fetched:
             if not raw:
                 continue
@@ -2210,7 +2386,7 @@ class MapPanel(ctk.CTkFrame):
                 self.after_cancel(self._autocomplete_after)
             except Exception:
                 pass
-        self._autocomplete_after = self.after(400, self._fetch_suggestions)
+        self._autocomplete_after = self.after(250, self._fetch_suggestions)
 
     def _fetch_suggestions(self):
         query = self.search_var.get().strip()
@@ -2221,7 +2397,7 @@ class MapPanel(ctk.CTkFrame):
 
         def _worker(q):
             try:
-                data = nominatim_search(q, limit=7)
+                data = commune_search(q, limit=7)
             except Exception:
                 data = []
             # Retour UI sur le thread principal
@@ -2268,7 +2444,9 @@ class MapPanel(ctk.CTkFrame):
                 continue
             # Format compact : commune en premier, puis département / pays
             parts = [p.strip() for p in name.split(",")]
-            if len(parts) >= 3:
+            if res.get("short"):
+                short = res["short"]
+            elif len(parts) >= 3:
                 short = f"{parts[0]}  ·  {parts[-3] if len(parts) >= 3 else ''}  ·  {parts[-1].strip()}"
             else:
                 short = name
@@ -2368,7 +2546,7 @@ class MapPanel(ctk.CTkFrame):
 
         def _worker():
             try:
-                data = nominatim_search(query, limit=1)
+                data = commune_search(query, limit=1)
             except Exception as e:
                 msg = f"✗ recherche impossible : {e}"
                 logging.getLogger("chirotool.map").warning(msg)

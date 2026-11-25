@@ -1113,6 +1113,46 @@ class VigieChiroClient:
                 break
             page += 1
 
+    def fetch_all_pages(self, path: str, *, page_size: int = 99,
+                        workers: int = 4,
+                        params: dict | None = None) -> list[dict]:
+        """Toutes les pages d'une liste, les suivantes en parallèle.
+
+        La 1re page donne le total ; les autres sont demandées ``workers``
+        à la fois. 1 500 nuits : 16 pages en 4 vagues au lieu de 30 pages
+        l'une après l'autre. Ordre des éléments conservé. Une page en
+        échec lève l'erreur (pas de liste tronquée sans le dire).
+        """
+        import math
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _page(n: int) -> list[dict]:
+            p = {"max_results": page_size, "page": n}
+            if params:
+                p.update(params)
+            data = self._request("GET", path, params=p)
+            return (data.get("_items") or []) if isinstance(data, dict) else []
+
+        p1 = {"max_results": page_size, "page": 1}
+        if params:
+            p1.update(params)
+        first = self._request("GET", path, params=p1)
+        items = list((first.get("_items") or []) if isinstance(first, dict) else [])
+        meta = (first.get("_meta") or {}) if isinstance(first, dict) else {}
+        try:
+            total = int(meta.get("total") or 0)
+        except (TypeError, ValueError):
+            total = 0
+        if len(items) < page_size or total <= len(items):
+            return items
+        n_pages = min(math.ceil(total / page_size), 500)
+        if n_pages <= 1:
+            return items
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            for chunk in pool.map(_page, range(2, n_pages + 1)):
+                items.extend(chunk)
+        return items
+
     def list_participations(self, page_size: int = 50, mine_only: bool = False) -> list[Participation]:
         return [Participation.from_api(d) for d in self.iter_participations(page_size=page_size, mine_only=mine_only)]
 

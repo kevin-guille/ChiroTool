@@ -8302,6 +8302,174 @@ class TestLot7Activity:
         assert cls._agg_kwargs(panel)["min_tadarida_prob"] == 0.8
 
 
+class TestMapSpeed:
+    """Carte : pages en parallèle, points anticipés, commune officielle."""
+
+    def _paged_client(self, total, page_size=99, delay=0.0, fail_page=None):
+        import threading
+        import time
+        from vigiechiro_api import VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        state = {"active": 0, "peak": 0, "pages": []}
+        lock = threading.Lock()
+
+        def req(method, path, params=None, **kw):
+            n = params["page"]
+            with lock:
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+                state["pages"].append(n)
+            try:
+                time.sleep(delay)
+                if n == fail_page:
+                    raise RuntimeError("page perdue")
+                start = (n - 1) * page_size
+                items = [{"i": i} for i in range(start, min(start + page_size, total))]
+                return {"_items": items, "_meta": {"total": total}}
+            finally:
+                with lock:
+                    state["active"] -= 1
+        c._request = req
+        return c, state
+
+    def test_all_pages_in_order_and_in_parallel(self):
+        c, state = self._paged_client(1500, delay=0.05)
+        items = c.fetch_all_pages("/moi/participations")
+        assert [it["i"] for it in items] == list(range(1500))
+        assert sorted(state["pages"]) == list(range(1, 17))
+        assert state["peak"] > 1                  # pages 2 à 16 en parallèle
+
+    def test_single_page_makes_one_call(self):
+        c, state = self._paged_client(8)
+        assert len(c.fetch_all_pages("/moi/sites")) == 8
+        assert state["pages"] == [1]
+
+    def test_lost_page_is_an_error_not_a_short_list(self):
+        c, _state = self._paged_client(300, fail_page=3)
+        with pytest.raises(RuntimeError):
+            c.fetch_all_pages("/moi/participations")
+
+    def test_own_sites_are_announced_before_history(self, monkeypatch):
+        from types import SimpleNamespace
+        import threading
+        import gui_map
+        monkeypatch.setattr(gui_map, "_load_external_site_ids", lambda: [])
+        release = threading.Event()
+        order = []
+
+        class Client:
+            def __init__(self, token):
+                pass
+
+            def fetch_all_pages(self, path, **kw):
+                if path == "/moi/sites":
+                    return [{"_id": "s1", "titre": "Vigiechiro - Point Fixe-212097",
+                             "localites": []}]
+                release.wait(5)
+                order.append("history")
+                return []
+
+            def get_site_raw(self, sid):
+                return None
+
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", Client)
+        panel = SimpleNamespace(_fetch_from_manifests=lambda: [])
+        panel._fetch_sites_with = lambda *a: gui_map.MapPanel._fetch_sites_with(panel, *a)
+
+        def early(sites):
+            order.append(("own", sites[0]["numero"]))
+            release.set()
+
+        out = gui_map.MapPanel._fetch_sites(panel, "T" * 32, on_own_sites=early)
+        assert order == [("own", "212097"), "history"]
+        assert out[0]["is_mine"]
+
+    def _panel(self, **kw):
+        from types import SimpleNamespace
+        drawn = []
+        panel = SimpleNamespace(
+            _sites_load_seq=3, _sites_cache=[], _site_states_cache={},
+            status_lbl=SimpleNamespace(configure=lambda **k: None))
+        panel._on_sites_loaded = lambda s, recenter=True: (
+            drawn.append(recenter), setattr(panel, "_sites_cache", s))
+        for k, v in kw.items():
+            setattr(panel, k, v)
+        return panel, drawn
+
+    def test_early_points_then_no_second_recenter(self, monkeypatch):
+        import gui_map
+        monkeypatch.setattr(gui_map, "save_sites_cache", lambda *a: None)
+        panel, drawn = self._panel()
+        own = [{"id": "s1", "points": [{"nom": "Z1"}]}]
+        gui_map.MapPanel._on_own_sites_early(panel, own, 3)
+        full = own + [{"id": "s2", "points": [{"nom": "A1"}]}]
+        gui_map.MapPanel._on_sites_refreshed(panel, full, True, seq=3, token="T")
+        assert drawn == [True, False]
+
+    def test_early_points_ignored_when_outdated_or_already_shown(self):
+        import gui_map
+        panel, drawn = self._panel()
+        gui_map.MapPanel._on_own_sites_early(panel, [{"id": "s1", "points": []}], 2)
+        panel._sites_cache = [{"id": "cache", "points": []}]
+        gui_map.MapPanel._on_own_sites_early(panel, [{"id": "s1", "points": []}], 3)
+        assert drawn == []
+
+    class _GeoResp:
+        def __init__(self, data, status=200):
+            self._data, self.status_code = data, status
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return self._data
+
+    def test_commune_search_uses_the_official_service(self, monkeypatch):
+        import gui_map
+        seen = []
+
+        class S:
+            def get(self, url, params=None, timeout=None):
+                seen.append(dict(params))
+                return TestMapSpeed._GeoResp([{
+                    "nom": "Pouilly-sur-Saône", "codesPostaux": ["21250"],
+                    "centre": {"coordinates": [5.1231, 47.01]},
+                    "departement": {"code": "21", "nom": "Côte-d'Or"}}])
+        monkeypatch.setattr(gui_map, "_geo_session", lambda: S())
+        monkeypatch.setattr(gui_map, "_nominatim_cache", {})
+        monkeypatch.setattr(gui_map, "nominatim_search",
+                            lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+        res = gui_map.commune_search("Pouilly sur Saône")
+        assert res[0]["lat"] == "47.01" and res[0]["lon"] == "5.1231"
+        assert res[0]["short"] == "Pouilly-sur-Saône  ·  21250  ·  Côte-d'Or (21)"
+        gui_map.commune_search("21 250")
+        assert seen[-1]["codePostal"] == "21250" and "nom" not in seen[-1]
+
+    def test_commune_search_falls_back_on_nominatim(self, monkeypatch):
+        import gui_map
+
+        class S:
+            def get(self, url, params=None, timeout=None):
+                return TestMapSpeed._GeoResp([], status=503)
+        monkeypatch.setattr(gui_map, "_geo_session", lambda: S())
+        monkeypatch.setattr(gui_map, "_nominatim_cache", {})
+        monkeypatch.setattr(gui_map, "nominatim_search",
+                            lambda q, limit=7: [{"display_name": "Lieu-dit, X",
+                                                 "lat": "1", "lon": "2"}])
+        assert gui_map.commune_search("Lieu-dit")[0]["display_name"] == "Lieu-dit, X"
+
+    def test_reverse_commune_official_first(self, monkeypatch):
+        import gui_map
+
+        class S:
+            def get(self, url, params=None, timeout=None):
+                return TestMapSpeed._GeoResp([{"nom": "Dijon"}])
+        monkeypatch.setattr(gui_map, "_geo_session", lambda: S())
+        monkeypatch.setattr(gui_map, "_reverse_cache", {})
+        assert gui_map.reverse_commune(47.32, 5.04) == "Dijon"
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

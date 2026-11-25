@@ -243,6 +243,8 @@ Schéma inchangé (version 3), pas de migration.
 | Sites | `map_sites_cache.json`, lié à l'empreinte du jeton (le jeton n'est pas écrit), 30 jours. Affichage immédiat, actualisation en fond (`_on_sites_refreshed`, sans recentrer). Carrés étrangers : 4 appels à la fois. Jeton expiré : message, points en cache gardés. Point créé : `add_point_to_sites`, puis actualisation. |
 | Choix de point | `_pick_center` : le filtre 5 km survit aux redessins. Commune lue seulement si déjà en cache (pas d'appel Nominatim sur le fil de l'interface). |
 | Zoom | Une seule boucle `_check_zoom` (`_zoom_watch_on`). |
+| Commune | `commune_search` : geo.api.gouv.fr (`nom` ou `codePostal`, `boost=population`), secours `nominatim_search`. `reverse_commune` : même ordre. Même format de résultat, clé `short` en plus. |
+| Pages | `VigieChiroClient.fetch_all_pages` : page 1, puis pages 2 à N par 4 fils, ordre gardé, une page en échec lève. `_fetch_sites` : `/moi/participations` et les carrés étrangers mémorisés partent avec `/moi/sites` ; `on_own_sites` dessine les carrés du compte quand rien n'est affiché (`_on_own_sites_early`, jamais écrit dans le cache, pas de second recentrage). Pas de préchargement de tuiles : la politique OSM l'interdit. |
 
 2e relecture (25 novembre 2026) : erreur HTTP ou contenu illisible, la
 tuile ancienne du disque est servie ; 429 et 5xx ne sont pas mémorisés.
