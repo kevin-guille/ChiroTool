@@ -204,6 +204,16 @@ la correction proposée. Une nuit cohérente ne voit aucune différence.
 | Fermeture | Fermer pendant un traitement nomme les traitements, puis arrête le processus (`os._exit`) après la libération du verrou. Les erreurs Tk (`report_callback_exception`) vont au journal. |
 | Exceptions | Une lambda lancée après un `except … as e` ne lit plus `e` (effacé en fin de bloc). Un test parcourt le code. |
 
+### 0.13 Lot 3 : Vérifier / Réparer (non publié, 25 novembre 2026)
+
+| Sujet | Règle |
+|---|---|
+| Nuit seulement préparée | `participation_id_for_session` (manifest, sinon nom du tableur). Sans identifiant : la fenêtre explique « pas encore envoyée, ☁ Upload », sans diagnostic réseau. `diagnose_and_repair_session` rend `not_uploaded`, sans lire les WAV ni appeler le portail. |
+| Diagnostic | `apply=False` n'écrit ni disque, ni registre, ni portail. La sonde 409 (POST puis DELETE d'une fiche) est reportée (`probe_deferred`) : lancer l'analyse est proposé sous condition, la sonde tourne à l'application, et `trigger_compute` reste interdit si elle ne confirme pas. |
+| Nuit TERMINE / FINI | Rapport : serveur « non listé », couverture « non comparée ». Le drapeau « uploadé » proposé ne se présente pas comme une couverture vérifiée. |
+| Drapeau analysé | `record_action("fetch_observations", ok)` pose `flags.analyzed`. Le rapport compte un tableur présent comme nuit analysée. |
+| Registre | Une lecture d'état en échec n'écrit ni `api_etat` vide ni `last_api_sync_at`. |
+
 ---
 
 ## 0. Décisions actées
@@ -680,6 +690,7 @@ Le tutoriel **ne décrit pas** les features non livrées comme déjà disponible
 | 2026-10-26 | issues | Réponses postées sur #12 à #19. Fermées : #12, #14, #15, #16, #17, #18, #19. #13 reste ouverte. #16 fermée sans relancer la nuit du 12 août 2026 (carré 430827, Z1, passage 2). |
 | 2026-11-25 | lot 1 | §0.11 : la méta suit les fichiers (Préparer, Upload, formulaire), carré « 4 » refusé (issue #21). Non publié. |
 | 2026-11-25 | lot 2 | §0.12 : erreurs affichées et journalisées, arrière-plan selon la phase, bilan du lot, fermeture réelle. Non publié. |
+| 2026-11-25 | lot 3 | §0.13 : Vérifier / Réparer sur une nuit préparée, diagnostic sans écriture (sonde reportée), rapport d'une nuit analysée, drapeau analysé, état portail conservé. Non publié. |
 
 ---
 

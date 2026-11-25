@@ -137,6 +137,11 @@ on propose de reprendre la méta des fichiers (`align_manifest_on_files`).
 Dans le formulaire, le champ saisi gagne sur un point retenu
 (`selection_matches_fields`). Un carré de moins de 5 chiffres est refusé.
 
+Vérifier / Réparer (SPEC §0.13) : le diagnostic (`apply=False`) n'écrit
+rien, portail compris. La sonde 409 n'a lieu qu'à l'application. Une nuit
+sans participation n'est pas une panne : renvoyer vers Upload. Ne pas
+écrire un `api_etat` vide dans le registre.
+
 Fenêtre de suivi (SPEC §0.12) : un worker n'appelle jamais Tk, il passe
 par `log` et `update_progress`. Toute erreur d'une phase est rendue dans
 `error` ou `errors` : la fenêtre l'affiche et l'écrit dans `chirotool.log`.

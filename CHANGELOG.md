@@ -71,6 +71,22 @@ Sur `main`, pas dans l'exe 0.8.5.
   traitements en cours, et la fermeture les arrête vraiment (le
   processus ne continue plus sans fenêtre). Les écritures restent
   atomiques, l'envoi reprend au lancement suivant.
+- **Vérifier / Réparer sur une nuit seulement préparée** (test terrain du
+  2026-11-23) : le bouton explique que la nuit n'est pas encore envoyée
+  et renvoie vers ☁ Upload, au lieu de finir sur « ID participation
+  manquant ». Les WAV ne sont plus listés tant qu'aucune participation
+  n'est connue.
+- **Diagnostic sans écriture** : la vérification « déjà enregistré »
+  (une fiche créée puis supprimée sur le portail) ne tourne plus pendant
+  le diagnostic. Lancer l'analyse reste proposé : la vérification se fait
+  après confirmation, et rien n'est lancé si elle ne confirme pas.
+- **Rapport de Vérifier / Réparer** : une nuit déjà analysée affiche
+  « non listé, non comparée » au lieu de « Serveur : 0 fichier » et
+  « 100 % (listing OK) ». Le drapeau « uploadé » d'une telle nuit n'est
+  plus présenté comme une couverture vérifiée. Un tableur présent compte
+  comme nuit analysée, et le drapeau « analysé » est posé quand le
+  tableur est récupéré. Une lecture d'état en échec n'efface plus l'état
+  portail connu dans le registre.
 - **Messages perdus** : cinq erreurs (ajout de point, carte, recherche de
   commune, téléchargement depuis le Registre, vérification de mise à
   jour) ne disparaissaient plus en silence. L'ajout de point ne reste

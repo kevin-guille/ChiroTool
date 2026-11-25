@@ -166,7 +166,10 @@ class Manifest:
                 self.flags["te10_done"] = True
             elif action_type == "upload":
                 self.flags["uploaded"] = True
-            elif action_type == "analyze":
+            elif action_type in ("analyze", "fetch_observations"):
+                # Tableur d'observations récupéré = nuit analysée. Aucune
+                # action « analyze » n'était jamais enregistrée : le drapeau
+                # restait faux (« analyzed=· » dans Vérifier / Réparer).
                 self.flags["analyzed"] = True
             elif action_type == "cleanup":
                 self.flags["cleaned"] = True

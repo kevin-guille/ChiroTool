@@ -1777,6 +1777,10 @@ class ChiroToolApp(ctk.CTk):
                 "Vigie-Chiro pour cette nuit uniquement. Diagnostic d'abord, "
                 "puis confirmation avant toute modification."
             )
+            if not has_part and not s.has_observations_xlsx:
+                repair_tip = (
+                    "Cette nuit n'est pas encore envoyée : Vérifier / Réparer "
+                    "sert après l'Upload (coupure, tableur manquant).")
             if pending:
                 repair_tip = (
                     "⏳ Participation connue mais xlsx absent : diagnostique "
@@ -2169,6 +2173,19 @@ class ChiroToolApp(ctk.CTk):
         Une seule nuit. Aucune modification tant que l'utilisateur n'a pas
         confirmé explicitement les actions dangereuses (trigger, fetch).
         """
+        # Nuit seulement préparée : rien à comparer avec le portail. Le
+        # diagnostic finissait sur « ID participation manquant ».
+        from repair import participation_id_for_session
+        if not participation_id_for_session(s.path):
+            messagebox.showinfo(
+                "Nuit pas encore envoyée",
+                f"Session : {s.name}\n\n"
+                "Cette nuit a été préparée, mais elle n'a pas encore de "
+                "participation sur Vigie-Chiro. Il n'y a rien à vérifier "
+                "côté portail.\n\n"
+                "Étape suivante : ☁ Upload. Vérifier / Réparer sert ensuite, "
+                "par exemple après une coupure pendant l'envoi.")
+            return
         token = load_token()
         if not token:
             if messagebox.askyesno(
@@ -2253,7 +2270,13 @@ class ChiroToolApp(ctk.CTk):
         n_loc = diag.get("local_wav_count", 0)
         n_srv = diag.get("server_wav_count", 0)
         etat = diag.get("traitement_etat") or "(vide)"
-        if (not diag.get("listing_ok", True)
+        if diag.get("coverage_skipped"):
+            cov = ("non comparée : la nuit est déjà analysée sur le portail, "
+                   "le tableur suffit")
+        elif diag.get("probe_deferred"):
+            cov = (f"le portail ne liste pas les {n_loc} WAV de Data_k\n"
+                   "  → vérification à l'application, avant toute analyse")
+        elif (not diag.get("listing_ok", True)
                 and diag.get("files_registered")):
             cov = (
                 f"le portail n'arrive pas à lister les fichiers, mais "
@@ -2335,10 +2358,17 @@ class ChiroToolApp(ctk.CTk):
             allow_sync_meta = bool(allowed_meta_changes)
 
         if "set_uploaded_true" in suggested:
+            # Nuit déjà analysée : les WAV n'ont pas été comparés, on ne
+            # peut pas dire qu'ils sont « tous présents ».
+            why = (
+                "Le portail indique cette nuit déjà analysée"
+                if diag.get("coverage_skipped") else
+                "Tous les WAV de Data_k/ sont présents sur le serveur"
+            )
             if messagebox.askyesno(
                 "Aligner le flag « uploadé » ?",
-                "Tous les WAV de Data_k/ sont présents sur le serveur, mais le "
-                "manifest local n'a pas le flag « uploadé ».\n\n"
+                f"{why}, mais le manifest local n'a pas le flag "
+                "« uploadé ».\n\n"
                 "Mettre à jour le flag (et le registre) pour cette nuit ?",
                 default=messagebox.YES,
             ):
@@ -2373,7 +2403,18 @@ class ChiroToolApp(ctk.CTk):
 
         if "trigger_compute" in suggested:
             # Double confirmation, défaut Non (action serveur coûteuse)
-            if diag.get("files_registered") and not diag.get("listing_ok", True):
+            if diag.get("probe_deferred"):
+                trigger_msg = (
+                    "Le portail ne liste pas les fichiers de cette nuit.\n\n"
+                    "Si tu acceptes, ChiroTool vérifie d'abord sur quelques "
+                    "noms que les WAV de Data_k sont déjà enregistrés (une "
+                    "fiche est créée puis supprimée sur le portail).\n"
+                    "  • Confirmé : l'analyse Tadarida est lancée.\n"
+                    "  • Pas confirmé : rien n'est lancé. Reprends l'envoi "
+                    "avec ☁ Upload.\n\n"
+                    "Vérifier puis lancer l'analyse ?"
+                )
+            elif diag.get("files_registered") and not diag.get("listing_ok", True):
                 trigger_msg = (
                     "ChiroTool n'arrive pas à lister les fichiers sur le "
                     "portail, mais tes WAV Data_k sont déjà enregistrés "

@@ -34,7 +34,9 @@ Garde-fous
 - Jamais de ``trigger_compute`` si des WAV locaux manquent sur le serveur.
 - ``set_uploaded_true`` uniquement si couverture **100 %** (et listing OK).
 - Trigger uniquement si ``allow_trigger`` **et** ``confirm_trigger``.
-- Dry-run (``apply=False``) ne touche ni disque ni registry.
+- Dry-run (``apply=False``) ne touche ni disque, ni registry, ni portail :
+  la sonde « déjà enregistré » (POST puis DELETE d'une fiche) n'est lancée
+  qu'à l'application, après confirmation.
 - Toute mutation est journalisée via ``manifest.record_action`` (type
   ``repair`` / ``resync_state``).
 """
@@ -367,6 +369,10 @@ class RepairReport:
     notes: list[str] = field(default_factory=list)
     apply: bool = False
     dry_run: bool = True
+    # Nuit jamais envoyée : ni participation dans le manifest, ni tableur.
+    not_uploaded: bool = False
+    # Diagnostic : la sonde serveur est reportée à l'application.
+    probe_deferred: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -424,6 +430,26 @@ def meta_confirm_groups(changes: list[str] | None) -> list[tuple[str, list[str],
     return out
 
 
+def participation_id_for_session(session: Path | str) -> str | None:
+    """Identifiant de participation de la nuit, sans réseau.
+
+    Manifest d'abord, sinon nom du tableur d'observations. None : la nuit
+    n'a jamais été envoyée (seulement préparée).
+    """
+    session = resolve_session_root(Path(session))
+    try:
+        m = Manifest.load(session)
+        pid = (m.meta or {}).get("vigiechiro_participation_id") if m else None
+        if pid:
+            return str(pid)
+    except Exception:
+        pass
+    xlsx = find_local_observations_xlsx(session)
+    if xlsx is not None:
+        return participation_id_from_observations_name(xlsx.name)
+    return None
+
+
 def action_label(action: str) -> str:
     """Libellé humain d'une action de repair (GUI / logs)."""
     return ACTION_LABELS.get(action, action)
@@ -441,13 +467,38 @@ def format_repair_report(report: dict[str, Any] | RepairReport) -> str:
     lines.append(f"Session          : {r.get('session') or '-'}")
     lines.append(f"Participation ID : {r.get('participation_id') or '(absente)'}")
     lines.append("")
+    if r.get("not_uploaded"):
+        lines.append("── Nuit pas encore envoyée ──")
+        lines.append(
+            "  Aucune participation Vigie-Chiro pour cette nuit. Elle a été "
+            "préparée, pas envoyée.")
+        lines.append("  → Action : ☁ Upload. Vérifier / Réparer sert ensuite.")
+        lines.append("")
+        lines.append("── Disque local ──")
+        lines.append(
+            "  xlsx observations : "
+            + ("présent" if r.get("has_xlsx") else "absent"))
+        mode = ("dry-run (aucune modification)" if r.get("dry_run", True)
+                else "apply")
+        lines.append("")
+        lines.append(f"Mode : {mode}")
+        return "\n".join(lines)
     lines.append("── Couverture WAV (Data_k ↔ serveur) ──")
     lines.append(f"  Local  (Data_k) : {r.get('local_wav_count', 0)} fichier(s)")
-    lines.append(f"  Serveur         : {r.get('server_wav_count', 0)} fichier(s)")
+    if r.get("coverage_skipped"):
+        # Nuit déjà analysée : le listing serveur n'est pas lu. Afficher
+        # « Serveur : 0 » et « 100 % » à côté était contradictoire.
+        lines.append("  Serveur         : non listé (nuit déjà analysée)")
+        lines.append("  Couverture      : non comparée, le tableur suffit")
+    else:
+        lines.append(
+            f"  Serveur         : {r.get('server_wav_count', 0)} fichier(s)")
     listing_ok = r.get("listing_ok", True)
     files_registered = bool(r.get("files_registered"))
     via = r.get("registration_via") or ""
-    if not listing_ok and files_registered:
+    if r.get("coverage_skipped"):
+        cov = None
+    elif not listing_ok and files_registered:
         cov = "portail : listing indisponible, fichiers déjà enregistrés (code 409)"
         list_ok = (
             "listing KO, enregistrement confirmé"
@@ -462,7 +513,12 @@ def format_repair_report(report: dict[str, Any] | RepairReport) -> str:
     else:
         cov = "✗ incomplète (locaux absents du serveur)"
         list_ok = "OK"
-    lines.append(f"  Couverture      : {cov}  (listing {list_ok})")
+    if cov is not None:
+        lines.append(f"  Couverture      : {cov}  (listing {list_ok})")
+    if r.get("probe_deferred"):
+        lines.append(
+            "  À l'application : vérification sur quelques noms que les WAV "
+            "sont déjà enregistrés, avant tout lancement de l'analyse.")
     if files_registered and not listing_ok:
         lines.append(
             "  Enregistrement  : les WAV Data_k sont déjà connus de cette "
@@ -650,12 +706,14 @@ def diagnose_and_repair_session(
         "cleaned": bool(flags.get("cleaned")),
     }
 
-    # -- Tableur et noms locaux (pas d'appel réseau) ------------------------
+    # -- Tableur (pas d'appel réseau) ---------------------------------------
     xlsx = find_local_observations_xlsx(session)
-    local_wavs = list_local_data_k_wavs(session)
-    report.local_wav_count = len(local_wavs)
     report.has_xlsx = xlsx is not None
     report.xlsx_path = str(xlsx) if xlsx else None
+    if report.has_xlsx:
+        # Un tableur d'observations présent = nuit analysée, même si le
+        # drapeau du manifest date d'avant sa pose (récupération).
+        report.local_flags["analyzed"] = True
 
     part_id = (m.meta or {}).get("vigiechiro_participation_id")
     recovered_pid_from_xlsx = False
@@ -674,9 +732,12 @@ def diagnose_and_repair_session(
             pass
 
     if not report.participation_id:
+        # Nuit seulement préparée : ce n'est pas une panne. Pas de lecture
+        # des WAV, pas d'appel au portail.
+        report.not_uploaded = True
         report.errors.append(
-            "pas d'ID participation dans le manifest "
-            "(meta.vigiechiro_participation_id manquant)"
+            "aucune participation pour cette nuit : elle n'a pas encore "
+            "été envoyée (☁ Upload)"
         )
         report.suggested_actions = suggest_actions(
             coverage_ok=False,
@@ -698,6 +759,10 @@ def diagnose_and_repair_session(
                 "Créer/reprendre une participation via Upload avant réparation."
             )
         return report.to_dict()
+
+    # -- Noms locaux (une fois la participation connue) ---------------------
+    local_wavs = list_local_data_k_wavs(session)
+    report.local_wav_count = len(local_wavs)
 
     # -- Client API --------------------------------------------------------
     api = client
@@ -815,7 +880,17 @@ def diagnose_and_repair_session(
         and not report.has_xlsx
     )
     probe_fn = getattr(api, "probe_titre_registered", None)
-    if need_probe and callable(probe_fn):
+    if need_probe and callable(probe_fn) and not apply:
+        # La sonde crée puis supprime une fiche sur le portail : ce n'est
+        # pas un diagnostic sans modification. Elle attend la confirmation.
+        report.probe_deferred = True
+        report.notes.append(
+            "Le portail ne liste pas les fichiers de cette nuit. À "
+            "l'application, ChiroTool vérifie sur quelques noms qu'ils sont "
+            "déjà enregistrés (fiche créée puis supprimée) avant de lancer "
+            "l'analyse. Sinon, rien n'est lancé : reprends l'Upload."
+        )
+    elif need_probe and callable(probe_fn):
         sample = pick_probe_names(local_wavs, 5)
         probe_hits: list[str] = []
         for name in sample:
@@ -904,17 +979,33 @@ def diagnose_and_repair_session(
         report.notes.append(f"comparaison métadonnées : {e}")
 
     # -- Suggestions -------------------------------------------------------
-    report.suggested_actions = suggest_actions(
-        coverage_ok=report.coverage_ok,
-        listing_ok=report.listing_ok,
-        missing_on_server=report.missing_on_server,
-        traitement_etat=etat,
-        has_xlsx=report.has_xlsx,
-        flag_uploaded=report.local_flags["uploaded"],
-        has_participation_id=True,
-        files_registered=report.files_registered,
-        meta_needs_sync=meta_needs_sync,
-    )
+    if report.probe_deferred:
+        # Proposition conditionnelle : comme si la sonde confirmait. À
+        # l'application, la sonde tourne vraiment, et l'analyse n'est
+        # lancée que si les fichiers sont confirmés (garde plus bas).
+        report.suggested_actions = suggest_actions(
+            coverage_ok=False,
+            listing_ok=False,
+            missing_on_server=[],
+            traitement_etat=etat,
+            has_xlsx=report.has_xlsx,
+            flag_uploaded=report.local_flags["uploaded"],
+            has_participation_id=True,
+            files_registered=True,
+            meta_needs_sync=meta_needs_sync,
+        )
+    else:
+        report.suggested_actions = suggest_actions(
+            coverage_ok=report.coverage_ok,
+            listing_ok=report.listing_ok,
+            missing_on_server=report.missing_on_server,
+            traitement_etat=etat,
+            has_xlsx=report.has_xlsx,
+            flag_uploaded=report.local_flags["uploaded"],
+            has_participation_id=True,
+            files_registered=report.files_registered,
+            meta_needs_sync=meta_needs_sync,
+        )
 
     if not apply:
         report.notes.append("dry-run : aucune modification (apply=False).")
@@ -952,7 +1043,12 @@ def diagnose_and_repair_session(
                         "server_wav_count": report.server_wav_count,
                         "traitement_etat": etat,
                     },
-                    notes="alignement flag uploaded (couverture 100 %)",
+                    notes=(
+                        "alignement flag uploaded (nuit déjà analysée sur "
+                        "le portail, WAV non comparés)"
+                        if report.coverage_skipped else
+                        "alignement flag uploaded (couverture 100 %)"
+                    ),
                     tool_version=TOOL_VERSION,
                 )
                 # record_action("repair") ne pose pas de flag dédié — OK
@@ -1162,10 +1258,12 @@ def diagnose_and_repair_session(
     # --- Registry ciblé (pas de pull multi-nuits) -------------------------
     if registry is not None:
         sid = registry_session_id or session.name
-        fields: dict[str, Any] = {
-            "api_etat": etat or "",
-            "last_api_sync_at": _now_iso(),
-        }
+        fields: dict[str, Any] = {}
+        if etat:
+            # Lecture d'état en échec (réseau) : etat vide. On garde alors
+            # l'état portail déjà connu au lieu de l'effacer.
+            fields["api_etat"] = etat
+            fields["last_api_sync_at"] = _now_iso()
         if report.participation_id:
             fields["vigiechiro_participation_id"] = report.participation_id
         if report.local_flags.get("uploaded") or ACTION_SET_UPLOADED in report.applied_actions:
@@ -1182,9 +1280,12 @@ def diagnose_and_repair_session(
                 existing = registry.get_session(sid)
             except Exception:
                 existing = None
-            if existing is not None:
+            if existing is not None and fields:
                 registry.update_fields(sid, fields)
                 report.notes.append(f"registry mis à jour (id={sid}).")
+            elif existing is not None:
+                report.notes.append(
+                    f"registry : rien à mettre à jour (id={sid}).")
             else:
                 report.notes.append(
                     f"registry : session id={sid!r} absente, update ignoré."

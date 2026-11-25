@@ -4267,7 +4267,11 @@ class TestDiagnoseAndRepairSession:
         assert client.trigger_calls == 0
 
     def test_empty_listing_409_probe_suggests_trigger(self, tmp_path):
-        """GET /fichiers vide + sonde 409 → lancer Tadarida, pas re-upload."""
+        """GET /fichiers vide → lancer Tadarida est proposé, pas un re-upload.
+
+        Lot 3 : le diagnostic ne sonde plus le portail (la sonde crée puis
+        supprime une fiche). Elle est reportée à l'application.
+        """
         from repair import (
             diagnose_and_repair_session, ACTION_TRIGGER, ACTION_RESUME_UPLOAD,
         )
@@ -4277,13 +4281,43 @@ class TestDiagnoseAndRepairSession:
         report = diagnose_and_repair_session(
             session, apply=False, client=client,
         )
+        assert client.probe_calls == []
+        assert report["probe_deferred"] is True
+        assert ACTION_TRIGGER in report["suggested_actions"]
+        assert ACTION_RESUME_UPLOAD not in report["suggested_actions"]
+        assert client.trigger_calls == 0
+
+    def test_empty_listing_409_probe_runs_at_apply(self, tmp_path):
+        """À l'application, la sonde confirme l'enregistrement (code 409)."""
+        from repair import diagnose_and_repair_session, ACTION_TRIGGER
+        wavs = [f"f{i}.wav" for i in range(12)]
+        session = _session_with_manifest(tmp_path, wavs=wavs, flags={})
+        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        report = diagnose_and_repair_session(
+            session, apply=True, client=client,
+        )
         assert client.probe_calls
+        assert report["probe_deferred"] is False
         assert report["files_registered"] is True
         assert report["registration_via"] == "409_probe"
         assert report["listing_ok"] is False
         assert ACTION_TRIGGER in report["suggested_actions"]
-        assert ACTION_RESUME_UPLOAD not in report["suggested_actions"]
         assert report["missing_on_server"] == []
+        # Pas confirmé par l'utilisateur : rien n'est lancé.
+        assert client.trigger_calls == 0
+
+    def test_probe_absent_at_apply_does_not_trigger(self, tmp_path):
+        from repair import diagnose_and_repair_session
+        session = _session_with_manifest(
+            tmp_path, wavs=[f"f{i}.wav" for i in range(6)], flags={})
+        client = _FakeRepairClient(etat="", files=[], probe_result="absent")
+        report = diagnose_and_repair_session(
+            session, apply=True, client=client,
+            allow_trigger=True, confirm_trigger=True,
+        )
+        assert client.probe_calls
+        assert client.trigger_calls == 0
+        assert any("Reprends l'upload" in n for n in report["notes"])
 
     def test_empty_listing_409_probe_apply_trigger(self, tmp_path):
         from repair import diagnose_and_repair_session
@@ -7003,6 +7037,124 @@ class TestExceptionMessagesAreKept:
                     if h.name in names and h.name not in params:
                         bad.append(f"{f.name}:{n.lineno}")
         assert bad == []
+
+
+class TestRepairLot3:
+    """Lot 3 : Vérifier / Réparer sur une nuit préparée, diagnostic sans
+    écriture, état portail conservé, drapeau analysé."""
+
+    def _prepared_only(self, tmp_path):
+        from manifest import Manifest
+        session = tmp_path / "20260624_site130286_Z5_Pass2_enr23"
+        (session / "Data_k").mkdir(parents=True)
+        for i in range(3):
+            (session / "Data_k" / f"f{i}.wav").write_bytes(b"RIFF")
+        m = Manifest.load_or_create(session)
+        m.set_meta(n_site_tadarida="130286", n_point_fixe="Z5")
+        m.record_action("rename")
+        m.record_action("te10")
+        m.save(session)
+        return session
+
+    def test_participation_id_for_session(self, tmp_path):
+        from manifest import Manifest
+        from repair import participation_id_for_session
+        session = self._prepared_only(tmp_path)
+        assert participation_id_for_session(session) is None
+        (session / "participation-fromxlsx-observations.xlsx").write_bytes(b"PK")
+        assert participation_id_for_session(session) == "fromxlsx"
+        m = Manifest.load(session)
+        m.set_meta(vigiechiro_participation_id="frommanifest")
+        m.save(session)
+        assert participation_id_for_session(session) == "frommanifest"
+        assert participation_id_for_session(session / "Data_k") == "frommanifest"
+
+    def test_prepared_only_night_is_not_a_failure(self, tmp_path):
+        from repair import (
+            ACTION_NOOP, diagnose_and_repair_session, format_repair_report,
+        )
+        session = self._prepared_only(tmp_path)
+        client = _FakeRepairClient(etat="", files=[])
+        report = diagnose_and_repair_session(
+            session, apply=False, client=client)
+        assert report["not_uploaded"] is True
+        assert report["suggested_actions"] == [ACTION_NOOP]
+        # Ni portail, ni lecture des WAV pour une nuit jamais envoyée.
+        assert client.list_calls == 0 and client.probe_calls == []
+        assert report["local_wav_count"] == 0
+        text = format_repair_report(report)
+        assert "Nuit pas encore envoyée" in text
+        assert "☁ Upload" in text
+        assert "Couverture" not in text
+        assert "meta.vigiechiro_participation_id" not in text
+
+    def test_finished_night_coverage_is_not_claimed(self, tmp_path):
+        from repair import diagnose_and_repair_session, format_repair_report
+        session = _session_with_manifest(
+            tmp_path, wavs=["a.wav", "b.wav"], flags={"uploaded": True},
+            xlsx=True)
+        client = _FakeRepairClient(etat="FINI", files=[])
+        report = diagnose_and_repair_session(
+            session, apply=False, client=client)
+        text = format_repair_report(report)
+        assert "non listé (nuit déjà analysée)" in text
+        assert "non comparée" in text
+        assert "100 %" not in text
+        assert "Serveur         : 0" not in text
+
+    def test_xlsx_present_shows_analyzed(self, tmp_path):
+        from repair import diagnose_and_repair_session
+        session = _session_with_manifest(
+            tmp_path, wavs=["a.wav"], flags={}, xlsx=True)
+        report = diagnose_and_repair_session(
+            session, apply=False, client=_FakeRepairClient(etat="FINI"))
+        assert report["local_flags"]["analyzed"] is True
+
+    def test_status_failure_keeps_known_portal_state(self, tmp_path):
+        from registry import Registry
+        from repair import diagnose_and_repair_session
+        workspace = tmp_path / "ws"
+        workspace.mkdir()
+        session = _session_with_manifest(
+            tmp_path, wavs=["a.wav"], flags={"uploaded": True}, xlsx=True)
+        reg = Registry(workspace)
+        try:
+            reg.upsert_session({
+                "id": session.name, "path": str(session),
+                "canonical_name": session.name, "uploaded": 1, "analyzed": 1,
+                "api_etat": "TERMINE", "last_api_sync_at": "2026-11-01T10:00:00",
+            })
+            client = _FakeRepairClient(etat="TERMINE", files=["a.wav"],
+                                       fail_status=True)
+            diagnose_and_repair_session(
+                session, apply=True, client=client, registry=reg)
+            row = reg.get_session(session.name)
+            assert row["api_etat"] == "TERMINE"
+            assert row["last_api_sync_at"] == "2026-11-01T10:00:00"
+        finally:
+            reg.close()
+
+    def test_finished_night_flag_note_does_not_claim_coverage(self, tmp_path):
+        from manifest import Manifest
+        from repair import diagnose_and_repair_session
+        session = _session_with_manifest(
+            tmp_path, wavs=["a.wav"], flags={"uploaded": False}, xlsx=True)
+        report = diagnose_and_repair_session(
+            session, apply=True, client=_FakeRepairClient(etat="FINI"))
+        assert "set_uploaded_true" in report["applied_actions"]
+        notes = [a.notes for a in Manifest.load(session).actions
+                 if a.type == "repair"]
+        assert any("non comparés" in (n or "") for n in notes)
+        assert not any("100 %" in (n or "") for n in notes)
+
+    def test_fetch_sets_the_analyzed_flag(self):
+        from manifest import Manifest
+        m = Manifest()
+        m.record_action("fetch_observations", status="error")
+        assert m.flags["analyzed"] is False
+        m.record_action("fetch_observations", status="ok")
+        assert m.flags["analyzed"] is True
+        assert m.is_done("analyze")
 
 
 class TestPrepActionLines:
