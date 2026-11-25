@@ -5,7 +5,10 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 ## [Non publié]
 
-Sur `main`, pas dans l'exe 0.8.5.
+Sur `main`, pas dans l'exe 0.8.5. Build de test local `0.8.6-rc.1`
+(2026-11-25, `dist/0.8.6-rc.1/ChiroTool.exe`, 37677094 octets, SHA-256
+`E7499DD4A6257C562A5557DE7079790B84FFA1604839D759C2AC3D1A57D0F549`),
+non publié, sans tag.
 
 ### Nuits commencées avec la 0.8.5
 
