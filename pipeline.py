@@ -72,7 +72,8 @@ from verify import verify_cleanup, verify_rename, verify_te10
 # Même ensemble que repair._ETAT_NO_RETRIGGER : une reprise d'upload ne
 # relance pas Tadarida si le serveur a déjà un job (évite double analyse / 429).
 _ETAT_NO_RETRIGGER = frozenset({
-    "PLANIFIE", "EN_COURS", "TERMINE", "FINI",
+    # RETRY : le serveur relancera lui-même le traitement.
+    "PLANIFIE", "EN_COURS", "RETRY", "TERMINE", "FINI",
 })
 
 
@@ -209,6 +210,36 @@ def _find_existing_participation(client, *, site_id: str, point: str,
     except Exception:
         return None
 
+    def _same_night(p) -> bool:
+        p_point = str(p.get("point") or "").upper().strip()
+        p_date = str(p.get("date_debut") or "")[:10]
+        return p_point == point_norm and p_date == target_day
+
+    # 1. Participations du carré seulement (quelques pages au plus), au
+    # lieu de tout le compte : 16 pages pour 1 500 nuits. On ne garde que
+    # celles du compte du jeton.
+    my_id = None
+    try:
+        me = client.me()
+        my_id = str((me or {}).get("_id") or "") or None
+    except Exception:
+        my_id = None
+    site_iter = getattr(client, "iter_site_participations", None)
+    if my_id and callable(site_iter):
+        try:
+            for p in site_iter(site_id):
+                obs = p.get("observateur")
+                obs_id = obs.get("_id") if isinstance(obs, dict) \
+                    else str(obs or "")
+                if str(obs_id) != my_id:
+                    continue
+                if _same_night(p):
+                    return p
+            return None
+        except Exception:
+            pass   # route absente ou refusée : parcours du compte
+
+    # 2. Parcours de toutes les participations du compte.
     try:
         for p in client.iter_participations(mine_only=True):
             # site peut être un ObjectId string ou un embedded dict
@@ -217,13 +248,8 @@ def _find_existing_participation(client, *, site_id: str, point: str,
                 else str(site_ref or "")
             if p_site_id != site_id:
                 continue
-            p_point = str(p.get("point") or "").upper().strip()
-            if p_point != point_norm:
-                continue
-            p_date = str(p.get("date_debut") or "")[:10]
-            if p_date != target_day:
-                continue
-            return p
+            if _same_night(p):
+                return p
     except Exception:
         return None
     return None
@@ -1035,15 +1061,38 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                     "step": "sync_participation_fields", "warning": str(e),
                 })
         else:
-            part = client.create_participation(
-                site_id,
-                date_debut=date_debut,
-                date_fin=date_fin,
-                point=pp.get("point") or meta.n_point_fixe,
-                meteo=pp.get("meteo"),
-                configuration=pp.get("configuration"),
-                commentaire=pp.get("commentaire"),
-            )
+            try:
+                part = client.create_participation(
+                    site_id,
+                    date_debut=date_debut,
+                    date_fin=date_fin,
+                    point=pp.get("point") or meta.n_point_fixe,
+                    meteo=pp.get("meteo"),
+                    configuration=pp.get("configuration"),
+                    commentaire=pp.get("commentaire"),
+                )
+            except Exception as e:
+                from vigiechiro_api import ApiError, NetworkError,                     TokenExpiredError
+                # Seuls un délai dépassé ou une erreur 5xx sont ambigus. Un
+                # refus 4xx (droits, protocole) remonte tel quel.
+                ambiguous = isinstance(e, NetworkError) or (
+                    isinstance(e, ApiError) and str(e).startswith("HTTP 5"))
+                if isinstance(e, TokenExpiredError) or not ambiguous:
+                    raise
+                # Délai dépassé ou erreur 5xx : le serveur a peut-être créé
+                # la participation. On regarde avant de conclure, sans
+                # jamais relancer la création à l'aveugle.
+                found = _find_existing_participation(
+                    client, site_id=site_id, point=meta.n_point_fixe,
+                    date_debut=date_debut)
+                if not found:
+                    return {"phase": "upload", "error": (
+                        f"création de la participation sans réponse du "
+                        f"portail ({e}). Aucune participation trouvée pour "
+                        f"cette nuit : relance ☁ Upload plus tard.")}
+                print("  ⚠ réponse du portail perdue, mais la participation "
+                      "a bien été créée : elle est reprise.", flush=True)
+                part = found
             part_id = part.get("_id") or part.get("id")
             if not part_id:
                 return {"phase": "upload", "error": f"pas d'_id dans la réponse : {part}"}
@@ -1450,12 +1499,29 @@ def _finish_upload_with_trigger(
             })
     except Exception as e:
         trigger_err = str(e)
-        print(f"  ⚠ trigger_compute : {e}", flush=True)
-        out["steps"].append({
-            "step": "trigger_compute",
-            "participation_id": part_id,
-            "error": trigger_err,
-        })
+        # Délai dépassé : le lancement a pu être pris en compte. On relit
+        # l'état une fois plutôt que de déclarer un échec à tort.
+        try:
+            getter = getattr(client, "participation_status", None)
+            status = getter(part_id) if callable(getter) else None
+            etat_after = (str((status or {}).get("etat") or "")
+                          .strip().upper())
+        except Exception:
+            etat_after = ""
+        if etat_after in _ETAT_NO_RETRIGGER:
+            trigger_err = None
+            skipped_etat = etat_after
+            out["steps"].append({
+                "step": "trigger_compute", "participation_id": part_id,
+                "recovered": True, "etat": etat_after,
+            })
+        else:
+            print(f"  ⚠ trigger_compute : {e}", flush=True)
+            out["steps"].append({
+                "step": "trigger_compute",
+                "participation_id": part_id,
+                "error": trigger_err,
+            })
 
     stats = dict(stats)
     stats["trigger_ok"] = trigger_err is None
@@ -1556,6 +1622,10 @@ def run_phase_wait(session: Path, token: str | None, poll_interval: int = 60,
         # sous le garde-fou mass-delete >80 %). L'utilisateur relancera plus tard.
         out["error"] = (f"analyse Tadarida non terminée (état={etat}), "
                         f"fetch/cleanup non lancés")
+        cause = getattr(client, "last_treatment_message", None)
+        if isinstance(cause, str) and cause:
+            out["treatment_message"] = cause
+            out["error"] += f". Cause indiquée par le portail : {cause}"
     return out
 
 

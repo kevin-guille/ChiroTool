@@ -98,6 +98,25 @@ _MONTHS_RFC = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
+def treatment_error_summary(traitement) -> str | None:
+    """Cause courte d'un traitement Tadarida en échec, ou None.
+
+    Le serveur range la trace Python complète dans ``traitement.message``.
+    On garde la dernière ligne non vide (l'exception), tronquée.
+    """
+    if not isinstance(traitement, dict):
+        return None
+    etat = str(traitement.get("etat") or "").upper()
+    msg = traitement.get("message")
+    if etat not in ("ERREUR", "ERROR") or not msg:
+        return None
+    lines = [line.strip() for line in str(msg).splitlines() if line.strip()]
+    if not lines:
+        return None
+    last = lines[-1]
+    return last if len(last) <= 300 else last[:297] + "..."
+
+
 def _to_rfc1123(dt: datetime) -> str:
     """Sérialise un datetime au format RFC 1123 (attendu par Eve / Vigie-Chiro).
 
@@ -609,7 +628,8 @@ class VigieChiroClient:
     # -- bas niveau ---------------------------------------------------------
 
     def _request(self, method: str, path: str, *,
-                  source: str | None = None, **kwargs) -> Any:
+                  source: str | None = None,
+                  retry_ambiguous: bool = True, **kwargs) -> Any:
         """
         Appel HTTP avec retry source-gated.
 
@@ -617,6 +637,12 @@ class VigieChiroClient:
           exponentiel 0.5 → 32 s + jitter 25 %. Respecte ``Retry-After``.
         - ``background`` : retry 1× seulement, pour ne pas amplifier les
           cascades API.
+        - ``retry_ambiguous=False`` (création de participation, de site,
+          lancement de Tadarida) : on ne relance que si la requête n'a
+          sûrement pas été traitée (connexion impossible, 429). Après un
+          délai de lecture dépassé ou une erreur 5xx, le serveur a pu créer
+          la ressource : relancer ferait un doublon. L'erreur remonte, et
+          l'appelant vérifie ce qui existe.
         """
         import random
 
@@ -636,6 +662,9 @@ class VigieChiroClient:
                 resp = self.session.request(method, url, **kwargs)
             except requests.RequestException as e:
                 last_exc = NetworkError(f"{method} {path} : {e}")
+                if not retry_ambiguous and not isinstance(
+                        e, requests.exceptions.ConnectTimeout):
+                    raise last_exc
                 if attempt < max_retries:
                     delay = min(cap, base * (2 ** attempt))
                     delay *= 1.0 + random.uniform(-0.25, 0.25)   # jitter ±25 %
@@ -651,6 +680,10 @@ class VigieChiroClient:
 
             # 429 / 5xx : retry avec éventuel Retry-After
             if resp.status_code == 429 or 500 <= resp.status_code < 600:
+                if not retry_ambiguous and resp.status_code != 429:
+                    body = resp.text[:500] if resp.text else ""
+                    raise ApiError(
+                        f"HTTP {resp.status_code} sur {method} {path} : {body}")
                 if attempt < max_retries:
                     ra = resp.headers.get("Retry-After")
                     if ra:
@@ -706,19 +739,17 @@ class VigieChiroClient:
         if cached is not None:
             return cached
         errs: list[str] = []
-        for path in ("/moi", "/utilisateurs/moi", "/me", "/utilisateurs"):
+        # Seulement des routes qui désignent l'utilisateur du jeton. L'ancien
+        # repli sur /utilisateurs prenait le premier utilisateur d'une liste :
+        # le contrôle « participation d'un autre compte » pouvait alors se
+        # tromper et créer une participation en double.
+        for path in ("/moi", "/utilisateurs/moi"):
             try:
                 data = self._request("GET", path)
             except NotFoundError as e:
                 errs.append(str(e))
                 continue
-            # Si /utilisateurs renvoie une liste, on prend le 1er (cas fallback)
-            if isinstance(data, dict) and data.get("_items"):
-                items = data["_items"]
-                if items:
-                    self._me_cache = items[0]
-                    return items[0]
-            if isinstance(data, dict) and "email" in data:
+            if isinstance(data, dict) and (data.get("_id") or "email" in data):
                 self._me_cache = data
                 return data
         raise ApiError(
@@ -1093,14 +1124,46 @@ class VigieChiroClient:
         return Participation.from_api(d)
 
     def participation_status(self, participation_id: str) -> dict:
-        """Raccourci : renvoie juste l'état du traitement Tadarida."""
+        """Raccourci : état du traitement Tadarida, et sa cause en cas d'échec.
+
+        ``message`` : texte d'erreur du serveur quand l'état vaut ERREUR
+        (dernière ligne utile de la trace), sinon None.
+        """
         p = self.get_participation(participation_id)
+        raw = getattr(p, "raw", None) or {}
+        traitement = raw.get("traitement") if isinstance(raw, dict) else None
         return {
             "id": p.id,
             "etat": p.traitement_etat,
             "date": p.traitement_date.isoformat() if p.traitement_date else None,
             "has_bilan": p.bilan is not None,
+            "message": treatment_error_summary(traitement),
         }
+
+    def iter_site_participations(self, site_id: str,
+                                 page_size: int = 99) -> Iterator[dict]:
+        """Participations d'un carré, tous observateurs confondus.
+
+        ``GET /sites/<id>/participations`` : quelques nuits par carré, au
+        lieu de parcourir toutes celles du compte (16 pages pour 1 500
+        nuits). La réponse ne contient pas le champ ``site``.
+        """
+        page = 1
+        seen = 0
+        while True:
+            data = self._request(
+                "GET", f"/sites/{site_id}/participations",
+                params={"max_results": page_size, "page": page})
+            items = (data or {}).get("_items") or []
+            if not items:
+                return
+            for it in items:
+                yield it
+            seen += len(items)
+            total = ((data or {}).get("_meta") or {}).get("total")
+            if len(items) < page_size or (total and seen >= int(total)):
+                return
+            page += 1
 
     # -- données / observations --------------------------------------------
 
@@ -1311,7 +1374,7 @@ class VigieChiroClient:
     def get_file_url(self, file_id: str) -> str:
         """Retourne l'URL S3 signée pour télécharger le fichier."""
         d = self._request("GET", f"/fichiers/{file_id}/acces",
-                          params={"redirection": "false"})
+                          )  # « redirection=false » est lu comme vrai côté serveur
         if isinstance(d, dict) and "s3_signed_url" in d:
             return d["s3_signed_url"]
         raise ApiError(f"réponse inattendue pour /fichiers/{file_id}/acces : {d!r}")
@@ -1341,7 +1404,21 @@ class VigieChiroClient:
         page_size = 99
         last_api_error: Exception | None = None
 
-        for field in ("lien_participation", "participation"):
+        # 0. Route du backend qui liste les WAV liés à la participation,
+        # AVANT l'analyse Tadarida (``/donnees`` n'existe qu'après).
+        # ``GET /fichiers`` n'est pas une route de liste côté serveur.
+        try:
+            return self._list_wav_titles_via_pieces_jointes(
+                participation_id, progress=progress, page_size=page_size)
+        except TokenExpiredError:
+            raise
+        except NetworkError:
+            raise
+        except ApiError as e:
+            # Route absente sur un serveur plus ancien : chaîne d'origine.
+            last_api_error = e
+
+        for where_field in ("lien_participation", "participation"):
             try:
                 page = 1
                 names: list[str] = []
@@ -1352,7 +1429,7 @@ class VigieChiroClient:
                         except Exception:
                             pass
                     params = {
-                        "where": json.dumps({field: participation_id}),
+                        "where": json.dumps({where_field: participation_id}),
                         "max_results": page_size, "page": page,
                     }
                     resp = self._request("GET", "/fichiers", params=params,
@@ -1413,6 +1490,44 @@ class VigieChiroClient:
         # d'upload complète. last_api_error conservé pour debug éventuel.
         _ = last_api_error
         return []
+
+    def _list_wav_titles_via_pieces_jointes(self, participation_id: str, *,
+                                            progress=None,
+                                            page_size: int = 99) -> list[str]:
+        """Titres des WAV envoyés (``pieces_jointes?wav=true``, disponibles).
+
+        Un fichier dont l'envoi n'a pas été finalisé (``disponible`` faux)
+        n'est pas compté : il sera renvoyé. Ne passer que ``wav=true`` :
+        côté serveur, une valeur fausse part dans une branche erronée.
+        """
+        names: list[str] = []
+        seen: set[str] = set()
+        page = 1
+        while page <= 500:
+            resp = self._request(
+                "GET", f"/participations/{participation_id}/pieces_jointes",
+                params={"wav": "true", "max_results": page_size, "page": page},
+                source="background")
+            items = (resp or {}).get("_items") or []
+            for it in items:
+                name = it.get("titre")
+                if name and it.get("disponible", True) and name not in seen:
+                    seen.add(name)
+                    names.append(str(name))
+            meta = (resp or {}).get("_meta") or {}
+            if progress is not None:
+                try:
+                    progress(len(names), int(meta.get("total") or 0) or len(names),
+                             f"portail, page {page}")
+                except Exception:
+                    pass
+            if not items or len(items) < page_size:
+                break
+            total = meta.get("total")
+            if total and page * page_size >= int(total):
+                break
+            page += 1
+        return names
 
     def _list_file_titles_via_donnees(self, participation_id: str) -> list[str]:
         """Titres WAV via ``/participations/<id>/donnees`` (fallback listing)."""
@@ -1518,7 +1633,8 @@ class VigieChiroClient:
                    "grille_stoc": grille_id}
         if commentaire:
             payload["commentaire"] = commentaire
-        return self._request("POST", "/sites", json=payload, source="foreground")
+        return self._request("POST", "/sites", json=payload, source="foreground",
+                             retry_ambiguous=False)
 
     # -- WRITE : création / upload (v1c) -----------------------------------
 
@@ -1570,7 +1686,8 @@ class VigieChiroClient:
             payload["configuration"] = configuration
         if commentaire:
             payload["commentaire"] = commentaire
-        return self._request("POST", f"/sites/{site_id}/participations", json=payload)
+        return self._request("POST", f"/sites/{site_id}/participations",
+                             json=payload, retry_ambiguous=False)
 
     def edit_participation(
         self,
@@ -1827,7 +1944,8 @@ class VigieChiroClient:
     def trigger_compute(self, participation_id: str) -> dict:
         """Lance le traitement Tadarida côté serveur.
         POST /participations/<id>/compute."""
-        return self._request("POST", f"/participations/{participation_id}/compute")
+        return self._request("POST", f"/participations/{participation_id}/compute",
+                             retry_ambiguous=False)
 
     def wait_for_completion(
         self,
@@ -1854,6 +1972,7 @@ class VigieChiroClient:
                                     source="background")
                 traitement = (d.get("traitement") or {}) if isinstance(d, dict) else {}
                 etat = traitement.get("etat") or ""
+                self.last_treatment_message = treatment_error_summary(traitement)
             except TokenExpiredError:
                 # Token expiré : propager immédiatement, ne pas boucler 3h.
                 # L'utilisateur doit re-saisir son token avant de reprendre.

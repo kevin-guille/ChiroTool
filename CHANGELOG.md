@@ -7,6 +7,25 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 Sur `main`, pas dans l'exe 0.8.5.
 
+### Lot 6 : API du portail et robustesse
+
+- **Points refusés par le portail** : un point hors A1 à H2 ou Z1, Z2…
+  (C3, Z0) est refusé dès les métadonnées. Avant, la nuit était renommée
+  et expansée, puis chaque WAV était refusé à l'envoi.
+- **Pas de participation en double** : la création d'une participation,
+  d'un site et le lancement de Tadarida ne sont plus relancés à l'aveugle
+  après un délai dépassé. ChiroTool regarde ce qui existe sur le portail
+  et reprend la participation créée. La recherche se fait sur les
+  participations du carré, pas sur tout l'historique du compte.
+- **Reprise d'upload exacte** : la liste des WAV déjà envoyés vient de la
+  route du portail prévue pour cela, avant même l'analyse. Seuls les
+  fichiers manquants sont renvoyés.
+- **Analyse en erreur** : la cause indiquée par le portail est affichée
+  (attente et Vérifier / Réparer). L'état RETRY n'est plus relancé.
+- **Compte** : le profil n'est plus lu dans une liste d'utilisateurs
+  (risque de confondre deux comptes).
+- **Jeton** : le tutoriel indique 14 jours de validité (et non 30).
+
 ### Modifié
 
 - **Libellés** : plus de tiret cadratin ni demi-cadratin dans les textes

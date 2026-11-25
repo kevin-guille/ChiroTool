@@ -253,6 +253,23 @@ avant le complément de méta, une participation n'est écartée que si le
 manifest portait un autre carré, un point changé pose
 `participation_point_pending`, envoyé une fois seul par l'Upload.
 
+### 0.16 Lot 6 : API du portail et robustesse (non publié, 25 novembre 2026)
+
+Vérifié dans le code source du backend (`Scille/vigiechiro-api`).
+Contrainte de Kevin : 400 à 1 500 nuits par historique, aucune requête
+par nuit dans les parcours courants (ouverture, scan, Sync).
+
+| Sujet | Règle |
+|---|---|
+| Points | `point_accepted_by_portal` : A1 à H2, ou Z suivi d'un nombre à partir de 1. `validate_meta` refuse les autres avant tout renommage. |
+| Créations | `retry_ambiguous=False` sur `POST /sites`, `POST …/participations`, `POST …/compute` : pas de relance après un délai de lecture dépassé ou un 5xx (relance si connexion impossible ou 429). |
+| Participation | Création sans réponse : `_find_existing_participation` relue, participation reprise si elle existe, sinon erreur claire. Recherche par `iter_site_participations` (carré seul, observateur du jeton), repli sur tout le compte. |
+| Tadarida | Lancement sans réponse : état relu, PLANIFIE / EN_COURS / RETRY valent succès. RETRY n'est jamais relancé. Cause d'un ERREUR (`treatment_error_summary`, dernière ligne de `traitement.message`) dans l'attente et dans Vérifier / Réparer. |
+| Reprise d'upload | `GET /participations/<id>/pieces_jointes?wav=true`, fichiers `disponible` seulement ; ne jamais passer `wav=false`. Repli sur l'ancienne chaîne si la route manque. |
+| Profil | `me()` : `/moi` puis `/utilisateurs/moi`. Jamais le premier élément d'une liste. |
+| Jeton | Valable 14 jours (tutoriel corrigé). |
+| Dates | Envoyées en heure locale étiquetée GMT, relues telles quelles : les jours comparés sont cohérents, ne pas convertir en UTC d'un seul côté. |
+
 ---
 
 ## 0. Décisions actées

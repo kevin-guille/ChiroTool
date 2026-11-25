@@ -7961,6 +7961,283 @@ class TestEndToEndFindings:
         assert asked == ["Métadonnées différentes des fichiers"]
 
 
+class TestLot6Api:
+    """Lot 6 élargi : API du portail et robustesse."""
+
+    # -- Points acceptés par le portail ----------------------------------
+    @pytest.mark.parametrize("point,ok", [
+        ("A1", True), ("H2", True), ("z1", True), ("Z12", True),
+        ("C3", False), ("I1", False), ("Z0", False), ("Z", False)])
+    def test_portal_points(self, point, ok):
+        from naming import point_accepted_by_portal
+        assert point_accepted_by_portal(point) is ok
+
+    def test_meta_with_a_refused_point_is_blocked(self):
+        from naming import validate_meta
+        errs = validate_meta(_lot1_meta("C3"))
+        assert any("A1 à H2" in e for e in errs)
+        assert not validate_meta(_lot1_meta("Z5"))
+
+    # -- Pas de relance aveugle d'une création ---------------------------
+    class _Resp:
+        def __init__(self, code, body=None):
+            import json as _json
+            self.status_code = code
+            self.headers = {"Content-Type": "application/json"}
+            self.content = _json.dumps(body or {}).encode()
+            self.text = self.content.decode()
+
+        def json(self):
+            import json as _json
+            return _json.loads(self.text)
+
+    def _client(self, monkeypatch, responses):
+        import vigiechiro_api
+        from vigiechiro_api import VigieChiroClient
+        monkeypatch.setattr(vigiechiro_api.time, "sleep", lambda s: None)
+        c = VigieChiroClient("A" * 32)
+        calls = []
+
+        def request(method, url, **kw):
+            calls.append((method, url, kw.get("params")))
+            r = responses.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        c.session.request = request
+        return c, calls
+
+    def test_read_timeout_on_create_is_not_retried(self, monkeypatch):
+        import requests
+        from vigiechiro_api import NetworkError
+        c, calls = self._client(monkeypatch, [
+            requests.exceptions.ReadTimeout("lent"), self._Resp(201)])
+        with pytest.raises(NetworkError):
+            c._request("POST", "/sites/s/participations", json={},
+                       retry_ambiguous=False)
+        assert len(calls) == 1
+
+    def test_server_error_on_create_is_not_retried(self, monkeypatch):
+        from vigiechiro_api import ApiError
+        c, calls = self._client(monkeypatch, [self._Resp(503), self._Resp(201)])
+        with pytest.raises(ApiError, match="HTTP 503"):
+            c._request("POST", "/participations/p/compute",
+                       retry_ambiguous=False)
+        assert len(calls) == 1
+
+    def test_connection_refused_is_still_retried(self, monkeypatch):
+        import requests
+        c, calls = self._client(monkeypatch, [
+            requests.exceptions.ConnectTimeout("pas de route"),
+            self._Resp(200, {"ok": True})])
+        assert c._request("POST", "/sites", json={},
+                          retry_ambiguous=False) == {"ok": True}
+        assert len(calls) == 2
+
+    def test_reads_are_still_retried(self, monkeypatch):
+        c, calls = self._client(monkeypatch, [
+            self._Resp(503), self._Resp(200, {"ok": True})])
+        assert c._request("GET", "/moi") == {"ok": True}
+        assert len(calls) == 2
+
+    def test_creation_calls_do_not_retry(self, monkeypatch):
+        from datetime import datetime
+        from vigiechiro_api import VigieChiroClient
+        seen = []
+        c = VigieChiroClient("A" * 32)
+        c._request = lambda method, path, **kw: seen.append(
+            (path, kw.get("retry_ambiguous"))) or {"_id": "x"}
+        c.create_participation("s1", date_debut=datetime(2026, 6, 24, 21),
+                               date_fin=datetime(2026, 6, 25, 6), point="Z5")
+        c.trigger_compute("p1")
+        assert seen and all(flag is False for _p, flag in seen)
+
+    # -- me() : jamais le premier utilisateur venu ------------------------
+    def test_me_never_picks_a_user_from_a_list(self):
+        from vigiechiro_api import ApiError, NotFoundError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        paths = []
+
+        def req(method, path, **kw):
+            paths.append(path)
+            if path == "/utilisateurs":
+                return {"_items": [{"_id": "quelquun", "email": "x"}]}
+            raise NotFoundError(path)
+        c._request = req
+        with pytest.raises(ApiError):
+            c.me()
+        assert "/utilisateurs" not in paths
+
+    # -- Reprise d'upload : pieces_jointes --------------------------------
+    def test_upload_listing_uses_attachments(self):
+        from vigiechiro_api import VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        seen = []
+
+        def req(method, path, **kw):
+            seen.append((path, kw.get("params")))
+            assert path == "/participations/p1/pieces_jointes"
+            return {"_items": [
+                {"titre": "a.wav", "disponible": True},
+                {"titre": "b.wav", "disponible": False},   # envoi inachevé
+                {"titre": "a.wav", "disponible": True}],
+                "_meta": {"total": 3}}
+        c._request = req
+        assert c.list_participation_files("p1") == ["a.wav"]
+        assert seen[0][1]["wav"] == "true"
+        assert len(seen) == 1
+
+    def test_upload_listing_falls_back_on_old_servers(self):
+        from vigiechiro_api import NotFoundError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+
+        def req(method, path, **kw):
+            if path.endswith("/pieces_jointes"):
+                raise NotFoundError(path)
+            if path == "/fichiers":
+                return {"_items": [{"titre": "c.wav"}], "_meta": {"total": 1}}
+            return {"_items": []}
+        c._request = req
+        assert c.list_participation_files("p1") == ["c.wav"]
+
+    def test_attachment_listing_network_error_is_raised(self):
+        from vigiechiro_api import NetworkError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+
+        def req(method, path, **kw):
+            raise NetworkError("coupure")
+        c._request = req
+        with pytest.raises(NetworkError):
+            c.list_participation_files("p1")
+
+    # -- Cause d'une erreur Tadarida --------------------------------------
+    def test_treatment_error_summary(self):
+        from vigiechiro_api import treatment_error_summary
+        trace = "Traceback (most recent call last):\n  File x\nValueError: WAV vide\n\n"
+        assert treatment_error_summary(
+            {"etat": "ERREUR", "message": trace}) == "ValueError: WAV vide"
+        assert treatment_error_summary({"etat": "FINI", "message": trace}) is None
+        assert treatment_error_summary({"etat": "ERREUR"}) is None
+        assert treatment_error_summary(None) is None
+        assert len(treatment_error_summary(
+            {"etat": "ERREUR", "message": "x" * 900})) == 300
+
+    def test_wait_error_carries_the_cause(self, tmp_path, monkeypatch):
+        import pipeline
+        from manifest import Manifest
+        m = Manifest.load_or_create(tmp_path)
+        m.set_meta(vigiechiro_participation_id="p1")
+        m.save(tmp_path)
+
+        class Client:
+            last_treatment_message = "ValueError: WAV vide"
+
+            def __init__(self, token):
+                pass
+
+            def wait_for_completion(self, pid, **kw):
+                return "ERREUR"
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", Client)
+        out = pipeline.run_phase_wait(tmp_path, "A" * 32, poll_interval=1)
+        assert "WAV vide" in out["error"]
+
+    def test_retry_state_is_not_relaunched(self, tmp_path):
+        from manifest import Manifest
+        from pipeline import _finish_upload_with_trigger
+
+        class Client:
+            def participation_status(self, pid):
+                return {"etat": "RETRY"}
+
+            def trigger_compute(self, pid):
+                raise AssertionError("le serveur relance lui-même")
+
+        result = _finish_upload_with_trigger(
+            Client(), Manifest.load_or_create(tmp_path), tmp_path,
+            {"phase": "upload", "steps": []}, part_id="pid", stats={})
+        assert "error" not in result
+
+    def test_compute_timeout_with_a_started_job_is_a_success(self, tmp_path):
+        from manifest import Manifest
+        from pipeline import _finish_upload_with_trigger
+        from vigiechiro_api import NetworkError
+
+        class Client:
+            calls = 0
+
+            def participation_status(self, pid):
+                Client.calls += 1
+                return {"etat": None if Client.calls == 1 else "PLANIFIE"}
+
+            def trigger_compute(self, pid):
+                raise NetworkError("délai de lecture dépassé")
+
+        result = _finish_upload_with_trigger(
+            Client(), Manifest.load_or_create(tmp_path), tmp_path,
+            {"phase": "upload", "steps": []}, part_id="pid", stats={})
+        assert "error" not in result
+        assert Manifest.load(tmp_path).is_done("upload")
+
+    def test_repair_shows_the_failure_cause(self, tmp_path):
+        from repair import diagnose_and_repair_session
+        session = _session_with_manifest(tmp_path, wavs=["a.wav"])
+
+        class Client(_FakeRepairClient):
+            def participation_status(self, pid):
+                return {"id": pid, "etat": "ERREUR", "date": None,
+                        "has_bilan": False, "message": "ValueError: WAV vide"}
+
+        report = diagnose_and_repair_session(
+            session, apply=False, client=Client(files=["a.wav"]))
+        assert any("WAV vide" in n for n in report["notes"])
+
+    # -- Doublon de participation : participations du carré ---------------
+    def _dup_client(self, site_items, account_items=None, me_id="moi"):
+        class Client:
+            account_calls = 0
+
+            def me(self):
+                if me_id is None:
+                    raise RuntimeError("pas de profil")
+                return {"_id": me_id}
+
+            def iter_site_participations(self, site_id):
+                return iter(site_items)
+
+            def iter_participations(self, mine_only=True):
+                Client.account_calls += 1
+                return iter(account_items or [])
+        return Client()
+
+    def test_duplicate_found_among_the_square_participations(self):
+        from pipeline import _find_existing_participation
+        c = self._dup_client([
+            {"_id": "autre", "observateur": "lui", "point": "Z5",
+             "date_debut": "2026-06-24T21:30:00"},
+            {"_id": "mien", "observateur": {"_id": "moi"}, "point": "z5",
+             "date_debut": "2026-06-24T21:30:00"}])
+        found = _find_existing_participation(
+            c, site_id="s1", point="Z5", date_debut="2026-06-24T22:00:00")
+        assert found["_id"] == "mien"
+        assert c.account_calls == 0          # pas de parcours du compte
+
+    def test_other_observer_is_never_reused(self):
+        from pipeline import _find_existing_participation
+        c = self._dup_client([{"_id": "autre", "observateur": "lui",
+                               "point": "Z5", "date_debut": "2026-06-24"}])
+        assert _find_existing_participation(
+            c, site_id="s1", point="Z5", date_debut="2026-06-24") is None
+
+    def test_without_profile_the_account_is_scanned(self):
+        from pipeline import _find_existing_participation
+        c = self._dup_client([], account_items=[
+            {"_id": "mien", "site": "s1", "point": "Z5",
+             "date_debut": "2026-06-24T21:30:00"}], me_id=None)
+        found = _find_existing_participation(
+            c, site_id="s1", point="Z5", date_debut="2026-06-24")
+        assert found["_id"] == "mien"
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines

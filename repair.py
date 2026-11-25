@@ -68,7 +68,7 @@ except Exception:  # pragma: no cover
 # États Tadarida considérés "déjà en route ou terminés" → pas de re-trigger
 # automatique (évite double job / 429).
 _ETAT_NO_RETRIGGER = frozenset({
-    "PLANIFIE", "EN_COURS", "TERMINE", "FINI",
+    "PLANIFIE", "EN_COURS", "RETRY", "TERMINE", "FINI",
 })
 _ETAT_DONE = frozenset({"TERMINE", "FINI"})
 _ETAT_ERROR = frozenset({"ERROR", "ERREUR"})
@@ -784,6 +784,10 @@ def diagnose_and_repair_session(
         etat = status.get("etat")
         report.traitement_etat = etat
         report.traitement_date = status.get("date")
+        cause = status.get("message")
+        if isinstance(cause, str) and cause:
+            report.notes.append(
+                f"Cause de l'échec indiquée par le portail : {cause}")
     except Exception as e:
         status_failed = True
         report.errors.append(f"participation_status : {e}")

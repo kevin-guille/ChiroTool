@@ -155,7 +155,7 @@ Pour le récupérer :
 5. Cliquez sur **« Tester »** : vous devriez voir *« ✓ token valide, connecté en
    tant que [votre pseudo] »*.
 
-> 💡 Le token est valable ~30 jours. Quand il expire, refaites cette manipulation
+> 💡 Le token est valable 14 jours. Quand il expire, refaites cette manipulation
 > (Préférences → API Vigie-Chiro).
 
 ### Étape 2 : Votre dossier de travail
@@ -971,7 +971,7 @@ C'est normal (logiciel libre non signé). Cliquez sur « Informations
 complémentaires » → « Exécuter quand même ».
 
 **« Mon token ne fonctionne plus. »**
-Il a probablement expiré (~30 jours). Refaites la procédure F12 (Préférences →
+Il a probablement expiré (il est valable 14 jours). Refaites la procédure F12 (Préférences →
 API Vigie-Chiro).
 
 **« La préparation s'arrête avec une erreur de fichiers en double. »**

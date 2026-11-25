@@ -61,6 +61,16 @@ class SessionMeta:
 
 _SITE_RE = re.compile(r"^\d{6}$")
 _POINT_RE = re.compile(r"^[A-Za-z]\d+$")
+# Points acceptés par le portail Vigie-Chiro (protocole Point Fixe) : A1 à
+# H2, ou Z suivi d'un nombre à partir de 1 (backend, validate_donnee_name).
+# Un autre point (C3, Z0) passerait le renommage puis chaque WAV serait
+# refusé à l'envoi.
+_PORTAL_POINT_RE = re.compile(r"^(?:[A-H][12]|Z[1-9]\d*)$", re.IGNORECASE)
+
+
+def point_accepted_by_portal(point) -> bool:
+    """True si le portail accepte ce point dans un nom de WAV Point Fixe."""
+    return bool(_PORTAL_POINT_RE.match(str(point or "").strip()))
 _SERIAL_RE = re.compile(r"^[A-Za-z0-9]+$")
 
 
@@ -89,6 +99,11 @@ def validate_meta(meta: SessionMeta) -> list[str]:
         errs.append("n_point_fixe manquant")
     elif not _POINT_RE.match(str(meta.n_point_fixe)):
         errs.append(f"n_point_fixe doit être lettre+chiffre(s) (Z3, A1, ...), reçu {meta.n_point_fixe!r}")
+    elif not point_accepted_by_portal(meta.n_point_fixe):
+        errs.append(
+            f"n_point_fixe {meta.n_point_fixe!r} : le portail Vigie-Chiro "
+            "n'accepte que A1 à H2 (A1, A2, B1… H2) ou Z suivi d'un "
+            "nombre (Z1, Z2, Z12…)")
 
     if meta.n_passage is None:
         errs.append("n_passage manquant")

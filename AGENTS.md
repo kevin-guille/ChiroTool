@@ -148,6 +148,11 @@ rien, portail compris. La sonde 409 n'a lieu qu'à l'application. Une nuit
 sans participation n'est pas une panne : renvoyer vers Upload. Ne pas
 écrire un `api_etat` vide dans le registre.
 
+API (SPEC §0.16) : ne jamais relancer un POST de création après un délai
+dépassé (`retry_ambiguous=False`), relire l'état du portail. Aucune
+requête par nuit dans l'ouverture, le scan ou la Sync : les historiques
+vont jusqu'à 1 500 nuits. Points acceptés : `point_accepted_by_portal`.
+
 Fenêtre de suivi (SPEC §0.12) : un worker n'appelle jamais Tk, il passe
 par `log` et `update_progress`. Toute erreur d'une phase est rendue dans
 `error` ou `errors` : la fenêtre l'affiche et l'écrit dans `chirotool.log`.

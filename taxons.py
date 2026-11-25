@@ -109,7 +109,7 @@ def _load_official_table(path: Path = _DEFAULT_CSV) -> None:
     combinaisons et on logue une ALERTE si la table reste vide (sinon la
     classification dégrade silencieusement de 754 taxons à ~40 préfixes).
     """
-    global _TABLE_LOADED, _OFFICIAL_TABLE
+    global _TABLE_LOADED
     if _TABLE_LOADED:
         return
     _TABLE_LOADED = True
