@@ -45,6 +45,12 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
   (Co-Authored-By, « Generated with … ») dans les commits, tags, PR,
   releases ou notes de version. Aucun outil ni agent n'apparaît comme
   contributeur.
+- En préparation (non publiée) : 0.8.6. Sur `main` local, pas
+  poussé. Builds de test `dist/0.8.6-rc.1` à `dist/0.8.6-rc.6`
+  (`version.py` = `0.8.6-rc.6`, empreintes dans `CHANGELOG.md`). Contenu :
+  SPEC §0.11 à §0.18 (lots 1 à 7, carte, confort et suivi, scan et
+  caches). Avant publication : `version.py` = `0.8.6`, build final,
+  empreinte dans `docs/RELEASE_v0.8.6.md`, puis Kevin pousse et publie.
 - Stable publiée : tag GitHub Latest `v0.8.5` (2026-10-26).
   Le tag pointe sur `fc44307`. L'asset a été remplacé le 2026-10-27.
   Il correspond au commit `331c7f6` (tuiles OSM), pas à l'arbre du tag.
@@ -79,7 +85,11 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
   Vérifier / Réparer ou Valider. Une nuit dont le manifest a `renamed`
   et `te10_done` n'est pas retraitée.
 - Remplacer l'exe ne migre pas les dossiers déjà en cours. Schéma du
-  registre : version 3, inchangé depuis 0.8.1. `feed_from_scan` met à jour
+  registre : version 3, inchangé depuis 0.8.1 (la 0.8.6 n'ajoute ni table
+  ni colonne au registre). Caches de la 0.8.6 : `cache_file()` dans
+  `%LOCALAPPDATA%\ChiroTool` (`map_cache.db`, `observation_tables.db`),
+  déplacés une fois depuis `%APPDATA%`. Préférences, jeton, journal et
+  verrou restent dans `config_dir()`. `feed_from_scan` met à jour
   les pastilles. Il ne réécrit pas l'identifiant de participation, l'état
   portail ni le compteur d'identifications. L'historique live ne touche
   pas le registre.
@@ -151,6 +161,12 @@ Vérifier / Réparer (SPEC §0.13) : le diagnostic (`apply=False`) n'écrit
 rien, portail compris. La sonde 409 n'a lieu qu'à l'application. Une nuit
 sans participation n'est pas une panne : renvoyer vers Upload. Ne pas
 écrire un `api_etat` vide dans le registre.
+
+Performance (SPEC §0.18) : dans une boucle sur un dossier de nuit,
+le nom d'abord, le disque ensuite (`os.scandir`, puis `is_file`/`is_dir`
+seulement sur les noms retenus). Un appel disque par WAV coûtait 1 s par
+nuit. Lecture paginée du portail : `fetch_all_pages`. Mesurer avant
+d'ajouter du Rust : le reste attend le disque ou le réseau.
 
 Suivi en arrière-plan (SPEC §0.18) : seulement les nuits en attente
 d'analyse, 30 au plus, toutes les 10 minutes. Jamais de boucle sur tout

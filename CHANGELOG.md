@@ -61,11 +61,13 @@ avec les corrections des deux dernières relectures.
     lancement ;
   - Préparer en échec affiche encore ce qui a été fait (WAV renommés).
 
-- **Scan environ 80 fois plus rapide** : la recherche du Summary, des
+- **Scan environ 40 fois plus rapide en moyenne** : la recherche du Summary, des
   tableurs, de `Data`/`Data_k` interrogeait le disque une fois par WAV.
   Le nom est maintenant lu d'abord, le disque ensuite. Mesuré sur un vrai
   dossier de 14 nuits (14 188 WAV, disque USB) : 1,2 à 1,5 s par nuit
-  avant, 17 ms après (1 500 nuits : environ 25 s au lieu de 35 min).
+  avant, 25 ms en moyenne après, 17 ms pour une nuit d'environ 1 000
+  WAV (mesure indépendante : 1 065 ms puis 25 ms en moyenne ; 1 500
+  nuits : moins d'une minute au lieu d'une demi-heure).
   Même correction pour la liste des WAV de Vérifier / Réparer et la
   recherche du tableur avant téléchargement.
 - **Onglet Activité, ouverture** : les tableurs déjà lus sont gardés sur

@@ -90,10 +90,18 @@ Vigie-Chiro) ; CSV pour ouvrir une nuit dans le logiciel externe déjà en 0.7.1
   FileVersion 0.8.5.0, SHA-256
   `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`
   ([v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)).
+- **v0.8.6** (en préparation, non publiée) : builds de test locaux
+  `0.8.6-rc.1` à `0.8.6-rc.6` (2026-11-25), sans tag. Méta qui suit les
+  fichiers, erreurs visibles, Vérifier / Réparer, registre sans perte,
+  carte rapide, API du portail (reprise d'upload, pas de doublon,
+  points A1 à H2 / Zn), onglet Activité, suivi des analyses, scan et
+  caches accélérés (SPEC §0.11 à §0.18). Notes : `docs/RELEASE_v0.8.6.md`.
+  Commits et notes au seul nom de Kevin Guille, sans trailer
+  d'attribution.
 
 | Document | Rôle |
 |----------|------|
-| [`docs/SPEC_v06_parcours.md`](docs/SPEC_v06_parcours.md) | **Source de vérité** (v0.8.5 Latest publiée, §0.8 à §0.10 ; pré-release 0.8.2 §0.7 ; v0.8.1 ancienne Latest ; les 0.8.3 et 0.8.4 ne sont pas publiées ; §0.1 #4 ; §0.2 #7 ; §0.3 #8 ; §0.4 #9/#10 ; §0.5 #11 ; §0.6 batch Préparer ; D14 une seule instance) |
+| [`docs/SPEC_v06_parcours.md`](docs/SPEC_v06_parcours.md) | **Source de vérité** (0.8.6 en préparation, §0.11 à §0.18 ; v0.8.5 Latest publiée, §0.8 à §0.10 ; pré-release 0.8.2 §0.7 ; v0.8.1 ancienne Latest ; les 0.8.3 et 0.8.4 ne sont pas publiées ; §0.1 #4 ; §0.2 #7 ; §0.3 #8 ; §0.4 #9/#10 ; §0.5 #11 ; §0.6 batch Préparer ; D14 une seule instance) |
 | [`CHANGELOG.md`](CHANGELOG.md) | Versions publiées + *Suite possible* |
 | [`docs/RELEASE_v0.6.0.md`](docs/RELEASE_v0.6.0.md) | Note de release GitHub v0.6 |
 | [`docs/RELEASE_v0.7.0.md`](docs/RELEASE_v0.7.0.md) | Note de release GitHub v0.7 |

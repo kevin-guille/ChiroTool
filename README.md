@@ -15,8 +15,8 @@ Outil libre pour le protocole **[Vigie-Chiro Point Fixe](https://www.vigienature
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-portable-0d419d.svg)](#installation)
 
-**[⬇ v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)** ·
-[v0.8.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.2) ·
+**[⬇ v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/latest)** ·
+[v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5) ·
 **[📖 Tutoriel PDF](docs/ChiroTool-Tutoriel.pdf)** ·
 **[💬 Ouvrir une issue](https://github.com/kevin-guille/ChiroTool/issues)**
 
@@ -48,9 +48,36 @@ Idéal pour les **bureaux d’études**, **associations** et **observateurs** qu
 
 ---
 
+## Nouveautés v0.8.6
+
+La **v0.8.6** rend la carte, le scan et l'onglet Activité nettement plus
+rapides, et surveille pour vous le jeton et les analyses en cours. Elle
+remplace la [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5).
+
+| | Nouveauté | Bénéfice terrain |
+|---|-----------|------------------|
+| 🗺️ | **Carte plus rapide** | Les tuiles sont gardées sur le disque : une vue déjà vue s'affiche presque sans réseau. Vos sites connus apparaissent tout de suite, puis sont actualisés en arrière-plan |
+| 📍 | **« 📍 Carte » depuis la vue session** | La carte va vraiment sur le point de la nuit, même sur le carré d'un autre observateur ou pas encore affiché. Point absent du portail : la carte se centre sur le carré et le dit |
+| 🗂️ | **Fiche de point compacte** | Carré dans le titre, une ligne par nuit, fenêtre à la hauteur de son contenu. Défilement seulement quand la liste dépasse la place |
+| 🔎 | **Recherche de commune** | Par nom ou par code postal, réponse quasi immédiate (service officiel geo.api.gouv.fr). Résultat « commune · code postal · département » |
+| ⚡ | **Scan et Activité** | Scan environ 40 fois plus rapide en moyenne (un dossier de 14 nuits sur disque USB : 25 ms par nuit au lieu de plus d'une seconde). L'onglet Activité garde les tableurs déjà lus entre deux lancements |
+| 🔑 | **Jeton et analyses** | Jeton vérifié à l'ouverture : s'il a expiré, un bandeau le dit avec « Renouveler le jeton ». ChiroTool ouvert, un bandeau « Analyse terminée » annonce les nuits dont le tableur est prêt (relancer « ☁ Upload » le télécharge) |
+| ☁️ | **Upload sans doublon** | Après un délai dépassé, ChiroTool regarde le portail et reprend la participation créée au lieu d'en créer une seconde. La reprise ne renvoie que les WAV vraiment manquants |
+| 🏷️ | **Points acceptés par le portail** | Un point hors A1 à H2 ou Z1, Z2… (C3, Z0) est refusé dès les métadonnées, avant renommage et expansion |
+| 🔧 | **Vérifier / Réparer plus juste** | Une nuit seulement préparée renvoie vers ☁ Upload. Une analyse en erreur affiche la cause donnée par le portail. Le diagnostic n'écrit plus rien sans confirmation |
+| 📋 | **Registre** | Le scan n'efface plus les commentaires ni les colonnes personnalisées. Après Préparer, la ligne suit le dossier renommé. « Nettoyer les doublons » traite aussi les renommages faits hors de ChiroTool (LupasRename…) |
+| 💾 | **Caches dans le dossier local** | Cache des tuiles et des tableurs dans `%LOCALAPPDATA%\ChiroTool` : le profil itinérant n'a plus à transporter ces 100 à 300 Mo. Mode portable inchangé |
+
+Rien à faire à la mise à jour : on remplace `ChiroTool.exe`. Dossiers,
+manifests et registre sont repris tels quels, les caches sont déplacés
+automatiquement. Revenir ensuite à la 0.8.5 est déconseillé : son premier
+scan efface les commentaires et colonnes personnalisées du Registre.
+
+Note : [`docs/RELEASE_v0.8.6.md`](docs/RELEASE_v0.8.6.md).
+
 ## Nouveautés v0.8
 
-La **v0.8.5** (2026-10-26, **Latest**,
+La **v0.8.5** (2026-10-26, Latest avant la 0.8.6,
 [tag v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5),
 SHA-256 `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`)
 est la release stable. L'exe sur la release a été remplacé le 2026-10-27
@@ -182,9 +209,9 @@ Vérifier / Réparer, export USB, pick + FOCUS carte, CSV multi-nuits, synthèse
 
 - **Renommage automatique** au format Vigie-Chiro (Wildlife, AudioMoth expandé, Titley Swift/Ranger, auto-réparation de noms proches)
 - **Expansion temporelle TE×10** intégrée, validée *bit-à-bit* (remplace Kaleidoscope) : tout le son est conservé (tranches de 5 s, y compris Titley / Wildlife > 5 s)
-- **Participation + upload** via l’API (workers parallèles, reprise, trigger compute ; dates WAV si le Summary couvre plusieurs jours)
-- **Suivi Tadarida** et récupération des observations
-- **Vérifier / Réparer** une nuit (diagnostic API + disque, alignement d'état, fetch / trigger avec confirmation ; code 409 = déjà enregistré, Tadarida peut partir)
+- **Participation + upload** via l’API (workers parallèles, reprise exacte des seuls WAV manquants, pas de participation en double après un délai dépassé, trigger compute ; dates WAV si le Summary couvre plusieurs jours)
+- **Suivi Tadarida** et récupération des observations ; ChiroTool ouvert, un bandeau « Analyse terminée » signale les nuits prêtes
+- **Vérifier / Réparer** une nuit (diagnostic API + disque sans écriture, alignement d'état, fetch / trigger avec confirmation ; code 409 = déjà enregistré, Tadarida peut partir ; cause affichée si l'analyse est en erreur ; une nuit seulement préparée renvoie vers ☁ Upload)
 - **Nettoyage par seuils** (chiros / orthos / micromammifères / oiseaux) avec aperçu et garde-fous
 
 ### Après l’analyse
@@ -194,9 +221,9 @@ Vérifier / Réparer, export USB, pick + FOCUS carte, CSV multi-nuits, synthèse
 - **Synthèse** de campagne par espèce + classes d'activité ChiroTool (`_Vu` optionnel ; menu Nuit seulement si plusieurs soirs)
 - **CSV nuits** (optionnel) : CSV `chirosurf/Nuit{n}_…csv` pour l'ouvrir dans le logiciel externe
 - **Graphes d’activité** ChiroTool (chiros seulement, taxons observateur, relecture d'un `_Vu`)
-- **Registre de campagne** multi-sites (SQLite, export CSV / xlsx)
+- **Registre de campagne** multi-sites (SQLite, export CSV / xlsx) : commentaires et colonnes personnalisées gardés au scan, suivi des dossiers renommés, « Nettoyer les doublons » pour les renommages faits hors de ChiroTool
 - **Export portable de sessions** (clé USB / partage : Data_k ± Data + métadonnées + `chirosurf/` si présent). Sur l'autre poste : ouvrir `ChiroTool_export_…` puis Scanner (pas un sous-dossier `Data_k/`)
-- **Carte OSM** : pick depuis les meta (5 km), FOCUS session, carrés STOC, create/reuse (y compris autre observateur)
+- **Carte OSM** : tuiles gardées sur le disque, pick depuis les meta (5 km), « 📍 Carte » qui centre sur la nuit (y compris carré d'un autre observateur), fiche de point compacte, recherche de commune par nom ou code postal, carrés STOC, create/reuse (seuls les points A1 à H2 ou Z1, Z2… acceptés par le portail sont proposés)
 
 ### Robustesse
 
@@ -204,6 +231,8 @@ Vérifier / Réparer, export USB, pick + FOCUS carte, CSV multi-nuits, synthèse
 - **Accélération Rust optionnelle** pour le TE×10 (fallback Python transparent)
 - Mode **compatible antivirus** pour les postes verrouillés
 - Pas de **scan automatique** du dernier dossier au démarrage (SSD EXFAT / volume endormi) ; option pour mémoriser seulement le chemin
+- **Scan rapide** : le nom des fichiers est lu avant le disque (environ 40 fois plus rapide en moyenne sur un disque USB)
+- **Jeton vérifié à l'ouverture** : bandeau et bouton « Renouveler le jeton » s'il a expiré
 - Manifest de session + vérifications pour un traitement **idempotent**
 
 ---
@@ -230,7 +259,7 @@ Les fichiers compressés Wildlife **`.wac`** (SM2, parfois SM3) et **`.w4v`** ne
 ### Option A : Exe portable (recommandé sur le terrain)
 
 1. Téléchargez **`ChiroTool.exe`** depuis la
-   [release v0.8.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.1).
+   [dernière release](https://github.com/kevin-guille/ChiroTool/releases/latest) (v0.8.6).
 2. Placez-le où vous voulez (clé USB, dossier campagne…).
 3. Double-cliquez pour lancer.
 
@@ -238,6 +267,9 @@ Les fichiers compressés Wildlife **`.wac`** (SM2, parfois SM3) et **`.w4v`** ne
 → config et préférences restent dans le même dossier.
 
 **Mode installé** : sans ce marqueur, la config va dans `%APPDATA%\ChiroTool\`.
+Les caches (tuiles de la carte, tableurs déjà lus) vont dans
+`%LOCALAPPDATA%\ChiroTool\` (v0.8.6), hors du profil itinérant. En mode
+portable, ils restent à côté de l’exe.
 
 Au premier lancement : choisissez le **dossier de travail**, puis renseignez le
 **token Vigie-Chiro** (Préférences → API, ou assistant d’onboarding).
@@ -270,6 +302,9 @@ Le token s’obtient après connexion au
 [portail Vigie-Chiro](https://vigiechiro.herokuapp.com/)
 (`localStorage` → clé `auth-session-token`). **Ne le partagez jamais**
 (voir [SECURITY.md](SECURITY.md)).
+
+Le jeton est valable **14 jours**. ChiroTool le vérifie à l’ouverture : s’il
+a expiré, un bandeau le dit, avec un bouton « Renouveler le jeton ».
 
 **Via l’interface** (le plus simple) : *Préférences → API Vigie-Chiro*.
 
@@ -364,7 +399,7 @@ Tests : `pytest tests/` (également en [CI GitHub Actions](https://github.com/ke
 
 Vous avez une saison Point Fixe devant vous ? **ChiroTool est fait pour ça.**
 
-1. **[Téléchargez la v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)** (exe ou sources).
+1. **[Téléchargez la v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/latest)** (exe ou sources).
 2. Traitez une nuit test de bout en bout
 3. Envoyez un retour (bug, idée, besoin de formation)
    via une [**issue GitHub**](https://github.com/kevin-guille/ChiroTool/issues)
@@ -402,7 +437,7 @@ Distribué sous licence **[MIT](LICENSE)** : usage, modification et redistributi
 
 🦇 **Bon traitement, et bonnes chauves-souris !**
 
-[⬆ Télécharger](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)
+[⬆ Télécharger](https://github.com/kevin-guille/ChiroTool/releases/latest)
 ·
 [📖 Tutoriel](docs/ChiroTool-Tutoriel.pdf)
 ·

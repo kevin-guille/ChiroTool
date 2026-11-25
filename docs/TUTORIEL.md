@@ -103,7 +103,7 @@ ChiroTool est un **logiciel portable** : pas d'installation, pas de droits
 administrateur requis.
 
 1. Récupérez le fichier **`ChiroTool.exe`** (≈ 36 Mo) auprès de votre référent ou
-   sur la [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5).
+   sur la [dernière release](https://github.com/kevin-guille/ChiroTool/releases/latest) (v0.8.6).
 2. Placez-le où vous voulez (Bureau, clé USB, disque dur externe…).
 3. Double-cliquez pour le lancer.
 
@@ -119,6 +119,11 @@ administrateur requis.
 > le registre, le fichier Suivi et les participations déjà créées restent.
 > Un envoi coupé se reprend avec **Upload**. Une nuit déjà analysée sur le
 > portail n'est pas renvoyée ni relancée.
+>
+> **Passage à la 0.8.6** : rien à faire. Dossiers, manifests et registre sont
+> repris tels quels, les caches sont déplacés automatiquement. Revenir
+> ensuite à la 0.8.5 est déconseillé : son premier scan efface les
+> commentaires et colonnes personnalisées du Registre.
 
 ### Deux modes de fonctionnement
 
@@ -127,6 +132,14 @@ administrateur requis.
 - **Mode portable** : posez un fichier vide nommé `chirotool.cfg` à côté de
   l'`.exe`. La configuration sera alors stockée à côté du logiciel (pratique pour
   une clé USB qui passe d'un poste à l'autre).
+
+**Caches** (exe 0.8.6) : en mode installé, le cache des tuiles de la carte
+(`map_cache.db`) et celui des tableurs déjà lus par l'onglet Activité
+(`observation_tables.db`) sont dans `%LOCALAPPDATA%\ChiroTool\`, et non plus
+dans `%APPDATA%`. Ils sont déplacés une fois, tout seuls. Le profil itinérant,
+souvent copié vers le serveur à chaque session en bureau d'études, n'a plus à
+transporter ces 100 à 300 Mo. En mode portable, rien ne change : tout reste à
+côté de l'exe.
 
 ---
 
@@ -157,6 +170,12 @@ Pour le récupérer :
 
 > 💡 Le token est valable 14 jours. Quand il expire, refaites cette manipulation
 > (Préférences → API Vigie-Chiro).
+>
+> Depuis l'exe 0.8.6, ChiroTool vérifie le token à chaque ouverture (une
+> requête légère). S'il a expiré, un **bandeau** le dit tout de suite, avec un
+> bouton **« Renouveler le jeton »** qui ouvre Préférences, onglet API. Le
+> token est revérifié à la fermeture des Préférences. Sans token ou sans
+> réseau, rien n'est affiché.
 
 ### Étape 2 : Votre dossier de travail
 
@@ -236,6 +255,20 @@ faites glisser la barre vers la droite (molette ou curseur sous les boutons) :
 Les libellés sont volontairement courts : **passez la souris sur un bouton** pour
 lire ce qu'il fait exactement.
 
+### Les bandeaux d'information (exe 0.8.6)
+
+Deux bandeaux peuvent apparaître dans la fenêtre :
+
+- **Jeton expiré** : affiché dès l'ouverture, avec le bouton
+  **« Renouveler le jeton »** (voir [§4](#4--premier-lancement--la-configuration-en-2-minutes)).
+- **Analyse terminée** : ChiroTool ouvert, les nuits en cours d'analyse
+  (participation connue, tableur absent) sont vérifiées une minute après
+  l'ouverture, puis toutes les 10 minutes, une requête par nuit. Le bandeau
+  annonce les analyses terminées (relancez **« ☁ Upload »** sur la nuit pour
+  télécharger le tableur) ou en erreur (avec la cause donnée par le portail).
+  Une nuit nettoyée n'y figure pas. Une nuit dont le tableur est arrivé en
+  sort. Fermé, le bandeau ne revient que pour une nouvelle nuit.
+
 Deux repères visuels vous guident :
 
 - **L'étape à faire maintenant** est en **bleu et en gras**.
@@ -297,13 +330,17 @@ Dans cet assistant :
 - **Points récents** : libellés parlants (*commune · Zx · carré*), dernier choix
   carte (badge ★), points d’**autres observateurs** déjà réutilisés.
 - **🗺️ Choisir sur la carte…** : ouvre la carte en mode *choix de point*
-  (recherche commune, vos points dans un rayon de **5 km**, ou
+  (recherche de commune par nom ou code postal, vos points dans un rayon de **5 km**, ou
   **➕ Ajouter un point** / réutilisation). Au retour, **carré + point** sont
   remplis et les **GPS** sont mémorisés pour cette session.
 - **Contrat** : le nom du projet (un bouton ▾ propose ceux déjà saisis)
 - **Date de début** : la date de pose (un bouton 📅 ouvre un calendrier)
 - **N° site Tadarida** : les 6 chiffres du carré (saisie manuelle si besoin)
-- **Point** : Z1, A2, etc.
+- **Point** : Z1, A2, etc. Seuls les points acceptés par le portail
+  Vigie-Chiro passent : **A1 à H2** (A1, A2, B1, B2… H1, H2) ou **Z1, Z2…**
+  Un point comme C3 ou Z0 est refusé ici, dès les métadonnées (exe 0.8.6).
+  Avant, la nuit était renommée et expansée, puis chaque WAV était refusé à
+  l'envoi.
 - **Passage** : 1, 2… Le menu n'est pas pré-coché à 1 (exe 0.8.5).
   S'il n'est pas choisi, le lot ignore la nuit, sauf si le Suivi le
   fournit. Un fichier déjà nommé Pass2 n'est pas réécrit Pass1.
@@ -326,6 +363,11 @@ Dans cet assistant :
 > **📍 Carte** (barre d’actions) = mode **FOCUS** : zoom sur le point de la
 > nuit (pin rose `★ Z1`, ou `★ Z1 · 3 nuits` s’il y a plusieurs sessions sur
 > le même point). Les GPS viennent d’abord du **manifest** de la session.
+> Depuis l'exe 0.8.6, la carte va vraiment sur ce point, même s'il est sur
+> le carré d'un autre observateur ou pas encore affiché : le carré de la
+> nuit est lu sur le portail (une requête, au clic) et ajouté à la carte.
+> Si le point n'existe pas sur le portail, la carte se centre sur le carré
+> et le dit.
 >
 > Sur l’onglet Carte, **🔄 Recharger sites**, **Mes sites** ou **France**
 > quittent le FOCUS et montrent **tous** vos sites (vue d’ensemble).
@@ -394,6 +436,26 @@ ChiroTool enchaîne alors **trois phases automatiques** :
 > 💡 **Si vous avez fermé l'app** : il suffira de re-cliquer « Upload + Tadarida »
 > plus tard. ChiroTool détecte que la participation existe déjà, ne ré-uploade
 > rien d'inutile, et récupère directement le résultat.
+>
+> **Récupérer le tableur après l'annonce « Analyse terminée »** (exe 0.8.6) :
+> relancez **« ☁ Upload »** sur la nuit. Une nuit déjà envoyée ne refait pas
+> le contrôle méta / fichiers : la fenêtre affiche « rien ne repart » et le
+> tableur est téléchargé.
+>
+> **Pas de participation en double** (exe 0.8.6) : si la création d'une
+> participation ou le lancement de Tadarida ne répond pas à temps, ChiroTool
+> ne relance plus à l'aveugle. Il regarde sur le portail ce qui existe déjà
+> (participations du carré) et reprend la participation créée. Si cette
+> vérification échoue aussi (réseau coupé), l'Upload le dit et vous demande
+> de regarder le portail avant de relancer.
+>
+> **Reprise exacte** (exe 0.8.6) : la liste des WAV déjà envoyés vient du
+> portail, avant même l'analyse. Seuls les fichiers manquants repartent.
+>
+> **Méta et fichiers** (exe 0.8.6) : l'Upload refuse de partir si le carré,
+> le point ou le passage de la méta (ou le point du formulaire de
+> participation) diffèrent des noms de `Data_k`. La fenêtre propose alors de
+> reprendre la méta des fichiers : aucun fichier n'est touché.
 
 #### Connexion instable, analyse forcée sur le web, pastille ⏳ bloquée
 
@@ -416,6 +478,23 @@ seul.
 5. Si des WAV **encore présents dans Data_k** manquent vraiment sur le serveur,
    l'outil propose de reprendre via **« ☁ Upload »**. Les fichiers déjà
    enregistrés (code 409) sont sautés, Tadarida peut partir ensuite.
+
+Ce que l'exe 0.8.6 change dans **Vérifier / Réparer** :
+
+- **Nuit seulement préparée** : le bouton explique que la nuit n'est pas
+  encore envoyée et renvoie vers **☁ Upload**, au lieu de finir sur
+  « ID participation manquant ».
+- **Le portail ne liste aucun fichier** : le diagnostic propose de reprendre
+  l'Upload, et non de relancer l'analyse.
+- **Analyse en erreur** : la cause indiquée par le portail est affichée.
+  L'état RETRY n'est plus relancé.
+- **Diagnostic sans écriture** : la vérification « déjà enregistré » ne se
+  fait qu'après votre confirmation, et rien n'est lancé si elle ne confirme
+  pas. Si l'état du traitement ne peut pas être lu (portail injoignable), la
+  relance de l'analyse n'est pas proposée.
+- **Nuit déjà analysée** : le rapport affiche « non listé, non comparée »
+  au lieu de « Serveur : 0 fichier ». Un tableur présent compte comme nuit
+  analysée.
 
 > 💡 **Après une coupure** : un re-clic **Upload** suffit souvent. Si l'app
 > affiche encore des échecs ou refuse de lancer Tadarida, passez par
@@ -835,6 +914,12 @@ de ChiroTool. Ils ne remplacent pas l'évaluation d'activité du logiciel extern
   identifiées restent. Le menu est inutilisé si « Identifications
   validées seulement » ou « Interprétation _Vu » est coché. Cette
   relecture ne change pas.
+- **Un seul tableur par participation** (exe 0.8.6) : le tableur téléchargé et
+  sa copie de validation (`…_KG.xlsx`) ne sont plus additionnés. La copie à
+  initiales est lue en priorité. Une copie « … (1).xlsx », « … - Copie.xlsx »
+  ou une sauvegarde dans un autre dossier n'est plus comptée en plus.
+- **Confiance min.** est grisé aussi avec « Taxons observateur », où le seuil
+  Tadarida ne s'applique pas (exe 0.8.6).
 - Un `_Vu` dans `chirosurf/`, `Data_k/` **ou à la racine de la session**
   **remplace le tableur pour cette nuit seulement**. Les autres nuits de
   la participation restent lues dans l'xlsx. Cocher la relecture, chiros ou
@@ -858,6 +943,12 @@ Deux modes :
 
 > 💡 La « nuit biologique » est gérée correctement : un contact à 2h du matin est
 > rattaché à la nuit commencée la veille au soir.
+
+> ⚡ **Ouverture rapide** (exe 0.8.6) : les tableurs déjà lus sont gardés sur
+> le disque entre deux lancements (`observation_tables.db`, voir
+> [§3](#3--installation)) et relus seulement s'ils ont changé. Le premier
+> lancement lit tout, les suivants vont beaucoup plus vite, même sur une
+> grosse campagne.
 
 Cliquez sur **« 💾 Exporter PNG »** pour obtenir une image propre du graphe
 (titre, axes, légende inclus) à glisser dans vos rapports.
@@ -883,6 +974,29 @@ Vous pouvez :
   participations (et détecter les nuits faites par d'autres)
 - **« 🧹 Doublons »** : nettoyer d'éventuelles entrées en double (après un
   changement de PC, par exemple)
+
+Ce que l'exe 0.8.6 change dans le Registre :
+
+- **Rien n'est effacé au scan** : commentaires, colonnes personnalisées
+  (facture, prix…), archivage, météo et champs saisis restent. Le scan ne
+  met à jour que ce qui vient du disque et du manifest. « Envoyé » et
+  « analysé » ne redescendent plus.
+- **Dossier renommé** : après **Préparer**, la ligne de l'ancien nom de
+  dossier suit le nouveau nom, avec ses commentaires, au lieu de rester en
+  doublon. Ce suivi vaut pour les renommages faits par cette version.
+- **« Nettoyer les doublons »** traite aussi les lignes dont le dossier a
+  disparu après un renommage **hors de ChiroTool** (LupasRename…) ou par une
+  version précédente. Le commentaire et les colonnes passent à la nuit
+  renommée quand elle est reconnue sans doute (même dossier parent, même
+  nombre de WAV, une seule candidate), puis l'ancienne ligne est archivée,
+  jamais supprimée. Les nuits d'un disque débranché ne sont pas archivées.
+  Deux participations différentes pour la même nuit ne sont pas fusionnées :
+  elles sont signalées. Ce qui n'est pas reconnu sans doute reste, à
+  archiver à la main.
+- **Clic droit « Modifier le commentaire »** ouvre le texte existant, comme
+  le double-clic.
+- **Import du Suivi Excel** sur une nuit déjà connue : les champs vides sont
+  complétés, rien n'est effacé.
 
 ### Partager le suivi : l'export CSV
 
@@ -936,6 +1050,11 @@ de la grille nationale STOC 2×2 km) correspondant :
 - **Le carré n'existe pas encore sur Vigie-Chiro ?** ChiroTool propose de le
   **créer** (vous en devenez le propriétaire). Plus besoin de passer par le
   portail web.
+- **Points proposés** (exe 0.8.6) : le formulaire ne propose et n'accepte que
+  les points acceptés par le portail. Après A1 et A2 vient B1, après H2
+  viennent Z1, Z2… Une nuit déjà renommée avec un ancien point peut finir
+  son expansion ; l'Upload s'arrête alors avant tout envoi, avec un message
+  clair.
 - **Le carré existe déjà, même créé par un autre observateur ?** Ses points
   s'affichent sur la carte (🟢 les vôtres, 🟠 ceux des autres) et dans
   l'assistant, triés du plus proche au plus loin. Vous pouvez **réutiliser un
@@ -960,7 +1079,25 @@ site d’un autre observateur). Même effet via le bouton vert de la fiche point
 >   vue d’ensemble (sort du mode FOCUS).
 >
 > Utilisez la **recherche de lieu / commune** pour zoomer avant d’ajouter un
-> point.
+> point. Depuis l'exe 0.8.6, elle accepte un **nom ou un code postal** et
+> répond presque tout de suite (service officiel geo.api.gouv.fr). Chaque
+> résultat s'affiche « commune · code postal · département ». Les
+> suggestions arrivent dès une courte pause dans la frappe. Pour un
+> lieu-dit, ou si ce service est en panne, la recherche passe par
+> Nominatim (OpenStreetMap).
+
+**La fiche d'un point** (clic sur un marker, exe 0.8.6) est plus compacte :
+le carré est dans le titre, le contrat et les coordonnées sur une ligne, le
+total, la dernière nuit et la saison sur une autre, puis une ligne par nuit.
+La fenêtre prend la hauteur de son contenu, en tenant compte de l'échelle
+d'affichage de Windows (125 %…). La liste défile dès qu'elle dépasse la place.
+
+**Carte plus rapide** (exe 0.8.6) : les tuiles sont gardées sur le disque.
+Au lancement suivant, une vue déjà vue s'affiche presque sans réseau, et une
+tuile ancienne reste affichée si le réseau manque. Vos sites déjà connus
+s'affichent tout de suite, puis sont actualisés en arrière-plan sans
+recentrer la carte. Au tout premier lancement, vos points apparaissent dès
+que la liste de vos sites arrive, sans attendre l'historique des nuits.
 
 ---
 
@@ -1092,7 +1229,10 @@ Le bouton est grisé tant que le tableur d'observations n'a pas été récupér�
 
 **« 📍 Carte ne trouve pas mon point. »**
 Le recentrage utilise d’abord les **GPS du manifest**, puis le point actif, puis
-le cache API. Si rien n’est connu : message orange (plus de zoom France
+le cache API. Depuis l'exe 0.8.6, si le point n'est pas déjà sur la carte
+(carré d'un autre observateur, pas encore chargé), le carré de la nuit est lu
+sur le portail et ajouté. Point absent du portail : la carte se centre sur le
+carré et le dit. Si rien n’est connu : message orange (plus de zoom France
 trompeur). Solution : une fois **🗺️ Choisir sur la carte…** ou create/reuse.
 Pour revoir **tous** les sites après un FOCUS : **🔄 Recharger sites**.
 
@@ -1180,7 +1320,31 @@ externe. Voir
 **« Où sont stockées mes données ? »**
 Votre index et vos sauvegardes sont dans le sous-dossier `_chirotool/` de votre
 dossier de travail. Un fichier `README.txt` y explique chaque fichier. **Ne le
-supprimez pas** (sinon ChiroTool devra tout re-scanner).
+supprimez pas** (sinon ChiroTool devra tout re-scanner). Les caches (tuiles
+de la carte, tableurs déjà lus) sont dans `%LOCALAPPDATA%\ChiroTool\` en mode
+installé (exe 0.8.6), à côté de l'exe en mode portable. Voir
+[§3](#3--installation).
+
+**« Un bandeau me dit que mon jeton a expiré. »**
+Cliquez **« Renouveler le jeton »** : Préférences, onglet API s'ouvre.
+Refaites la procédure F12 (voir [§4](#4--premier-lancement--la-configuration-en-2-minutes)),
+collez le nouveau jeton, fermez les Préférences : il est revérifié.
+
+**« Le bandeau dit *Analyse terminée*, mais le tableur n'est pas là. »**
+Le bandeau prévient, il ne télécharge pas. Relancez **« ☁ Upload »** sur la
+nuit : rien ne repart, le tableur est téléchargé. Une analyse en erreur
+affiche la cause donnée par le portail.
+
+**« Le formulaire refuse mon point C3 (ou Z0). »**
+Le portail Vigie-Chiro n'accepte que les points **A1 à H2** ou **Z1, Z2…**
+Choisissez un point de ces séries. Avant l'exe 0.8.6, la nuit était préparée
+puis chaque WAV refusé à l'envoi.
+
+**« J'ai renommé mes dossiers avec LupasRename, le Registre a des lignes en double. »**
+Registre → **« 🧹 Doublons »** (Nettoyer les doublons, exe 0.8.6). Les lignes
+dont le dossier a disparu passent leur commentaire à la nuit renommée quand
+elle est reconnue sans doute, puis sont archivées. Ce qui reste ambigu est
+laissé à archiver à la main.
 
 **« Après Afficher le bureau, je ne retrouve plus la fenêtre ChiroTool. »**
 Cliquez l'icône ChiroTool dans la barre des tâches, ou celle de la fenêtre
@@ -1242,8 +1406,13 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
   d'analyse, se reporter à ChiroSurf. La Synthèse et l'onglet Activité
   peuvent relire le `_Vu` avec **« Interprétation _Vu »**.
   La validation contact par contact dans ChiroTool reste disponible.
-- **Bouton 📍 Carte** : si les GPS n’ont jamais été mémorisés pour la session,
-  choisissez une fois le point (pick carte ou create/reuse) pour les enregistrer.
+- **Bouton 📍 Carte** : si les GPS n’ont jamais été mémorisés pour la session
+  et que le point n'est pas trouvé sur le portail, la carte se centre sur le
+  carré. Choisissez une fois le point (pick carte ou create/reuse) pour les
+  enregistrer.
+- **Registre** : le suivi d'un dossier renommé vaut pour les renommages faits
+  par l'exe 0.8.6. Les doublons plus anciens que « Nettoyer les doublons »
+  ne reconnaît pas sans doute restent, à archiver à la main.
 - **SSD / disques EXFAT sous Windows** : le renommage et le TE×10 y sont
   souvent lents ou instables. Copier la nuit sur un volume NTFS (disque local)
   avant de préparer ; voir [§12](#12--questions-fréquentes--dépannage).
@@ -1270,6 +1439,7 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
 | **Fenêtres** | Après **Afficher le bureau** (Win+D), recliquer ChiroTool ramène la progression. Plus besoin de tuer le process |
 | **Dates** | WAV font foi si Summary cumulé |
 | **SM2** | `.wac` / `.w4v` : conversion Kaleidoscope Lite en amont (issue #6) |
+| **v0.8.6** | Carte, scan et onglet Activité plus rapides. « 📍 Carte » va sur le point de la nuit, fiche de point compacte, recherche de commune par nom ou code postal. Jeton vérifié à l'ouverture, bandeau « Analyse terminée ». Pas de participation en double, reprise d'upload exacte, points hors A1 à H2 ou Z1, Z2… refusés dès les métadonnées. Vérifier / Réparer plus juste. Le Registre garde ses commentaires et suit les dossiers renommés. Caches dans `%LOCALAPPDATA%\ChiroTool` |
 | **v0.8.5** | Release stable. Les 0.8.3 et 0.8.4 ne sont pas publiées : heures, températures, vent et couverture, lot, carte, sync, tableur et export sont dans cet exe. En plus : menu « Confiance min. » sur l'onglet Activité. Une nuit déjà analysée sur le portail n'est plus listée dans l'envoi groupé. Une seule instance. La pastille verte reste lue sur le dossier. Le fond OpenStreetMap s'identifie comme ChiroTool. L'exe sur la release a été remplacé le 2026-10-27, même numéro : un fichier téléchargé la veille n'est pas celui-ci |
 
 La **v0.6** (carte pick/FOCUS, Vérifier / Réparer, export USB, météo non
@@ -1286,6 +1456,42 @@ Conception / dev : [`SPEC_v06_parcours.md`](SPEC_v06_parcours.md) · issues
 [#9](https://github.com/kevin-guille/ChiroTool/issues/9),
 [#10](https://github.com/kevin-guille/ChiroTool/issues/10),
 [#11](https://github.com/kevin-guille/ChiroTool/issues/11).
+
+### Nouveautés v0.8.6
+
+À la mise à jour, rien à faire : on remplace l'exe. Dossiers, manifests et
+registre sont repris tels quels, les caches sont déplacés automatiquement.
+Revenir ensuite à la 0.8.5 est déconseillé : son premier scan efface les
+commentaires et colonnes personnalisées du Registre.
+
+- **Carte** : tuiles gardées sur le disque, sites connus affichés tout de
+  suite. « 📍 Carte » va sur le point de la nuit, même sur le carré d'un
+  autre observateur. Fiche de point compacte. Recherche de commune par nom
+  ou code postal. Voir [§11](#11--travailler-en-équipe).
+- **Scan environ 40 fois plus rapide en moyenne** : le nom des fichiers est lu avant
+  le disque. Même gain pour la liste des WAV de Vérifier / Réparer.
+- **Onglet Activité** : tableurs déjà lus gardés entre deux lancements. Un
+  seul tableur par participation (plus de comptage double avec la copie
+  `_KG` ou une copie « (1) »). Voir [§10](#10--visualiser-lactivité-des-espèces).
+- **Jeton et analyses** : jeton vérifié à l'ouverture, bandeau « Analyse
+  terminée ». Voir [§5](#5--comprendre-linterface).
+- **Upload** : pas de participation en double après un délai dépassé,
+  reprise des seuls WAV manquants, cause affichée pour une analyse en
+  erreur. Voir [§6](#6--traiter-une-nuit-étape-par-étape).
+- **Points** : seuls A1 à H2 et Z1, Z2… sont acceptés, dès les métadonnées.
+- **Métadonnées et fichiers** : l'Upload refuse de partir si le carré, le
+  point ou le passage de la méta diffèrent des noms de `Data_k`. La fenêtre
+  propose alors de reprendre la méta des fichiers, sans toucher aux
+  fichiers. Après cette reprise, une nuit envoyée sur un mauvais carré
+  redevient « à envoyer ».
+- **Vérifier / Réparer** : une nuit seulement préparée renvoie vers
+  ☁ Upload, le diagnostic n'écrit rien sans confirmation.
+- **Registre** : rien n'est effacé au scan, la ligne suit le dossier
+  renommé, « Nettoyer les doublons » traite les renommages faits hors de
+  ChiroTool. Voir [§11](#11--travailler-en-équipe).
+- **Erreurs visibles** : la fenêtre de suivi affiche le texte de l'erreur
+  et indique où se trouve le journal `chirotool.log`.
+- **Caches** dans `%LOCALAPPDATA%\ChiroTool`. Voir [§3](#3--installation).
 
 ### Nouveautés v0.8.5
 
