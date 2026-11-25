@@ -2033,6 +2033,20 @@ class ChiroToolApp(ctk.CTk):
         try:
             from manifest import Manifest
             m = Manifest.load_or_create(s.path)
+            # La méta résolue (Suivi, log, formulaire) est enregistrée en
+            # entier avant l'alignement. Sinon une nuit sans manifest
+            # gardait une méta incomplète, et le Suivi redonnait l'ancien
+            # point au clic suivant : la même question revenait en boucle.
+            m.set_meta(
+                nom_contrat=meta.nom_contrat,
+                date_debut=(meta.date_debut.isoformat()
+                            if meta.date_debut else None),
+                n_site_tadarida=meta.n_site_tadarida,
+                n_point_fixe=meta.n_point_fixe,
+                n_passage=meta.n_passage,
+                n_enregistreur=meta.n_enregistreur,
+                n_serie=meta.n_serie,
+            )
             changed = align_manifest_on_files(m, ident)
             m.save(s.path)
             _log.info("méta alignée sur les fichiers (%s) : %s",
@@ -2042,10 +2056,16 @@ class ChiroToolApp(ctk.CTk):
                 "Alignement impossible",
                 f"Les métadonnées n'ont pas pu être enregistrées :\n{e}")
             return False
+        extra = ""
+        if "participation de l'ancien carré écartée" in changed:
+            extra = ("\n\nLa participation créée sur l'ancien carré reste "
+                     "sur le portail Vigie-Chiro : supprime-la là-bas. "
+                     "L'Upload en créera une sur le bon carré.")
         messagebox.showinfo(
             "Métadonnées alignées",
             f"Session : {s.name}\n\n"
-            f"Repris des fichiers : {format_identity_mismatches(diffs)}.\n\n"
+            f"Repris des fichiers : {format_identity_mismatches(diffs)}."
+            f"{extra}\n\n"
             f"Vérifie la nuit, puis relance « {action} ».")
         self._after_phase_done({})
         return False

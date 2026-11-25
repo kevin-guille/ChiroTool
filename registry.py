@@ -1479,7 +1479,8 @@ class Registry:
         cands = []
         for r in rows:
             d = dict(r)
-            if d.get("source") == "server":
+            if d.get("source") == "server" or d.get("archived"):
+                # Archivée : elle cacherait la nuit revenue sous un autre nom.
                 continue
             path = d.get("session_path") or ""
             try:

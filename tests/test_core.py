@@ -4298,13 +4298,14 @@ class TestDiagnoseAndRepairSession:
         assert client.trigger_calls == 0
 
     def test_empty_listing_409_probe_runs_at_apply(self, tmp_path):
-        """À l'application, la sonde confirme l'enregistrement (code 409)."""
+        """Lancement confirmé : la sonde confirme (code 409), l'analyse part."""
         from repair import diagnose_and_repair_session, ACTION_TRIGGER
         wavs = [f"f{i}.wav" for i in range(12)]
         session = _session_with_manifest(tmp_path, wavs=wavs, flags={})
         client = _FakeRepairClient(etat="", files=[], probe_result="registered")
         report = diagnose_and_repair_session(
             session, apply=True, client=client,
+            allow_trigger=True, confirm_trigger=True,
         )
         assert client.probe_calls
         assert report["probe_deferred"] is False
@@ -4313,8 +4314,20 @@ class TestDiagnoseAndRepairSession:
         assert report["listing_ok"] is False
         assert ACTION_TRIGGER in report["suggested_actions"]
         assert report["missing_on_server"] == []
-        # Pas confirmé par l'utilisateur : rien n'est lancé.
+        assert client.trigger_calls == 1
+
+    def test_probe_skipped_when_trigger_not_confirmed(self, tmp_path):
+        """Revue des lots 1 à 4 : sans lancement demandé, pas de sonde
+        (elle crée puis supprime une fiche sur le portail)."""
+        from repair import diagnose_and_repair_session
+        session = _session_with_manifest(
+            tmp_path, wavs=[f"f{i}.wav" for i in range(12)], flags={})
+        client = _FakeRepairClient(etat="", files=[], probe_result="registered")
+        report = diagnose_and_repair_session(
+            session, apply=True, client=client, allow_sync_meta=True)
+        assert client.probe_calls == []
         assert client.trigger_calls == 0
+        assert any("non faite" in n for n in report["notes"])
 
     def test_probe_absent_at_apply_does_not_trigger(self, tmp_path):
         from repair import diagnose_and_repair_session
@@ -7564,6 +7577,125 @@ class TestMapSitesCache:
                                    is_mine=False)
         assert sites[1]["numero"] == "012345"
         assert sites[1]["is_mine"] is False
+
+
+class TestReviewLots1To4:
+    """Corrections issues de la revue indépendante des lots 1 à 4."""
+
+    def test_meta_is_checked_even_when_form_point_matches(self, tmp_path):
+        """Méta Z4, formulaire Z5, fichiers Z5 : la méta est refusée."""
+        from manifest import Manifest
+        from pipeline import files_identity_conflict, run_phase_upload
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point="Z5", suffix="_000")
+        diffs, _ = files_identity_conflict(sess, _lot1_meta("Z4"), point="Z5")
+        assert diffs == [("point", "Z4", "Z5")]
+        diffs, _ = files_identity_conflict(sess, _lot1_meta("Z5"), point="Z4")
+        assert diffs == [("point du formulaire de participation", "Z4", "Z5")]
+        m = Manifest.load_or_create(sess)
+        m.set_meta(participation_payload={"point": "Z5"})
+        m.save(sess)
+        res = run_phase_upload(sess, _lot1_meta("Z4"), dry_run=False,
+                               token="x" * 16)
+        assert res.get("identity_conflict") is True
+
+    def test_alignment_writes_a_complete_meta(self, tmp_path, monkeypatch):
+        """Nuit sans manifest : après « Oui », la méta est complète et ne
+        relit plus le Suivi (la question revenait en boucle)."""
+        from types import SimpleNamespace
+        import gui_app
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, point="Z5")
+        monkeypatch.setattr(gui_app.messagebox, "askyesno", lambda *a, **k: True)
+        monkeypatch.setattr(gui_app.messagebox, "showinfo", lambda *a, **k: None)
+        fake_self = SimpleNamespace(_after_phase_done=lambda r: None)
+        state = SimpleNamespace(path=sess, name=sess.name)
+        ok = gui_app.ChiroToolApp._files_identity_ok(
+            fake_self, state, _lot1_meta("Z4"), action="Préparer",
+            data_k_first=False)
+        assert ok is False
+        meta = Manifest.load(sess).meta
+        for key in ("n_site_tadarida", "n_point_fixe", "n_passage",
+                    "n_enregistreur", "n_serie", "date_debut"):
+            assert key in meta, key
+        assert meta["n_point_fixe"] == "Z5"
+
+    def test_alignment_on_another_square_drops_the_participation(self):
+        from manifest import Manifest
+        from pipeline import align_manifest_on_files
+        m = Manifest()
+        m.set_meta(n_site_tadarida="130287", n_point_fixe="Z5", n_passage=2,
+                   vigiechiro_participation_id="P_OLD",
+                   vigiechiro_participation_date="2026-06-24")
+        changed = align_manifest_on_files(
+            m, {"site": "130286", "point": "Z5", "passage": 2})
+        assert "participation de l'ancien carré écartée" in changed
+        assert "vigiechiro_participation_id" not in m.meta
+        assert "vigiechiro_participation_date" not in m.meta
+        # Point seul : la participation reste (son point est corrigé).
+        m2 = Manifest()
+        m2.set_meta(n_site_tadarida="130286", n_point_fixe="Z4", n_passage=2,
+                    vigiechiro_participation_id="P1")
+        align_manifest_on_files(m2, {"site": "130286", "point": "Z5",
+                                     "passage": 2})
+        assert m2.meta["vigiechiro_participation_id"] == "P1"
+
+    def test_upload_corrects_the_point_of_an_existing_participation(
+            self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        from manifest import Manifest
+        from pipeline import run_phase_upload
+        from vigiechiro_api import VigieChiroClient
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point="Z5", suffix="_000")
+        m = Manifest.load_or_create(sess)
+        m.set_meta(vigiechiro_site_id="site1",
+                   vigiechiro_participation_id="P1",
+                   vigiechiro_participation_date="2026-06-24")
+        m.save(sess)
+        edits = []
+        monkeypatch.setattr(VigieChiroClient, "me",
+                            lambda self: {"_id": "moi"})
+        monkeypatch.setattr(
+            VigieChiroClient, "get_participation",
+            lambda self, pid: SimpleNamespace(
+                raw={"_id": pid, "observateur": {"_id": "moi"},
+                     "point": "Z4"}))
+        monkeypatch.setattr(
+            VigieChiroClient, "edit_participation",
+            lambda self, pid, **kw: edits.append((pid, kw)) or {})
+        monkeypatch.setattr(VigieChiroClient, "participation_status",
+                            lambda self, pid: {"etat": "EN_COURS"})
+        name = next((sess / "Data_k").glob("*.wav")).name
+        monkeypatch.setattr(VigieChiroClient, "list_participation_files",
+                            lambda self, pid, progress=None: [name])
+        run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False,
+                         token="x" * 16)
+        assert edits and edits[0][0] == "P1"
+        assert edits[0][1].get("point") == "Z5"
+
+    def test_archived_row_does_not_follow_a_renamed_folder(self, tmp_path):
+        from manifest import Manifest
+        from registry import Registry
+        r = Registry(tmp_path / "ws")
+        try:
+            r.upsert_session({
+                "id": "ancien", "path": str(tmp_path / "ancien"),
+                "n_site_tadarida": "130286", "n_point_fixe": "Z5",
+                "n_passage": 2, "date_debut": "2026-06-24", "archived": 1})
+            sess = tmp_path / "camp" / "20260624_site130286_Z5_Pass2_enr23"
+            sess.mkdir(parents=True)
+            m = Manifest.load_or_create(sess)
+            m.set_meta(n_site_tadarida="130286", n_point_fixe="Z5",
+                       n_passage=2, date_debut="2026-06-24T21:00:00")
+            m.save(sess)
+            res = r.feed_from_scan([{"name": sess.name, "path": str(sess),
+                                     "campaign": "camp"}])
+            assert res["moved"] == 0 and res["inserted"] == 1
+            assert any(s["id"] == sess.name for s in r.all_sessions())
+        finally:
+            r.close()
 
 
 class TestPrepActionLines:

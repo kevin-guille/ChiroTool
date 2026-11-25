@@ -890,6 +890,13 @@ def diagnose_and_repair_session(
             "déjà enregistrés (fiche créée puis supprimée) avant de lancer "
             "l'analyse. Sinon, rien n'est lancé : reprends l'Upload."
         )
+    elif need_probe and callable(probe_fn) and not (
+            allow_trigger and confirm_trigger):
+        # Application sans lancement confirmé : la sonde ne sert qu'à
+        # décider de l'analyse, elle n'écrit donc rien sur le portail.
+        report.notes.append(
+            "Vérification « déjà enregistré » non faite : le lancement de "
+            "l'analyse n'a pas été demandé.")
     elif need_probe and callable(probe_fn):
         sample = pick_probe_names(local_wavs, 5)
         probe_hits: list[str] = []

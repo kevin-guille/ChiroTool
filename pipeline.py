@@ -337,9 +337,11 @@ def files_identity_conflict(session: Path, meta: SessionMeta, *,
     """Écarts entre la méta et le nom d'un WAV de la nuit.
 
     Lit un seul nom (``chiro_core.sample_canonical_wav_name``), pas toute la
-    nuit. ``point`` remplace le point de la méta : à l'envoi, c'est celui
-    du formulaire de participation qui part au portail. Retourne
-    ``(écarts, identité lue)``. Nuit brute : ``([], None)``.
+    nuit. ``point`` est le point gardé par le formulaire de participation :
+    il part au portail en priorité. La méta ET ce point sont comparés aux
+    fichiers. Avant, ce point remplaçait celui de la méta, et une méta Z4
+    passait si le formulaire disait Z5. Retourne ``(écarts, identité
+    lue)``. Nuit brute : ``([], None)``.
     """
     from dataclasses import replace
 
@@ -350,15 +352,13 @@ def files_identity_conflict(session: Path, meta: SessionMeta, *,
     ident = identity_from_wav_name(name) if name else None
     if ident is None:
         return [], None
-    checked = replace(meta, n_point_fixe=point) if point else meta
-    diffs = identity_mismatches(checked, ident)
-    meta_point = str(meta.n_point_fixe or "").strip().upper()
-    if point and str(point).strip().upper() != meta_point:
-        # Le point qui diffère vient du formulaire de participation, pas de
-        # la méta : le dire, sinon « point Z4 dans la méta » est faux.
-        diffs = [("point du formulaire de participation", m, f)
-                 if label == "point" else (label, m, f)
-                 for label, m, f in diffs]
+    diffs = identity_mismatches(meta, ident)
+    if point:
+        form = identity_mismatches(
+            replace(meta, n_point_fixe=point, n_site_tadarida=None,
+                    n_passage=None), ident)
+        diffs += [("point du formulaire de participation", m, f)
+                  for _label, m, f in form]
     return diffs, ident
 
 
@@ -406,6 +406,12 @@ def align_manifest_on_files(manifest: Manifest, identity: dict) -> list[str]:
         meta["n_site_tadarida"] = identity["site"]
         meta.pop("vigiechiro_site_id", None)
         changed.append("carré")
+        # Une participation ne change pas de carré sur le portail : celle
+        # de l'ancien carré est écartée, l'Upload en créera une sur le bon.
+        # Un point seul est corrigé par l'Upload (PATCH du point).
+        if meta.pop("vigiechiro_participation_id", None):
+            meta.pop("vigiechiro_participation_date", None)
+            changed.append("participation de l'ancien carré écartée")
     if old_point != identity["point"]:
         meta["n_point_fixe"] = identity["point"]
         changed.append("point")
@@ -499,7 +505,8 @@ def _sync_participation_fields(client, participation_id, pp: dict) -> None:
     )
     date_debut = local.get("date_debut") or pp.get("date_debut")
     date_fin = local.get("date_fin") or pp.get("date_fin")
-    if not meteo and not configuration and not date_debut:
+    if not meteo and not configuration and not date_debut \
+            and not (pp.get("point") or local.get("point")):
         return
 
     server: dict = {}
@@ -1037,7 +1044,13 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             m.save(session)
             out["steps"].append({"step": "create_participation",
                                  "participation_id": part_id})
-    elif part_id and not dry_run and (pp.get("meteo") or pp.get("configuration")):
+    elif part_id and not dry_run and (
+            pp.get("meteo") or pp.get("configuration")
+            or pp.get("point") or meta.n_point_fixe):
+        # Le point aussi : après un alignement sur les fichiers, celui de la
+        # participation existante est corrigé sur le portail.
+        if not pp.get("point") and meta.n_point_fixe:
+            pp = dict(pp, point=meta.n_point_fixe)
         # Reprise / batch : la participation existe, on pousse quand même
         # les T° et le matériel saisis dans ChiroTool.
         try:

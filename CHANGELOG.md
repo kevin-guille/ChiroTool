@@ -34,6 +34,14 @@ Sur `main`, pas dans l'exe 0.8.5.
   passe à la nuit suivante. Dans la fenêtre, un écart propose de reprendre
   la méta des fichiers : aucun fichier n'est touché, le GPS d'un autre
   point est retiré.
+- **Méta et fichiers, suite de la relecture** : la méta et le point du
+  formulaire de participation sont tous deux comparés aux fichiers (une
+  méta Z4 passait si le formulaire disait Z5). Reprendre la méta des
+  fichiers enregistre une méta complète, ce qui évite que la même
+  question revienne. Si le carré change, la participation de l'ancien
+  carré est écartée et signalée (elle reste sur le portail, à supprimer).
+  Si seul le point change, l'Upload corrige le point de la participation
+  existante sur le portail.
 - **Formulaire de métadonnées** : un point choisi (carte, point récent,
   dernier point créé) puis corrigé à la main n'écrit plus son carré, son
   point ni son GPS dans le manifest. Le menu des points récents n'affiche

@@ -192,6 +192,14 @@ carré « 4 » complété en 000004.
 Pas de migration. Une nuit déjà incohérente est refusée à l'Upload, avec
 la correction proposée. Une nuit cohérente ne voit aucune différence.
 
+Relecture indépendante (25 novembre 2026) : la méta ET le point de
+`participation_payload` sont comparés aux fichiers. L'alignement écrit la
+méta complète avant `align_manifest_on_files`. Carré changé : la
+participation de l'ancien carré est écartée et signalée. Point seul :
+l'Upload repousse le point de la participation existante. Registre : une
+ligne archivée ne suit pas un dossier renommé. Vérifier / Réparer : la
+sonde 409 n'a lieu que si le lancement de l'analyse est confirmé.
+
 ### 0.12 Lot 2 : erreurs, journal, arrière-plan (non publié, 25 novembre 2026)
 
 | Sujet | Règle |
