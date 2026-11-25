@@ -27,6 +27,13 @@ non publié, sans tag.
 
 ### Carte, encore plus rapide
 
+- **Fiche d'un point (popup)** : plus compacte. Carré dans le titre,
+  contrat et coordonnées sur une ligne, total, dernière nuit et saison
+  sur une ligne, une ligne par nuit. La fenêtre prend la hauteur de son
+  contenu (3 nuits : 275 px au lieu de 520) ; défilement seulement
+  au-delà de 10 nuits. La hauteur tient compte de l'échelle d'affichage
+  de Windows (125 %…).
+
 - **« 📍 Carte » depuis la vue session** : la carte va vraiment sur le
   point de la nuit. Avant, elle ne cherchait que dans les points déjà
   chargés : un carré d'un autre observateur, ou pas encore affiché,

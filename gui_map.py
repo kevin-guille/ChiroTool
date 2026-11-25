@@ -1733,7 +1733,9 @@ class MapPanel(ctk.CTkFrame):
             my = self.map.winfo_rooty()
         except Exception:
             mx, my = self.winfo_rootx(), self.winfo_rooty()
-        popup.geometry(f"400x520+{mx + 14}+{my + 14}")
+        # Hauteur ajustée au contenu en fin de construction (plus de grand
+        # cadre vide ni de défilement pour deux nuits).
+        popup.geometry(f"400x200+{mx + 14}+{my + 14}")
 
         # Cadre interne pour avoir l'apparence CTk (bordure, radius)
         frame = ctk.CTkFrame(
@@ -1752,7 +1754,7 @@ class MapPanel(ctk.CTkFrame):
         # --- Header (tous les enfants sont ajoutés dans `frame` pour qu'ils
         #     bénéficient du style CTk et du fill; popup = Toplevel nue)
         header = ctk.CTkFrame(frame, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
+        header.grid(row=0, column=0, sticky="ew", padx=10, pady=(8, 0))
         header.grid_columnconfigure(0, weight=1)
 
         # Nom du contrat : priorité au nom_contrat du registre local (le plus
@@ -1761,10 +1763,13 @@ class MapPanel(ctk.CTkFrame):
         # Vigiechiro nettoyé ("Point Fixe" générique).
         contrat_label = self._resolve_contract_label(site, pt)
 
+        title = f"📍 {pt['nom']}"
+        if site.get("numero"):
+            title += f"  ·  carré {site['numero']}"
         ctk.CTkLabel(
             header,
-            text=f"📍 {pt['nom']}",
-            font=ctk.CTkFont(size=15, weight="bold"),
+            text=title,
+            font=ctk.CTkFont(size=14, weight="bold"),
             anchor="w",
         ).grid(row=0, column=0, sticky="w")
 
@@ -1779,18 +1784,16 @@ class MapPanel(ctk.CTkFrame):
         # Sous-titre : contrat + n° site
         # Sous-titre : contrat + n° site. La ligne des coordonnées est à part
         # pour supporter le clic-copier (hint au hover).
-        sub = []
+        info_row = ctk.CTkFrame(frame, fg_color="transparent")
+        info_row.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 4))
+        info_row.grid_columnconfigure(0, weight=1)
         if contrat_label and contrat_label != "(site)":
-            sub.append(contrat_label)
-        if site.get("numero"):
-            sub.append(f"site #{site['numero']}")
-        ctk.CTkLabel(
-            frame,
-            text="  ·  ".join(sub) if sub else "(site)",
-            font=ctk.CTkFont(size=11),
-            text_color=("gray35", "gray65"),
-            anchor="w", justify="left", wraplength=330,
-        ).grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 2))
+            ctk.CTkLabel(
+                info_row, text=contrat_label,
+                font=ctk.CTkFont(size=11),
+                text_color=("gray35", "gray65"),
+                anchor="w", justify="left", wraplength=230,
+            ).grid(row=0, column=0, sticky="w")
 
         # Coordonnées cliquables (copie dans le presse-papier)
         try:
@@ -1801,12 +1804,12 @@ class MapPanel(ctk.CTkFrame):
             coords_raw = ""
         if coords_text:
             coords_lbl = ctk.CTkLabel(
-                frame, text=coords_text,
+                info_row, text=coords_text,
                 font=ctk.CTkFont(family="Consolas", size=10),
                 text_color=("gray50", "gray55"),
-                anchor="w", cursor="hand2",
+                anchor="e", cursor="hand2",
             )
-            coords_lbl.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 6))
+            coords_lbl.grid(row=0, column=1, sticky="e", padx=(6, 0))
 
             def _copy_coords(_e=None, text=coords_raw, lbl=coords_lbl):
                 try:
@@ -1825,38 +1828,35 @@ class MapPanel(ctk.CTkFrame):
         sessions = self._get_point_history(site, pt)
 
         sep = ctk.CTkFrame(frame, height=1, fg_color=("gray80", "gray30"))
-        sep.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 6))
+        sep.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 4))
 
-        # Ligne de stats globales (total nuits + dernière date)
-        stats_lbl = ctk.CTkLabel(
-            frame,
-            text=self._format_history_summary(sessions),
-            font=ctk.CTkFont(size=11, weight="bold"),
-            anchor="w",
-        )
-        stats_lbl.grid(row=4, column=0, sticky="ew", padx=10, pady=(0, 2))
-
-        # Bilan "saison en cours" : quels passages sont faits, lesquels manquent.
-        # Ex: "Saison 2026 : Pass1 ✓ · Pass2 à faire"
+        # Total, dernière nuit et saison en cours : une seule ligne (repliée
+        # si trop longue). Ex : « 🌙 3 nuits · dernière 2026-06-24 ·
+        # Saison 2026 : Pass1 ✓ · Pass2 à faire ».
+        summary = self._format_history_summary(sessions)
         season_info = self._format_current_season(sessions)
-        if season_info:
-            ctk.CTkLabel(
-                frame, text=season_info,
-                font=ctk.CTkFont(size=11),
-                text_color=("gray35", "gray70"),
-                anchor="w", wraplength=330, justify="left",
-            ).grid(row=5, column=0, sticky="ew", padx=10, pady=(0, 6))
+        if season_info and sessions:
+            summary = f"{summary} · {season_info}"
+        ctk.CTkLabel(
+            frame, text=summary,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            anchor="w", justify="left", wraplength=370,
+        ).grid(row=4, column=0, sticky="ew", padx=10, pady=(0, 4))
 
         if sessions:
-            # Hauteur plafonnée pour laisser de la place au bouton bas (~48 px).
-            # La row 6 a weight=1 : la zone scroll s'étend sans manger le footer.
+            # Une ligne par nuit (~26 px). Défilement seulement au-delà de
+            # 10 nuits : en dessous, tout est visible d'un coup.
             years = {str(s.get("date_debut") or "????")[:4] for s in sessions}
-            approx_h = 48 * len(sessions) + 28 * len(years)
-            body_container = ctk.CTkScrollableFrame(
-                frame, fg_color="transparent",
-                height=min(240, max(90, approx_h)),
-            )
-            body_container.grid(row=6, column=0, sticky="nsew", padx=6, pady=(0, 4))
+            approx_h = 26 * len(sessions) + 20 * len(years)
+            if len(sessions) > 10:
+                body_container = ctk.CTkScrollableFrame(
+                    frame, fg_color="transparent", height=min(300, approx_h))
+            else:
+                # height=1 : sans ça, CTkFrame garde 200 px de hauteur
+                # minimale et laisse un vide sous la liste.
+                body_container = ctk.CTkFrame(frame, fg_color="transparent",
+                                              height=1)
+            body_container.grid(row=6, column=0, sticky="nsew", padx=6, pady=(0, 2))
             body_container.grid_columnconfigure(0, weight=1)
 
             # Grouping par année : header "══ 2025 ══" entre chaque bloc
@@ -1877,16 +1877,16 @@ class MapPanel(ctk.CTkFrame):
                 font=ctk.CTkFont(size=11, slant="italic"),
                 text_color=("gray50", "gray60"),
                 anchor="w", wraplength=350,
-            ).grid(row=6, column=0, sticky="nsew", padx=10, pady=(0, 8))
+            ).grid(row=6, column=0, sticky="nsew", padx=10, pady=(0, 4))
 
         # Footer fixe : toujours visible sous la zone scroll (ne plus couper)
         footer = ctk.CTkFrame(frame, fg_color="transparent")
-        footer.grid(row=7, column=0, sticky="ew", padx=10, pady=(6, 12))
+        footer.grid(row=7, column=0, sticky="ew", padx=10, pady=(4, 10))
         footer.grid_columnconfigure(0, weight=1)
         ctk.CTkButton(
             footer,
             text="★  Utiliser pour la prochaine préparation",
-            height=36,
+            height=30,
             font=ctk.CTkFont(size=13, weight="bold"),
             fg_color=("#2ea043", "#238636"),
             hover_color=("#258038", "#1b6828"),
@@ -1897,6 +1897,21 @@ class MapPanel(ctk.CTkFrame):
         # les fenêtres fantômes à (0,0) en mode overrideredirect.
         try:
             popup.update_idletasks()
+            # Hauteur = contenu, plafonnée à la hauteur de la carte.
+            try:
+                # winfo_* rend des pixels réels ; geometry() de CTk les
+                # multiplie par l'échelle Windows (125 %…) : on divise.
+                try:
+                    scale = float(popup._get_window_scaling()) or 1.0
+                except Exception:
+                    scale = 1.0
+                need = int(frame.winfo_reqheight() / scale) + 2
+                room = int(self.map.winfo_height() / scale) - 28
+                height = max(160, min(need, room if room > 200 else need))
+                popup.geometry(f"400x{height}+{mx + 14}+{my + 14}")
+                popup.update_idletasks()
+            except Exception:
+                pass
             popup.deiconify()
             popup.lift()
             popup.focus_force()
@@ -2105,7 +2120,7 @@ class MapPanel(ctk.CTkFrame):
         last = sessions[0].get("date_debut") or ""
         last_short = str(last)[:10] if last else "?"
         word = "nuit" if n == 1 else "nuits"
-        return f"🌙  {n} {word}  ·  dernière : {last_short}"
+        return f"🌙 {n} {word} · dernière {last_short}"
 
     def _format_current_season(self, sessions: list[dict]) -> str:
         """Bilan de la saison en cours : Pass1 / Pass2 faits ou manquants.
@@ -2149,7 +2164,7 @@ class MapPanel(ctk.CTkFrame):
         extras = sorted(passes_done - {1, 2})
         for p in extras:
             parts.append(f"Pass{p} ✓")
-        return "  ·  ".join(parts)
+        return f"{parts[0]} " + ", ".join(parts[1:])
 
     def _build_year_header(self, parent, row_idx: int, year: str):
         """Séparateur visuel entre les blocs d'années dans l'historique."""
@@ -2161,7 +2176,7 @@ class MapPanel(ctk.CTkFrame):
             anchor="w",
         )
         hdr.grid(row=row_idx, column=0, sticky="ew",
-                   padx=6, pady=(8 if row_idx > 0 else 2, 2))
+                   padx=6, pady=(4 if row_idx > 0 else 0, 0))
 
     def _build_session_row(self, parent, idx: int, s: dict):
         """Une ligne de l'historique (date + passage + enr + état).
@@ -2171,9 +2186,9 @@ class MapPanel(ctk.CTkFrame):
           défini via set_on_open_in_registry)
         - bouton ⌄ → déplie/replie les conditions météo de la nuit
         """
-        card = ctk.CTkFrame(parent, fg_color=("gray96", "gray17"), corner_radius=5)
-        card.grid(row=idx, column=0, sticky="ew", padx=4, pady=2)
-        card.grid_columnconfigure(1, weight=1)
+        card = ctk.CTkFrame(parent, fg_color=("gray96", "gray17"), corner_radius=4)
+        card.grid(row=idx, column=0, sticky="ew", padx=4, pady=1)
+        card.grid_columnconfigure(2, weight=1)
 
         # Couleur de pastille selon état
         etat = (s.get("api_etat") or "").upper()
@@ -2194,7 +2209,7 @@ class MapPanel(ctk.CTkFrame):
             card, text=dot, width=20,
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color=dot_color,
-        ).grid(row=0, column=0, rowspan=2, padx=(8, 2), pady=4, sticky="nw")
+        ).grid(row=0, column=0, padx=(6, 2), pady=1, sticky="w")
 
         # Ligne 1 : date · Pass<N> (toujours visible si connu, sinon juste date).
         date_s = str(s.get("date_debut") or "?")[:10]
@@ -2204,15 +2219,15 @@ class MapPanel(ctk.CTkFrame):
                 pass_txt = f"Pass{int(pass_n)}"
             except (TypeError, ValueError):
                 pass_txt = f"Pass{pass_n}"
-            date_line = f"{date_s}   ·   {pass_txt}"
+            date_line = f"{date_s} · {pass_txt}"
         else:
             date_line = date_s
         title_lbl = ctk.CTkLabel(
             card, text=date_line,
-            font=ctk.CTkFont(size=12, weight="bold"),
-            anchor="w", cursor="hand2",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            anchor="w", cursor="hand2", height=20,
         )
-        title_lbl.grid(row=0, column=1, sticky="w", pady=(4, 0))
+        title_lbl.grid(row=0, column=1, sticky="w", pady=1)
 
         # Bouton chevron ⌄ si météo dépliable
         meteo = s.get("_api_meteo") or {}
@@ -2224,8 +2239,8 @@ class MapPanel(ctk.CTkFrame):
         def _toggle_meteo():
             if meteo_frame_holder["frame"] is None:
                 mf = ctk.CTkFrame(card, fg_color="transparent")
-                mf.grid(row=2, column=1, columnspan=2, sticky="ew",
-                          padx=(0, 8), pady=(0, 6))
+                mf.grid(row=1, column=1, columnspan=3, sticky="ew",
+                          padx=(0, 8), pady=(0, 3))
                 ctk.CTkLabel(
                     mf, text=self._format_meteo_line(meteo),
                     font=ctk.CTkFont(size=10),
@@ -2242,14 +2257,14 @@ class MapPanel(ctk.CTkFrame):
 
         if has_meteo:
             chev = ctk.CTkButton(
-                card, text="⌄ météo", width=70, height=18,
+                card, text="⌄ météo", width=56, height=18,
                 font=ctk.CTkFont(size=9),
                 fg_color="transparent",
                 text_color=("gray40", "gray60"),
                 hover_color=("gray90", "gray28"),
                 command=_toggle_meteo,
             )
-            chev.grid(row=0, column=2, sticky="e", padx=(4, 6), pady=(4, 0))
+            chev.grid(row=0, column=3, sticky="e", padx=(2, 4), pady=1)
 
         # Ligne 2 : matériel
         mat_info = self._format_materiel(
@@ -2266,7 +2281,7 @@ class MapPanel(ctk.CTkFrame):
             if mat_info:
                 mat_info += "  · serveur"
             else:
-                mat_info = "serveur uniquement (non synchronisé localement)"
+                mat_info = "portail seulement"
         if mat_info or etat:
             tail = []
             if mat_info:
@@ -2277,10 +2292,11 @@ class MapPanel(ctk.CTkFrame):
                 card, text="  ·  ".join(tail),
                 font=ctk.CTkFont(size=10),
                 text_color=("gray40", "gray65"),
-                anchor="w", wraplength=280, justify="left", cursor="hand2",
+                anchor="w", justify="left", cursor="hand2", height=20,
+                wraplength=220,
             )
-            info_lbl.grid(row=1, column=1, columnspan=2, sticky="w",
-                          pady=(0, 4))
+            # Même ligne que la date : une nuit = une ligne.
+            info_lbl.grid(row=0, column=2, sticky="w", padx=(8, 0), pady=1)
         else:
             info_lbl = None
 
