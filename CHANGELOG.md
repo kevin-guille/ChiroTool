@@ -5,10 +5,13 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 ## [Non publié]
 
-Sur `main`, pas dans l'exe 0.8.5. Build de test local `0.8.6-rc.1`
-(2026-11-25, `dist/0.8.6-rc.1/ChiroTool.exe`, 37677094 octets, SHA-256
+Sur `main`, pas dans l'exe 0.8.5. Builds de test locaux, non publiés,
+sans tag : `0.8.6-rc.1` (2026-11-25, 37677094 octets, SHA-256
 `E7499DD4A6257C562A5557DE7079790B84FFA1604839D759C2AC3D1A57D0F549`),
-non publié, sans tag.
+puis `0.8.6-rc.2` (2026-11-25, `dist/0.8.6-rc.2/ChiroTool.exe`,
+37681809 octets, SHA-256
+`4D52BACF78664818BFA3C6F787A0868DC84EB95030B68FBBC01C181619A074E2`),
+avec le centrage « 📍 Carte » et la fiche de point compacte.
 
 ### Nuits commencées avec la 0.8.5
 
