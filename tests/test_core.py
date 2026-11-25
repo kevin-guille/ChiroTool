@@ -6629,7 +6629,8 @@ class TestUploadIdentityGuard:
                                token="x" * 16)
         assert res.get("identity_conflict") is True
         # Le message nomme la vraie source de l'écart.
-        assert "point du formulaire de participation Z4" in res["error"]
+        assert "point Z4 dans le formulaire de participation" in res["error"]
+        assert "dans la méta" not in res["error"]
 
     def test_coherent_night_goes_on(self, tmp_path):
         from pipeline import run_phase_upload
@@ -7641,18 +7642,20 @@ class TestReviewLots1To4:
                                      "passage": 2})
         assert m2.meta["vigiechiro_participation_id"] == "P1"
 
-    def test_upload_corrects_the_point_of_an_existing_participation(
-            self, tmp_path, monkeypatch):
+    def _existing_participation(self, tmp_path, monkeypatch, *, pending):
         from types import SimpleNamespace
         from manifest import Manifest
-        from pipeline import run_phase_upload
         from vigiechiro_api import VigieChiroClient
         sess = tmp_path / "nuit"
         _lot1_wav(sess / "Data_k", point="Z5", suffix="_000")
         m = Manifest.load_or_create(sess)
         m.set_meta(vigiechiro_site_id="site1",
                    vigiechiro_participation_id="P1",
-                   vigiechiro_participation_date="2026-06-24")
+                   vigiechiro_participation_date="2026-06-24",
+                   participation_payload={"point": "Z5",
+                                          "date_debut": "2026-06-24T21:00:00"})
+        if pending:
+            m.set_meta(participation_point_pending="Z5")
         m.save(sess)
         edits = []
         monkeypatch.setattr(VigieChiroClient, "me",
@@ -7666,14 +7669,29 @@ class TestReviewLots1To4:
             VigieChiroClient, "edit_participation",
             lambda self, pid, **kw: edits.append((pid, kw)) or {})
         monkeypatch.setattr(VigieChiroClient, "participation_status",
-                            lambda self, pid: {"etat": "EN_COURS"})
-        name = next((sess / "Data_k").glob("*.wav")).name
-        monkeypatch.setattr(VigieChiroClient, "list_participation_files",
-                            lambda self, pid, progress=None: [name])
-        run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False,
-                         token="x" * 16)
-        assert edits and edits[0][0] == "P1"
-        assert edits[0][1].get("point") == "Z5"
+                            lambda self, pid: {"etat": "FINI"})
+        return sess, edits
+
+    def test_point_is_patched_once_after_alignment(self, tmp_path,
+                                                    monkeypatch):
+        from manifest import Manifest
+        from pipeline import run_phase_upload
+        sess, edits = self._existing_participation(
+            tmp_path, monkeypatch, pending=True)
+        run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False, token="x" * 16)
+        assert edits == [("P1", {"point": "Z5"})]
+        assert "participation_point_pending" not in Manifest.load(sess).meta
+        run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False, token="x" * 16)
+        assert len(edits) == 1                 # pas de 2e PATCH
+
+    def test_no_patch_on_a_plain_resume(self, tmp_path, monkeypatch):
+        """2e relecture : un Upload de reprise ne renvoie pas de PATCH."""
+        from pipeline import run_phase_upload
+        sess, edits = self._existing_participation(
+            tmp_path, monkeypatch, pending=False)
+        run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False, token="x" * 16)
+        run_phase_upload(sess, _lot1_meta("Z5"), dry_run=False, token="x" * 16)
+        assert edits == []
 
     def test_archived_row_does_not_follow_a_renamed_folder(self, tmp_path):
         from manifest import Manifest
@@ -7696,6 +7714,122 @@ class TestReviewLots1To4:
             assert any(s["id"] == sess.name for s in r.all_sessions())
         finally:
             r.close()
+
+
+class TestSecondReview:
+    """Corrections de la 2e relecture (lot 5 et suites des lots 1 à 4)."""
+
+    def test_correct_manifest_square_keeps_its_participation(
+            self, tmp_path, monkeypatch):
+        """Manifest juste (carré des fichiers) mais Suivi faux : pas de
+        « supprime ta participation »."""
+        from types import SimpleNamespace
+        import gui_app
+        from manifest import Manifest
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess, site="130286", point="Z5")
+        m = Manifest.load_or_create(sess)
+        m.set_meta(n_site_tadarida="130286", n_point_fixe="Z5", n_passage=2,
+                   vigiechiro_participation_id="P_OK",
+                   vigiechiro_site_id="site_ok")
+        m.save(sess)
+        shown = []
+        monkeypatch.setattr(gui_app.messagebox, "askyesno", lambda *a, **k: True)
+        monkeypatch.setattr(gui_app.messagebox, "showinfo",
+                            lambda title, msg, **k: shown.append(msg))
+        gui_app.ChiroToolApp._files_identity_ok(
+            SimpleNamespace(_after_phase_done=lambda r: None),
+            SimpleNamespace(path=sess, name=sess.name),
+            _lot1_meta("Z5", site="130287"), action="Upload",
+            data_k_first=True)
+        meta = Manifest.load(sess).meta
+        assert meta["vigiechiro_participation_id"] == "P_OK"
+        assert meta["vigiechiro_site_id"] == "site_ok"
+        assert meta["n_serie"] == "2MU08016"          # complété
+        assert not any("supprime" in s for s in shown)
+
+    def test_form_point_equal_to_meta_is_not_doubled(self, tmp_path):
+        from pipeline import files_identity_conflict
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point="Z5", suffix="_000")
+        diffs, _ = files_identity_conflict(sess, _lot1_meta("Z4"), point="Z4")
+        assert diffs == [("point", "Z4", "Z5")]
+
+    def _dummy(self, db, **kw):
+        class Dummy:
+            tile_server = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            overlay_tile_server = None
+            running = True
+            empty_tile_image = "empty"
+            tile_size = 256
+            use_database_only = False
+            max_zoom = 19
+
+        d = Dummy()
+        d.tile_image_cache = {}
+        d.database_path = str(db)
+        for k, v in kw.items():
+            setattr(d, k, v)
+        return d
+
+    def _http_error(self, status):
+        import requests
+
+        class Resp:
+            status_code = status
+
+        return requests.HTTPError(f"HTTP {status}", response=Resp())
+
+    def test_server_error_serves_the_stale_tile(self, tk_root, tmp_path,
+                                                monkeypatch):
+        import gui_map
+        from tile_cache import cache_for
+        db = tmp_path / "map_cache.db"
+        dummy = self._dummy(db)
+        cache_for(db).put(6, 5, 5, dummy.tile_server, _png_bytes(), now=0.0)
+        err = self._http_error(503)
+
+        def fail(url):
+            raise err
+
+        monkeypatch.setattr(gui_map, "fetch_map_tile", fail)
+        assert gui_map._request_map_tile(dummy, 6, 5, 5) != "empty"
+
+    def test_transient_error_without_cache_is_not_remembered(
+            self, tmp_path, monkeypatch):
+        import gui_map
+        dummy = self._dummy(tmp_path / "map_cache.db")
+        err = self._http_error(429)
+
+        def fail(url):
+            raise err
+
+        monkeypatch.setattr(gui_map, "fetch_map_tile", fail)
+        assert gui_map._request_map_tile(dummy, 6, 6, 6) == "empty"
+        assert "666" not in dummy.tile_image_cache   # sera redemandée
+
+    def test_database_only_serves_old_tiles(self, tk_root, tmp_path,
+                                            monkeypatch):
+        import gui_map
+        from tile_cache import cache_for
+        db = tmp_path / "map_cache.db"
+        dummy = self._dummy(db, use_database_only=True)
+        cache_for(db).put(6, 7, 7, dummy.tile_server, _png_bytes(), now=0.0)
+        monkeypatch.setattr(gui_map, "fetch_map_tile",
+                            lambda url: (_ for _ in ()).throw(AssertionError))
+        assert gui_map._request_map_tile(dummy, 6, 7, 7) != "empty"
+
+    def test_outdated_site_refresh_is_ignored(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        import gui_map
+        monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+        current = [{"id": "s1", "points": [{"nom": "A"}, {"nom": "B"}]}]
+        panel = SimpleNamespace(_sites_load_seq=2, _sites_cache=current)
+        gui_map.MapPanel._on_sites_refreshed(
+            panel, [{"id": "s1", "points": [{"nom": "A"}]}], False,
+            seq=1, token="T" * 32)
+        assert panel._sites_cache is current
+        assert gui_map.load_sites_cache("T" * 32) is None   # rien d'écrit
 
 
 class TestPrepActionLines:

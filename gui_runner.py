@@ -128,8 +128,8 @@ def _accepts_progress(worker) -> bool:
 def is_wait_label(label: str) -> bool:
     """Progression en secondes d'attente Tadarida, pas en fichiers.
 
-    « wait/fetch 2/5 » (phase 2 d'un lot) compte des nuits : ce n'est pas
-    une attente en secondes.
+    « nuits finalisées 2/5 » (phase 2 d'un lot) compte des nuits : ce
+    n'est pas une attente en secondes.
     """
     return (label or "").lower().startswith("wait tadarida")
 

@@ -40,8 +40,11 @@ Sur `main`, pas dans l'exe 0.8.5.
   fichiers enregistre une méta complète, ce qui évite que la même
   question revienne. Si le carré change, la participation de l'ancien
   carré est écartée et signalée (elle reste sur le portail, à supprimer).
-  Si seul le point change, l'Upload corrige le point de la participation
-  existante sur le portail.
+  Si seul le point change, l'Upload corrige une fois le point de la
+  participation existante sur le portail (pas de PATCH à chaque reprise).
+  Le carré du manifest est comparé avant d'être complété par le Suivi :
+  une participation sur le bon carré n'est plus écartée à tort. Un point
+  du formulaire identique à la méta n'est plus signalé deux fois.
 - **Formulaire de métadonnées** : un point choisi (carte, point récent,
   dernier point créé) puis corrigé à la main n'écrit plus son carré, son
   point ni son GPS dans le manifest. Le menu des points récents n'affiche
@@ -121,13 +124,16 @@ Sur `main`, pas dans l'exe 0.8.5.
   plus 2 téléchargements simultanés vers OpenStreetMap. Les tuiles sont
   gardées sur le disque (`map_cache.db`, qui restait vide) : au 2e
   lancement, une vue déjà vue s'affiche presque sans réseau. Une tuile de
-  plus de 7 jours est retéléchargée, et resservie si le réseau manque.
-  Le cache est plafonné à 20 000 tuiles.
+  plus de 7 jours est retéléchargée, et resservie si le réseau manque ou
+  si le serveur répond une erreur (503, 429…). Une erreur passagère n'est
+  pas mémorisée : la case est redemandée. Le cache est plafonné à
+  20 000 tuiles.
 - **Carte : points.** Les sites déjà connus s'affichent tout de suite
   (cache lié au jeton, un autre compte ne les voit pas), puis sont
   actualisés en arrière-plan sans recentrer la carte. Les carrés d'autres
   observateurs se chargent en parallèle. Un point créé apparaît sans
-  recharger toute la carte. Un jeton expiré est annoncé comme tel, les
+  recharger toute la carte. Deux actualisations rapprochées ne s'écrasent
+  plus : seule la dernière compte. Un jeton expiré est annoncé comme tel, les
   points en cache restent.
 - **Carte : choix d'un point.** Le filtre 5 km reste appliqué quand le
   zoom change ou que les sites arrivent. Valider un point ne fige plus

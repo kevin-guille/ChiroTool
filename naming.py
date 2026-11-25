@@ -346,10 +346,25 @@ def identity_mismatches(meta: SessionMeta, identity: dict | None
     return out
 
 
+FORM_POINT_LABEL = "point du formulaire de participation"
+
+
+def describe_identity_mismatch(label: str, meta_v: str, file_v: str) -> str:
+    """« point Z4 dans la méta, Z5 dans les fichiers ».
+
+    Pour le point gardé par le formulaire de participation, la valeur vient
+    du formulaire, pas de la méta : le texte le dit.
+    """
+    if label == FORM_POINT_LABEL:
+        return (f"point {meta_v} dans le formulaire de participation, "
+                f"{file_v} dans les fichiers")
+    return f"{label} {meta_v} dans la méta, {file_v} dans les fichiers"
+
+
 def format_identity_mismatches(mismatches) -> str:
-    """Texte court : « point Z4 dans la méta, Z5 dans les fichiers »."""
+    """Texte court, écarts séparés par « ; »."""
     return " ; ".join(
-        f"{label} {meta_v} dans la méta, {file_v} dans les fichiers"
+        describe_identity_mismatch(label, meta_v, file_v)
         for label, meta_v, file_v in mismatches
     )
 

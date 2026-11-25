@@ -3,19 +3,19 @@ gui_map.py — panneau cartographique pour ChiroTool.
 
 Utilise ``tkintermapview`` (widget carte basé sur OpenStreetMap).
 
-Fonctionnalités v1 (lecture seule) :
-  - Affiche tous les sites de l'utilisateur (obtenus via l'API ou depuis les
-    manifests de session si pas de token)
-  - Markers cliquables avec popup : nom du site, n° Tadarida, liste des points
-  - Focus automatique quand une session est sélectionnée dans la sidebar
-  - Sélecteur de fond de carte (OSM / satellite / hybride)
-  - Cache des tuiles sous config/map_cache/ (utilisable offline après premier
-    chargement)
+Fonctionnalités :
+  - Affiche les sites du compte et les carrés d'autres observateurs où le
+    compte a un point ou une participation. Les sites connus s'affichent
+    tout de suite (``map_sites_cache.json``, lié au jeton), puis sont
+    actualisés en arrière-plan.
+  - Markers cliquables avec fiche récapitulative (historique des nuits).
+  - Mode FOCUS (nuit sélectionnée) et mode choix de point (formulaire de
+    métadonnées, rayon 5 km).
+  - Création de carré (grille STOC) et ajout ou réutilisation de point.
+  - Fonds OSM, IGN, Esri, OpenTopoMap. Tuiles gardées sur disque
+    (``map_cache.db``, voir ``tile_cache.py``).
 
-Fonctionnalités v2 (hors scope) :
-  - Création de site par clic (grille STOC)
-  - Dessin des carrés 2×2 km
-  - Édition de points existants
+Hors périmètre : dessin des carrés 2 × 2 km, édition de points existants.
 """
 
 from __future__ import annotations
@@ -151,7 +151,9 @@ def _request_map_tile(self, zoom: int, x: int, y: int, db_cursor=None):
 
     1. Tuile en cache disque et de moins de 7 jours : servie sans réseau.
     2. Sinon téléchargée (``fetch_map_tile``), puis écrite sur disque.
-    3. Réseau indisponible : une tuile en cache, même ancienne, est servie.
+    3. Réseau indisponible, erreur du serveur ou image illisible : une tuile
+       en cache, même ancienne, est servie. 429 et 5xx ne sont pas
+       mémorisés (la case sera redemandée).
     Une tuile refusée (« Access blocked ») n'est jamais affichée ni écrite.
     ``db_cursor`` (curseur de la bibliothèque) n'est plus utilisé : la
     lecture passe par ``tile_cache``, sur la même table.
@@ -183,12 +185,13 @@ def _request_map_tile(self, zoom: int, x: int, y: int, db_cursor=None):
         self.tile_image_cache[key] = image_tk
         return image_tk
 
-    if cached is not None and cached[1]:
+    db_only = getattr(self, "use_database_only", False)
+    if cached is not None and (cached[1] or db_only):
         try:
             return _photo(cached[0])
         except Exception:
             cached = None          # tuile illisible : on la retélécharge
-    if getattr(self, "use_database_only", False):
+    if db_only:
         return self.empty_tile_image
 
     try:
@@ -222,12 +225,20 @@ def _request_map_tile(self, zoom: int, x: int, y: int, db_cursor=None):
         self.tile_image_cache[key] = image_tk
         return image_tk
 
-    except UnidentifiedImageError:
-        self.tile_image_cache[key] = self.empty_tile_image
-        return self.empty_tile_image
-    except requests.HTTPError:
-        # Refus stable (politique d'usage). On mémorise la tuile vide pour
-        # ne pas marteler le serveur depuis le préchargement de la librairie.
+    except (UnidentifiedImageError, requests.HTTPError) as e:
+        # Une tuile ancienne déjà sur disque reste la meilleure image.
+        if cached is not None:
+            try:
+                return _photo(cached[0])
+            except Exception:
+                pass
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status in (429, 500, 502, 503, 504):
+            # Serveur saturé ou en panne : erreur passagère, la case sera
+            # redemandée (pas de tuile vide mémorisée).
+            return self.empty_tile_image
+        # Refus stable (« Access blocked », 403, 404) ou contenu illisible :
+        # tuile vide mémorisée, pour ne pas marteler le serveur.
         self.tile_image_cache[key] = self.empty_tile_image
         return self.empty_tile_image
     except Exception:
@@ -943,6 +954,11 @@ class MapPanel(ctk.CTkFrame):
         if self._sites_loaded and not force:
             return
         self._sites_loaded = True
+        # Chaque chargement a un numéro. Une réponse arrivée après un
+        # chargement plus récent est ignorée : sinon un point créé entre
+        # deux actualisations pouvait disparaître de la carte.
+        self._sites_load_seq = getattr(self, "_sites_load_seq", 0) + 1
+        seq = self._sites_load_seq
         token = load_token()
         shown_from_cache = False
         if token and not self._sites_cache:
@@ -963,8 +979,11 @@ class MapPanel(ctk.CTkFrame):
                 from vigiechiro_api import TokenExpiredError
                 log = logging.getLogger("chirotool.map")
                 if isinstance(e, TokenExpiredError):
+                    # 6. Ne parler du cache que s'il y a des points affichés.
                     msg = ("jeton Vigie-Chiro expiré : Préférences, API "
-                           "Vigie-Chiro. Les points affichés viennent du cache.")
+                           "Vigie-Chiro."
+                           + (" Les points affichés viennent du cache."
+                              if self._sites_cache else ""))
                     log.warning("chargement des sites : jeton expiré")
                 else:
                     msg = (f"portail injoignable ({e}). Les points affichés "
@@ -974,14 +993,23 @@ class MapPanel(ctk.CTkFrame):
                 self.after(0, lambda m=msg: self.status_lbl.configure(
                     text=m, text_color=("#cf222e", "#f85149")))
                 return
-            if token:
-                save_sites_cache(token, sites)
-            self.after(0, lambda: self._on_sites_refreshed(sites, recenter))
+            self.after(0, lambda: self._on_sites_refreshed(
+                sites, recenter, seq=seq, token=token))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_sites_refreshed(self, sites: list[dict], recenter: bool) -> None:
-        """Résultat du portail. Redessine seulement si quelque chose a changé."""
+    def _on_sites_refreshed(self, sites: list[dict], recenter: bool, *,
+                            seq: int | None = None,
+                            token: str | None = None) -> None:
+        """Résultat du portail. Redessine seulement si quelque chose a changé.
+
+        Sur le fil de l'interface. Un résultat dépassé par un chargement
+        plus récent est ignoré, et n'est pas écrit dans le cache disque.
+        """
+        if seq is not None and seq != getattr(self, "_sites_load_seq", seq):
+            return
+        if token:
+            save_sites_cache(token, sites)
         if sites == self._sites_cache:
             n_pts = sum(len(s.get("points") or []) for s in sites)
             self.status_lbl.configure(
@@ -1025,7 +1053,7 @@ class MapPanel(ctk.CTkFrame):
         # par site_id pour retrouver vite. Sans ça, la fiche dirait
         # "aucune nuit enregistrée" alors que le site a bien un
         # historique côté serveur (mais pas encore dans le registre local).
-        self._api_participations_by_site: dict[str, list[dict]] = {}
+        by_site: dict[str, list[dict]] = {}
         try:
             for p in client.iter_participations(mine_only=True):
                 site_ref = p.get("site")
@@ -1037,7 +1065,7 @@ class MapPanel(ctk.CTkFrame):
                     sid = str(site_ref) if site_ref else ""
                 if not sid:
                     continue
-                self._api_participations_by_site.setdefault(sid, []).append(p)
+                by_site.setdefault(sid, []).append(p)
         except Exception:
             # Fetch participations non critique : la carte marche
             # sans (on tombera sur le fallback registre local).
@@ -1046,6 +1074,9 @@ class MapPanel(ctk.CTkFrame):
         # Carrés d'autres observateurs. /moi/sites ne les liste pas.
         # On recharge par id : ceux déjà mémorisés, et ceux où j'ai une
         # participation. Pas d'écriture du fichier à chaque affichage.
+        # Affecté en une fois : une fiche ouverte pendant le chargement ne
+        # lit plus un historique à moitié rempli.
+        self._api_participations_by_site = by_site
         own_ids = {s["id"] for s in out}
         flat_parts = [
             p for parts in self._api_participations_by_site.values()

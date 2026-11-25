@@ -244,6 +244,15 @@ Schéma inchangé (version 3), pas de migration.
 | Choix de point | `_pick_center` : le filtre 5 km survit aux redessins. Commune lue seulement si déjà en cache (pas d'appel Nominatim sur le fil de l'interface). |
 | Zoom | Une seule boucle `_check_zoom` (`_zoom_watch_on`). |
 
+2e relecture (25 novembre 2026) : erreur HTTP ou contenu illisible, la
+tuile ancienne du disque est servie ; 429 et 5xx ne sont pas mémorisés.
+`use_database_only` sert toute tuile en base. Chargements de sites
+numérotés (`_sites_load_seq`) : un résultat dépassé est ignoré et n'est
+pas écrit dans le cache. Alignement : `align_manifest_on_files` passe
+avant le complément de méta, une participation n'est écartée que si le
+manifest portait un autre carré, un point changé pose
+`participation_point_pending`, envoyé une fois seul par l'Upload.
+
 ---
 
 ## 0. Décisions actées

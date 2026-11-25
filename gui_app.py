@@ -2006,7 +2006,7 @@ class ChiroToolApp(ctk.CTk):
         ici : on propose seulement de reprendre la méta des fichiers.
         """
         from pipeline import align_manifest_on_files, files_identity_conflict
-        from naming import format_identity_mismatches
+        from naming import describe_identity_mismatch, format_identity_mismatches
         try:
             diffs, ident = files_identity_conflict(
                 s.path, meta, data_k_first=data_k_first, point=point)
@@ -2016,7 +2016,7 @@ class ChiroToolApp(ctk.CTk):
         if not diffs:
             return True
         detail = "\n".join(
-            f"  • {label} : {mv} dans la méta, {fv} dans les fichiers"
+            f"  • {describe_identity_mismatch(label, mv, fv)}"
             for label, mv, fv in diffs)
         if not messagebox.askyesno(
             "Métadonnées différentes des fichiers",
@@ -2033,21 +2033,23 @@ class ChiroToolApp(ctk.CTk):
         try:
             from manifest import Manifest
             m = Manifest.load_or_create(s.path)
-            # La méta résolue (Suivi, log, formulaire) est enregistrée en
-            # entier avant l'alignement. Sinon une nuit sans manifest
-            # gardait une méta incomplète, et le Suivi redonnait l'ancien
-            # point au clic suivant : la même question revenait en boucle.
-            m.set_meta(
-                nom_contrat=meta.nom_contrat,
-                date_debut=(meta.date_debut.isoformat()
-                            if meta.date_debut else None),
-                n_site_tadarida=meta.n_site_tadarida,
-                n_point_fixe=meta.n_point_fixe,
-                n_passage=meta.n_passage,
-                n_enregistreur=meta.n_enregistreur,
-                n_serie=meta.n_serie,
-            )
+            # D'abord l'alignement, sur le manifest tel qu'il est : c'est
+            # lui qui dit si la participation était sur un autre carré.
+            # Comparer après l'avoir écrasé par le Suivi faisait croire à
+            # un changement de carré qui n'existait pas.
             changed = align_manifest_on_files(m, ident)
+            # Puis la méta résolue complète ce qui manque encore (sinon une
+            # nuit sans manifest reposait la même question en boucle). Elle
+            # ne remplace rien de ce que le manifest connaît déjà.
+            filler = {
+                "nom_contrat": meta.nom_contrat,
+                "date_debut": (meta.date_debut.isoformat()
+                               if meta.date_debut else None),
+                "n_enregistreur": meta.n_enregistreur,
+                "n_serie": meta.n_serie,
+            }
+            m.set_meta(**{k: v for k, v in filler.items()
+                          if m.meta.get(k) in (None, "")})
             m.save(s.path)
             _log.info("méta alignée sur les fichiers (%s) : %s",
                       ", ".join(changed), s.path)

@@ -15,7 +15,7 @@ Ici :
     ligne). La date de téléchargement est dans une table à part ;
   - une tuile de moins de 7 jours est servie depuis le disque. Plus
     vieille, elle est retéléchargée, et resservie telle quelle si le
-    réseau manque.
+    réseau manque ou si le serveur répond une erreur.
 """
 
 from __future__ import annotations
@@ -223,8 +223,8 @@ def host_slots(url: str) -> threading.BoundedSemaphore:
 def thread_session(user_agent: str):
     """Session HTTP du fil courant : la connexion est réutilisée.
 
-    Une session par fil plutôt qu'une partagée : ``requests.Session`` n'est
-    pas garantie sûre entre fils.
+    Une session par fil plutôt qu'une partagée : avec 25 fils de
+    chargement, aucune session n'a à être protégée par un verrou.
     """
     import requests
     sess = getattr(_local, "session", None)

@@ -415,6 +415,11 @@ class Registry:
     def upsert_session(self, data: dict, *, _commit: bool = True) -> str:
         """Insert ou update une session. Retourne 'inserted' ou 'updated'.
 
+        Réécrit TOUTE la ligne : réservé aux nouvelles nuits, à la fusion de
+        registres et aux nuits du portail. Pour une nuit connue, passer par
+        ``update_fields`` (ou ``_scan_updates`` / ``_import_updates``),
+        sinon commentaires, colonnes personnalisées et archivage sont perdus.
+
         Thread-safe : sérialisé par self._lock (appelé potentiellement depuis
         sync_from_api en thread background et feed_from_scan en parallèle).
 

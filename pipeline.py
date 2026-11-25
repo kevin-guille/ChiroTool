@@ -352,13 +352,17 @@ def files_identity_conflict(session: Path, meta: SessionMeta, *,
     ident = identity_from_wav_name(name) if name else None
     if ident is None:
         return [], None
+    from naming import FORM_POINT_LABEL
+
     diffs = identity_mismatches(meta, ident)
-    if point:
+    meta_point = str(meta.n_point_fixe or "").strip().upper()
+    if point and str(point).strip().upper() != meta_point:
+        # Le formulaire dit autre chose que la méta : son point est
+        # comparé à part. Identique à la méta, il ferait doublon.
         form = identity_mismatches(
             replace(meta, n_point_fixe=point, n_site_tadarida=None,
                     n_passage=None), ident)
-        diffs += [("point du formulaire de participation", m, f)
-                  for _label, m, f in form]
+        diffs += [(FORM_POINT_LABEL, m, f) for _label, m, f in form]
     return diffs, ident
 
 
@@ -404,17 +408,24 @@ def align_manifest_on_files(manifest: Manifest, identity: dict) -> list[str]:
     old_point = str(meta.get("n_point_fixe") or "").upper()
     if old_site != identity["site"]:
         meta["n_site_tadarida"] = identity["site"]
-        meta.pop("vigiechiro_site_id", None)
         changed.append("carré")
-        # Une participation ne change pas de carré sur le portail : celle
-        # de l'ancien carré est écartée, l'Upload en créera une sur le bon.
-        # Un point seul est corrigé par l'Upload (PATCH du point).
-        if meta.pop("vigiechiro_participation_id", None):
-            meta.pop("vigiechiro_participation_date", None)
-            changed.append("participation de l'ancien carré écartée")
+        # Une participation ne change pas de carré sur le portail. Si le
+        # manifest portait vraiment un autre carré, celle-ci est écartée :
+        # l'Upload en créera une sur le bon. Un carré absent du manifest
+        # n'est pas un changement (rien à écarter).
+        if old_site:
+            meta.pop("vigiechiro_site_id", None)
+            if meta.pop("vigiechiro_participation_id", None):
+                meta.pop("vigiechiro_participation_date", None)
+                meta.pop("participation_point_pending", None)
+                changed.append("participation de l'ancien carré écartée")
     if old_point != identity["point"]:
         meta["n_point_fixe"] = identity["point"]
         changed.append("point")
+        if old_point and meta.get("vigiechiro_participation_id"):
+            # Le point de la participation existante est corrigé une fois,
+            # au prochain Upload (PATCH du point seul).
+            meta["participation_point_pending"] = identity["point"]
     if changed:
         for key in ("point_lat", "point_lon", "point_commune",
                     "point_provenance"):
@@ -505,8 +516,7 @@ def _sync_participation_fields(client, participation_id, pp: dict) -> None:
     )
     date_debut = local.get("date_debut") or pp.get("date_debut")
     date_fin = local.get("date_fin") or pp.get("date_fin")
-    if not meteo and not configuration and not date_debut \
-            and not (pp.get("point") or local.get("point")):
+    if not meteo and not configuration and not date_debut:
         return
 
     server: dict = {}
@@ -1044,13 +1054,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             m.save(session)
             out["steps"].append({"step": "create_participation",
                                  "participation_id": part_id})
-    elif part_id and not dry_run and (
-            pp.get("meteo") or pp.get("configuration")
-            or pp.get("point") or meta.n_point_fixe):
-        # Le point aussi : après un alignement sur les fichiers, celui de la
-        # participation existante est corrigé sur le portail.
-        if not pp.get("point") and meta.n_point_fixe:
-            pp = dict(pp, point=meta.n_point_fixe)
+    elif part_id and not dry_run and (pp.get("meteo") or pp.get("configuration")):
         # Reprise / batch : la participation existe, on pousse quand même
         # les T° et le matériel saisis dans ChiroTool.
         try:
@@ -1062,6 +1066,25 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             out["steps"].append({
                 "step": "sync_participation_fields", "warning": str(e),
             })
+
+    # Point corrigé par un alignement sur les fichiers : envoyé une fois,
+    # seul. Pas de PATCH à chaque reprise d'Upload.
+    pending_point = (m.meta or {}).get("participation_point_pending")
+    if part_id and pending_point and not dry_run:
+        try:
+            VigieChiroClient(token).edit_participation(
+                part_id, point=pending_point)
+            m.meta.pop("participation_point_pending", None)
+            m.save(session)
+            out["steps"].append({"step": "patch_point", "point": pending_point})
+            print(f"  point de la participation corrigé : {pending_point}",
+                  flush=True)
+        except Exception as e:
+            print(f"  ⚠ point de la participation non corrigé : {e}",
+                  flush=True)
+            out.setdefault("warnings", []).append(
+                f"point de la participation non corrigé sur le portail "
+                f"({pending_point}) : {e}")
 
     # Le dossier a déjà été contrôlé avant toute création de participation.
     data_k = session / "Data_k"
@@ -1500,7 +1523,9 @@ def run_phase_wait(session: Path, token: str | None, poll_interval: int = 60,
     m = Manifest.load_or_create(session)
     part_id = (m.meta or {}).get("vigiechiro_participation_id")
     if not part_id:
-        return {"phase": "wait", "error": "pas d'ID participation dans le manifest"}
+        return {"phase": "wait", "error": (
+            "aucune participation pour cette nuit : elle n'a pas encore "
+            "été envoyée (☁ Upload)")}
 
     from vigiechiro_api import VigieChiroClient
     client = VigieChiroClient(token)
@@ -1546,7 +1571,9 @@ def run_phase_fetch(session: Path, token: str | None, force: bool = False,
     m = Manifest.load_or_create(session)
     part_id = (m.meta or {}).get("vigiechiro_participation_id")
     if not part_id:
-        return {"phase": "fetch", "error": "pas d'ID participation dans le manifest"}
+        return {"phase": "fetch", "error": (
+            "aucune participation pour cette nuit : elle n'a pas encore "
+            "été envoyée (☁ Upload)")}
 
     # Si déjà un xlsx "participation-…-observations.xlsx", skip sauf --force
     existing = [p for p in session.iterdir()
