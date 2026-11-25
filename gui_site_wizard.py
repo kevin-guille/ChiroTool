@@ -165,8 +165,10 @@ class AddPointWizard(ctk.CTkToplevel):
         """Propose un nom de point disponible basé sur les codes existants.
 
         Exemple : si le site contient ['Z1', 'Z2'] → suggère 'Z3'.
-        Par défaut (site vide) → 'Z1'.
+        Par défaut (site vide) → 'Z1'. Seulement des points acceptés par le
+        portail : A1 à H2 (A1, A2, B1…), ou Z suivi d'un nombre.
         """
+        from naming import point_accepted_by_portal
         existing = set()
         prefix_to_nums: dict[str, list[int]] = {}
         for pt in site.get("points", []) or []:
@@ -181,10 +183,17 @@ class AddPointWizard(ctk.CTkToplevel):
         if prefix_to_nums:
             # Préfixe majoritaire
             prefix = max(prefix_to_nums, key=lambda k: len(prefix_to_nums[k]))
-            used = set(prefix_to_nums[prefix])
-            for n in range(1, 100):
-                if n not in used:
-                    return f"{prefix}{n}"
+            if prefix != "Z":
+                # Lettres A à H : 1 ou 2 seulement, puis la lettre suivante.
+                for letter in "ABCDEFGH"[max(0, "ABCDEFGH".find(prefix)):]:
+                    for n in (1, 2):
+                        cand = f"{letter}{n}"
+                        if cand not in existing:
+                            return cand
+            for n in range(1, 1000):
+                cand = f"Z{n}"
+                if cand not in existing and point_accepted_by_portal(cand):
+                    return cand
         return "Z1"
 
     # -- UI -----------------------------------------------------------------
@@ -536,6 +545,13 @@ class AddPointWizard(ctk.CTkToplevel):
         site = self.sites[idx]
 
         name = self.name_var.get().strip().upper()
+        from naming import point_accepted_by_portal
+        if name and POINT_NAME_RE.match(name) \
+                and not point_accepted_by_portal(name):
+            self.err_lbl.configure(
+                text=f"« {name} » est refusé par le portail : A1 à H2 "
+                     "(A1, A2, B1… H2) ou Z suivi d'un nombre (Z1, Z2…)")
+            return
         if not name or not POINT_NAME_RE.match(name):
             self.err_lbl.configure(
                 text="Nom de point invalide : attendu une lettre + un chiffre "

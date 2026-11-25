@@ -98,6 +98,40 @@ _MONTHS_RFC = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
+def _request_never_sent(exc) -> bool:
+    """True si la requête n'a sûrement pas atteint le serveur.
+
+    Délai de connexion dépassé, connexion refusée, nom introuvable (DNS,
+    Wi-Fi coupé) : relancer une création est alors sans risque de doublon.
+    Une connexion coupée après l'envoi, ou un délai de lecture, reste
+    ambiguë.
+    """
+    import requests
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    if not isinstance(exc, requests.exceptions.ConnectionError):
+        return False
+    try:
+        from urllib3.exceptions import NameResolutionError, NewConnectionError
+        never = (NewConnectionError, NameResolutionError)
+    except ImportError:
+        from urllib3.exceptions import NewConnectionError
+        never = (NewConnectionError,)
+    seen = set()
+    cur = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, never):
+            return True
+        reason = getattr(cur, "reason", None)
+        if isinstance(reason, never):
+            return True
+        nxt = cur.args[0] if getattr(cur, "args", None) else None
+        cur = nxt if isinstance(nxt, BaseException) else (
+            reason if isinstance(reason, BaseException) else cur.__cause__)
+    return False
+
+
 def treatment_error_summary(traitement) -> str | None:
     """Cause courte d'un traitement Tadarida en échec, ou None.
 
@@ -662,8 +696,7 @@ class VigieChiroClient:
                 resp = self.session.request(method, url, **kwargs)
             except requests.RequestException as e:
                 last_exc = NetworkError(f"{method} {path} : {e}")
-                if not retry_ambiguous and not isinstance(
-                        e, requests.exceptions.ConnectTimeout):
+                if not retry_ambiguous and not _request_never_sent(e):
                     raise last_exc
                 if attempt < max_retries:
                     delay = min(cap, base * (2 ** attempt))
@@ -1455,7 +1488,12 @@ class VigieChiroClient:
         except NetworkError:
             raise
         except ApiError as e:
-            # Route absente sur un serveur plus ancien : chaîne d'origine.
+            # Seule une route absente (404, 405 : serveur plus ancien) passe
+            # à l'ancienne chaîne, lente et qui rend des titres sans
+            # « .wav ». Un refus ou une panne remonte tel quel.
+            if not (isinstance(e, NotFoundError)
+                    or str(e).startswith("HTTP 405")):
+                raise
             last_api_error = e
 
         for where_field in ("lien_participation", "participation"):

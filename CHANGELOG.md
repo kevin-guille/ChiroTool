@@ -50,6 +50,19 @@ Sur `main`, pas dans l'exe 0.8.5.
 - **Compte** : le profil n'est plus lu dans une liste d'utilisateurs
   (risque de confondre deux comptes).
 - **Jeton** : le tutoriel indique 14 jours de validité (et non 30).
+- **Ajout de point sur la carte** : le formulaire ne propose et n'accepte
+  que des points acceptés par le portail (après A1 et A2 vient B1, après
+  H2 viennent Z1, Z2…). Une nuit déjà renommée avec un ancien point peut
+  finir son expansion ; l'Upload s'arrête alors avant tout envoi, avec un
+  message clair.
+- **Création sans réponse et réseau coupé** : si la vérification sur le
+  portail échoue aussi, l'Upload le dit et demande de regarder le portail
+  avant de relancer, au lieu de recréer la participation. Une connexion
+  refusée ou un nom introuvable (Wi-Fi coupé) sont relancés : la requête
+  n'est pas partie.
+- **Registre** : un dossier brut au nom générique (DATA, SD1) renommé ne
+  reprend plus la ligne d'une autre nuit du même nom (même dossier
+  parent, même carré, même jour et même participation exigés).
 
 ### Modifié
 

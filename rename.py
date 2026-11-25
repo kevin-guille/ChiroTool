@@ -242,16 +242,18 @@ def rename_session(
         "final_session_path": str(session),
     }
 
-    # --- 1. validation metadata
-    errs = validate_meta(meta)
-    if errs:
-        out["errors"] = errs
-        return out
-
-    # --- 2. chargement manifest + décision idempotence
+    # --- 1. nuit déjà renommée : rien à valider, l'expansion peut finir
+    # (une règle de point plus stricte ne doit pas bloquer une nuit
+    # renommée avant elle).
     m = Manifest.load_or_create(session)
     if m.is_done("rename") and not force:
         out["warnings"].append("déjà renommé (cf manifest). Utilise --force pour recommencer.")
+        return out
+
+    # --- 2. validation metadata
+    errs = validate_meta(meta)
+    if errs:
+        out["errors"] = errs
         return out
 
     # --- 3. repérage des WAV

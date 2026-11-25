@@ -270,6 +270,7 @@ par nuit dans les parcours courants (ouverture, scan, Sync).
 | Reprise d'upload | `GET /participations/<id>/pieces_jointes?wav=true`, fichiers `disponible` seulement ; ne jamais passer `wav=false`. Repli sur l'ancienne chaîne si la route manque. |
 | Profil | `me()` : `/moi` puis `/utilisateurs/moi`. Jamais le premier élément d'une liste. |
 | Jeton | Valable 14 jours (tutoriel corrigé). |
+| Relecture | `_request_never_sent` : ConnectTimeout, connexion refusée, DNS relancés même pour une création. `pieces_jointes` : seuls 404 et 405 basculent sur l'ancienne chaîne. Création sans réponse : recherche `strict=True` avec le point du formulaire ; recherche en échec, message « regarde le portail avant de relancer ». `rename_session` : idempotence avant validation. Upload : point hors règle refusé avant tout appel. Carte : `_suggest_next_point_name` et `_on_validate` suivent `point_accepted_by_portal`. Registre : `_same_night_after_rename` (même parent, carré, jour, participation). |
 | Dates | Envoyées en heure locale étiquetée GMT, relues telles quelles : les jours comparés sont cohérents, ne pas convertir en UTC d'un seul côté. |
 
 ### 0.17 Lot 7 : onglet Activité (non publié, 25 novembre 2026)

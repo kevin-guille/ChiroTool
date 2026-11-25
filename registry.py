@@ -1457,6 +1457,39 @@ class Registry:
 
     # -- Alimentation depuis scan ------------------------------------------
 
+    @staticmethod
+    def _same_night_after_rename(row: dict, data: dict) -> bool:
+        """La ligne de l'ancien nom est-elle bien cette nuit ?
+
+        Un renommage garde le dossier parent. Les noms bruts génériques
+        (DATA, SD1) reviennent d'une nuit à l'autre : sans ce contrôle, la
+        ligne d'une autre nuit (disque débranché) était reprise avec ses
+        commentaires, drapeaux et participation.
+        """
+        old_path = str(row.get("session_path") or "")
+        new_path = str(data.get("path") or "")
+        if old_path and new_path:
+            try:
+                if Path(old_path).parent != Path(new_path).parent:
+                    return False
+            except (TypeError, ValueError):
+                return False
+
+        def _differs(a, b) -> bool:
+            a = str(a or "").strip().upper()
+            b = str(b or "").strip().upper()
+            return bool(a and b and a != b)
+
+        if _differs(row.get("vigiechiro_participation_id"),
+                    data.get("vigiechiro_participation_id")):
+            return False
+        if _differs(row.get("n_site_tadarida"), data.get("n_site_tadarida")):
+            return False
+        if _differs(str(row.get("date_debut") or "")[:10],
+                    str(data.get("date_debut") or "")[:10]):
+            return False
+        return True
+
     def _find_moved_row_locked(self, conn, data: dict) -> dict | None:
         """Ligne d'une nuit dont le dossier a été renommé, ou None.
 
@@ -1480,8 +1513,9 @@ class Registry:
                 gone = bool(path) and not Path(path).is_dir()
             except OSError:
                 gone = False
-            if gone:
-                return d
+            if not gone or not self._same_night_after_rename(d, data):
+                continue
+            return d
         # 2. Sinon : même participation, ou même carré, point, passage, jour.
         pid = data.get("vigiechiro_participation_id") or ""
         site = str(data.get("n_site_tadarida") or "").strip()

@@ -190,7 +190,8 @@ def upload_followup(result: dict | None) -> str:
 # ---------------------------------------------------------------------------
 
 def _find_existing_participation(client, *, site_id: str, point: str,
-                                  date_debut) -> dict | None:
+                                  date_debut, strict: bool = False
+                                  ) -> dict | None:
     """Cherche une participation déjà créée sur (site, point, date).
 
     Match sur : même site_id, même point (insensible casse), même jour
@@ -240,6 +241,9 @@ def _find_existing_participation(client, *, site_id: str, point: str,
             pass   # route absente ou refusée : parcours du compte
 
     # 2. Parcours de toutes les participations du compte.
+    # ``strict`` : une recherche en échec lève, au lieu de valoir « rien
+    # trouvé » (après une création sans réponse, conclure « absente » sur
+    # un réseau instable ferait un doublon à la relance).
     try:
         for p in client.iter_participations(mine_only=True):
             # site peut être un ObjectId string ou un embedded dict
@@ -251,6 +255,8 @@ def _find_existing_participation(client, *, site_id: str, point: str,
             if _same_night(p):
                 return p
     except Exception:
+        if strict:
+            raise
         return None
     return None
 
@@ -915,7 +921,12 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
     # participation, qui part en priorité) doit suivre les noms de Data_k.
     # Sinon la participation est créée en Z4 avec des WAV nommés Z5
     # (retour terrain 2026-11-23). Un lot passe à la nuit suivante.
-    from naming import format_identity_mismatches
+    from naming import format_identity_mismatches, point_accepted_by_portal
+    if meta.n_point_fixe and not point_accepted_by_portal(meta.n_point_fixe):
+        return {"phase": "upload", "error": (
+            f"le point {meta.n_point_fixe} est refusé par le portail "
+            "Vigie-Chiro (A1 à H2, ou Z suivi d'un nombre). Rien n'est "
+            "envoyé : chaque fichier serait refusé.")}
     pp_early = _resolve_upload_payload(
         participation_payload, m.meta if m else None)
     diffs, _ident = files_identity_conflict(
@@ -1072,7 +1083,8 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                     commentaire=pp.get("commentaire"),
                 )
             except Exception as e:
-                from vigiechiro_api import ApiError, NetworkError,                     TokenExpiredError
+                from vigiechiro_api import (
+                    ApiError, NetworkError, TokenExpiredError)
                 # Seuls un délai dépassé ou une erreur 5xx sont ambigus. Un
                 # refus 4xx (droits, protocole) remonte tel quel.
                 ambiguous = isinstance(e, NetworkError) or (
@@ -1082,9 +1094,18 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                 # Délai dépassé ou erreur 5xx : le serveur a peut-être créé
                 # la participation. On regarde avant de conclure, sans
                 # jamais relancer la création à l'aveugle.
-                found = _find_existing_participation(
-                    client, site_id=site_id, point=meta.n_point_fixe,
-                    date_debut=date_debut)
+                try:
+                    found = _find_existing_participation(
+                        client, site_id=site_id,
+                        point=pp.get("point") or meta.n_point_fixe,
+                        date_debut=date_debut, strict=True)
+                except Exception as e2:
+                    return {"phase": "upload", "error": (
+                        f"création de la participation sans réponse du "
+                        f"portail ({e}), et vérification impossible "
+                        f"({e2}). Avant de relancer ☁ Upload, regarde sur "
+                        f"le portail si la nuit existe déjà : sinon elle "
+                        f"serait créée deux fois.")}
                 if not found:
                     return {"phase": "upload", "error": (
                         f"création de la participation sans réponse du "

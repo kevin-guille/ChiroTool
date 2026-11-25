@@ -8470,6 +8470,113 @@ class TestMapSpeed:
         assert gui_map.reverse_commune(47.32, 5.04) == "Dijon"
 
 
+class TestReview3:
+    """Corrections de la relecture des lots 6 et 7."""
+
+    @pytest.mark.parametrize("existing,expected", [
+        ([], "Z1"), (["Z1", "Z2"], "Z3"), (["A1", "A2"], "B1"),
+        (["C1"], "C2"), (["H1", "H2"], "Z1"), (["A1", "A2", "Z1"], "B1")])
+    def test_map_wizard_suggests_only_portal_points(self, existing, expected):
+        from types import SimpleNamespace
+        import gui_site_wizard
+        site = {"points": [{"nom": n} for n in existing]}
+        got = gui_site_wizard.AddPointWizard._suggest_next_point_name(
+            SimpleNamespace(), site)
+        assert got == expected
+
+    def test_renamed_night_with_old_point_can_finish(self, tmp_path):
+        from manifest import Manifest
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        m = Manifest.load_or_create(sess)
+        m.record_action("rename")
+        m.save(sess)
+        out = rename_session(sess, _lot1_meta("A3"), dry_run=False)
+        assert not out.get("errors")
+        assert any("déjà renommé" in w for w in out["warnings"])
+
+    def test_generic_raw_name_of_another_night_is_not_taken(
+            self, tmp_path, monkeypatch):
+        import shutil
+        monkeypatch.setenv("CHIROTOOL_NO_RUST", "1")
+        from chiro_core import analyze_session
+        from pipeline import run_phase_prep
+        from registry import Registry
+        other = tmp_path / "disque" / "DATA"
+        _real_wav(other / "2MU08016_20260601_213000.wav")
+        r = Registry(tmp_path / "ws")
+        try:
+            r.feed_from_scan([analyze_session(other)])
+            r.update_fields("DATA", {"commentaires": "autre nuit"})
+            shutil.rmtree(other)                 # disque débranché
+            mine = tmp_path / "camp" / "DATA"
+            _real_wav(mine / "2MU08016_20260624_213000.wav")
+            res = run_phase_prep(mine, _lot1_meta("Z5"), dry_run=False,
+                                 force=False)
+            new_path = Path(res["final_session_path"])
+            fed = r.feed_from_scan([analyze_session(new_path)])
+            assert fed["moved"] == 0
+            assert r.get_session("DATA")["commentaires"] == "autre nuit"
+            assert not (r.get_session(new_path.name) or {}).get("commentaires")
+        finally:
+            r.close()
+
+    def test_never_sent_errors(self):
+        import requests
+        from urllib3.exceptions import NewConnectionError
+        from vigiechiro_api import _request_never_sent
+        refused = requests.exceptions.ConnectionError(
+            NewConnectionError(None, "connexion refusée"))
+        assert _request_never_sent(refused)
+        assert _request_never_sent(requests.exceptions.ConnectTimeout("x"))
+        assert not _request_never_sent(
+            requests.exceptions.ConnectionError("Connection aborted."))
+        assert not _request_never_sent(requests.exceptions.ReadTimeout("x"))
+
+    def test_refused_attachment_listing_is_not_hidden(self):
+        from vigiechiro_api import ForbiddenError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        paths = []
+
+        def req(method, path, **kw):
+            paths.append(path)
+            raise ForbiddenError("HTTP 403")
+        c._request = req
+        with pytest.raises(ForbiddenError):
+            c.list_participation_files("p1")
+        assert paths == ["/participations/p1/pieces_jointes"]
+
+    def test_lost_create_with_failed_check_warns_about_duplicates(self):
+        from pipeline import _find_existing_participation
+
+        class Client:
+            def me(self):
+                raise RuntimeError("réseau")
+
+            def iter_participations(self, mine_only=True):
+                raise RuntimeError("réseau")
+
+        with pytest.raises(RuntimeError):
+            _find_existing_participation(Client(), site_id="s", point="Z5",
+                                         date_debut="2026-06-24", strict=True)
+        assert _find_existing_participation(
+            Client(), site_id="s", point="Z5", date_debut="2026-06-24") is None
+
+    def test_upload_stops_on_a_refused_point(self, tmp_path, monkeypatch):
+        from pipeline import run_phase_upload
+        from vigiechiro_api import VigieChiroClient
+
+        def refuse(self, *a, **k):
+            raise AssertionError("aucun appel au portail attendu")
+        monkeypatch.setattr(VigieChiroClient, "__init__", refuse)
+        sess = tmp_path / "nuit"
+        _lot1_wav(sess / "Data_k", point="A3", suffix="_000")
+        res = run_phase_upload(sess, _lot1_meta("A3"), dry_run=False,
+                               token="x" * 32)
+        assert "refusé par le portail" in res["error"]
+
+
 class TestPrepActionLines:
     def test_already_canonical_night(self):
         from pipeline import prep_action_lines
