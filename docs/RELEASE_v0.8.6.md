@@ -56,8 +56,6 @@ Tutoriel : [https://kevin-guille.github.io/ChiroTool/](https://kevin-guille.gith
 
 Changelog : [CHANGELOG.md](https://github.com/kevin-guille/ChiroTool/blob/main/CHANGELOG.md)
 
-Validation Vigie-Chiro et relecture fine d'un `_Vu` : Pour ce type d'analyse, se reporter à ChiroSurf.
-
 ## ⚠️ Avertissement
 
 Outil indépendant, compatible avec le protocole Vigie-Chiro Point Fixe via son API publique. Ce n'est pas un outil officiel du MNHN.
