@@ -45,15 +45,16 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
   (Co-Authored-By, « Generated with … ») dans les commits, tags, PR,
   releases ou notes de version. Aucun outil ni agent n'apparaît comme
   contributeur.
-- À publier : 0.8.6 (`version.py` = `0.8.6`, 2026-11-30). Sur `main`
-  local, pas poussé. Builds de test `dist/0.8.6-rc.1` à `dist/0.8.6-rc.6`
-  (empreintes dans `CHANGELOG.md`). Contenu : SPEC §0.11 à §0.19 (lots 1
-  à 7, carte, confort et suivi, scan et caches, point actif). Build
-  final `dist/0.8.6/ChiroTool.exe` (commit `3d7f06a`) : 37704949 octets,
+- Stable publiée : tag GitHub Latest `v0.8.6` (2026-11-30), sur
+  `354156d`. Contenu : SPEC §0.11 à §0.19 (lots 1 à 7, carte, confort et
+  suivi, scan et caches, point actif). Exe construit depuis `3d7f06a`
+  (seule la doc change ensuite) : `ChiroTool.exe`, 37704949 octets,
   FileVersion 0.8.6.0, SHA-256
   `66B9BE9ED4BBD7121581B955AC6C70D38D819D959C96AD2DBD772821E9EC6208`.
-  Reste : Kevin pousse, tague `v0.8.6` et publie.
-- Stable publiée : tag GitHub Latest `v0.8.5` (2026-10-26).
+  Empreinte vérifiée sur la release le 2026-11-30. `version.py` = `0.8.6`.
+  Builds de test `0.8.6-rc.1` à `rc.6` non publiés (empreintes dans
+  `CHANGELOG.md`).
+- Stable précédente : tag `v0.8.5` (2026-10-26).
   Le tag pointe sur `fc44307`. L'asset a été remplacé le 2026-10-27.
   Il correspond au commit `331c7f6` (tuiles OSM), pas à l'arbre du tag.
   `ChiroTool.exe`, 37474903 octets, FileVersion 0.8.5.0, SHA-256
