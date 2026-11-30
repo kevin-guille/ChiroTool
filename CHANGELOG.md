@@ -5,8 +5,10 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 ## [0.8.6] - 2026-11-30
 
-`version.py` = `0.8.6` (build 2026-11-30), FileVersion 0.8.6.0. Taille
-et SHA-256 de l'exe dans `docs/RELEASE_v0.8.6.md`. Avant elle, builds
+`version.py` = `0.8.6` (build 2026-11-30). `ChiroTool.exe` :
+37704949 octets, FileVersion 0.8.6.0, SHA-256
+`66B9BE9ED4BBD7121581B955AC6C70D38D819D959C96AD2DBD772821E9EC6208`
+(`dist/0.8.6/ChiroTool.exe`, commit `3d7f06a`). Avant elle, builds
 de test locaux, non publiés, sans tag : `0.8.6-rc.1` (2026-11-25, 37677094 octets, SHA-256
 `E7499DD4A6257C562A5557DE7079790B84FFA1604839D759C2AC3D1A57D0F549`),
 puis `0.8.6-rc.2` (2026-11-25, `dist/0.8.6-rc.2/ChiroTool.exe`,

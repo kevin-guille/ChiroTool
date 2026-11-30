@@ -64,4 +64,4 @@ Outil indépendant, compatible avec le protocole Vigie-Chiro Point Fixe via son 
 
 ---
 
-SHA-256 (`ChiroTool.exe`) : `À_RENSEIGNER_AU_BUILD_FINAL`
+`ChiroTool.exe` : 37704949 octets, FileVersion 0.8.6.0, SHA-256 `66B9BE9ED4BBD7121581B955AC6C70D38D819D959C96AD2DBD772821E9EC6208`.

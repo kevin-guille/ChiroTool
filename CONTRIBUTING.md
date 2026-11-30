@@ -92,7 +92,9 @@ Vigie-Chiro) ; CSV pour ouvrir une nuit dans le logiciel externe déjà en 0.7.1
   ([v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5)).
 - **v0.8.6** (2026-11-30, à publier, `version.py` = `0.8.6`) : après
   les builds de test locaux `0.8.6-rc.1` à `0.8.6-rc.6` (2026-11-25),
-  sans tag. Point actif de la carte sans mélange (SPEC §0.19). Méta qui suit les
+  sans tag. Point actif de la carte sans mélange (SPEC §0.19). Exe
+  37704949 octets, FileVersion 0.8.6.0, SHA-256
+  `66B9BE9ED4BBD7121581B955AC6C70D38D819D959C96AD2DBD772821E9EC6208`. Méta qui suit les
   fichiers, erreurs visibles, Vérifier / Réparer, registre sans perte,
   carte rapide, API du portail (reprise d'upload, pas de doublon,
   points A1 à H2 / Zn), onglet Activité, suivi des analyses, scan et
