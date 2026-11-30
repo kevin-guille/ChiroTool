@@ -529,6 +529,32 @@ def load_active_point() -> dict | None:
         return None
 
 
+def clear_active_point() -> bool:
+    """Oublie le point actif. True si un fichier a été effacé."""
+    try:
+        p = _active_point_path()
+        if p.is_file():
+            p.unlink()
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def active_point_matches(ap: dict | None, site, point) -> bool:
+    """True si ``ap`` désigne ce carré et ce point (casse, zéros ignorés)."""
+    if not ap:
+        return False
+
+    def _num(v) -> str:
+        digits = "".join(c for c in str(v or "") if c.isdigit())
+        return digits.zfill(6) if digits else ""
+
+    return (_num(ap.get("numero")) == _num(site)
+            and str(ap.get("point") or "").strip().upper()
+            == str(point or "").strip().upper())
+
+
 def active_point_is_fresh(ap: dict | None, *,
                           max_age_days: int = ACTIVE_POINT_MAX_AGE_DAYS,
                           now=None) -> bool:
@@ -557,14 +583,15 @@ def should_prefill_from_active(
 ) -> bool:
     """Décide si le wizard meta doit préremplir depuis active_point.
 
-    Non-breaking : si la session a déjà site ET point (guess dossier / Suivi /
-    manifest), on n'écrase pas. Sinon, un active_point frais comble les trous.
+    Seulement si le carré ET le point sont vides. Un carré connu sans point
+    (ou l'inverse) ne reçoit rien : le point actif d'un autre carré, ou un
+    autre point du même carré, se mélangeait à la saisie de cette nuit.
     """
     if not active_point_is_fresh(active, max_age_days=max_age_days, now=now):
         return False
     site_ok = bool(prefill_site and str(prefill_site).strip())
     point_ok = bool(prefill_point and str(prefill_point).strip())
-    return not (site_ok and point_ok)
+    return not site_ok and not point_ok
 
 
 def active_point_as_recent(ap: dict) -> dict:

@@ -162,21 +162,33 @@ class SessionMetaWizard(ctk.CTkToplevel):
             dynamic_resizing=False)
         self._recent_menu.set("Chargement…")
         self._recent_menu.grid(row=1, column=0, sticky="ew", padx=10, pady=(2, 2))
+        btns = ctk.CTkFrame(rp, fg_color="transparent")
+        btns.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
+        btns.grid_columnconfigure(0, weight=1)
         ctk.CTkButton(
-            rp, text="🗺️  Choisir sur la carte…", height=30,
+            btns, text="🗺️  Choisir sur la carte…", height=30,
             fg_color=("#3b8ed0", "#1f6aa5"),
             command=self._on_pick_on_map,
-        ).grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
+        ).grid(row=0, column=0, sticky="ew")
+        ctk.CTkButton(
+            btns, text="Oublier le dernier point", height=30, width=170,
+            fg_color="transparent", border_width=1,
+            text_color=("gray20", "gray85"),
+            command=self._on_forget_active_point,
+        ).grid(row=0, column=1, sticky="e", padx=(8, 0))
         ctk.CTkLabel(
             rp, text="Sélectionne un point récent, ou ouvre la carte "
                      "(commune · 5 km · create/reuse) → remplit carré + point. "
-                     "★ = dernier choix carte ; « autre obs. » = site partagé.",
+                     "★ = dernier choix carte ; « autre obs. » = site partagé. "
+                     "Le ★ ne remplit qu'une nuit sans carré ni point.",
             font=ctk.CTkFont(size=10), text_color=("gray40", "gray70"),
             anchor="w", justify="left", wraplength=520,
         ).grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 8))
 
         # PointSelection retenu (lat/lon pour le manifest D8)
         self._picked_selection = None
+        # Carré + point posés par le point actif à l'ouverture (ou None)
+        self._prefilled_from_active: tuple[str, str] | None = None
 
         row = 1   # le formulaire commence après le bandeau « Points récents »
         # --- Contrat ---
@@ -536,10 +548,12 @@ class SessionMetaWizard(ctk.CTkToplevel):
         if not should_prefill_from_active(site_for_decision, point_for_decision, ap):
             return
         assert ap is not None
-        if not cur_site and ap.get("numero"):
+        if ap.get("numero"):
             self.site_var.set(str(ap["numero"]))
-        if not cur_point and ap.get("point"):
+        if ap.get("point"):
             self.point_var.set(str(ap["point"]))
+        self._prefilled_from_active = (str(ap.get("numero") or ""),
+                                       str(ap.get("point") or ""))
         # GPS pour le manifest (D8) même sans clic « récent » explicite
         try:
             ps = point_selection_from_active(ap)
@@ -710,6 +724,44 @@ class SessionMetaWizard(ctk.CTkToplevel):
                 self._recent_menu.set(active_label or values[0])
             else:
                 self._sync_recent_menu_with_fields()
+        except Exception:
+            pass
+
+    def _on_forget_active_point(self):
+        """Oublie le point actif. Vide les champs s'il venait de les remplir."""
+        try:
+            from gui_map import clear_active_point
+            clear_active_point()
+        except Exception:
+            pass
+        filled = self._prefilled_from_active
+        self._prefilled_from_active = None
+        emptied = False
+        if filled:
+            site_now, _err = normalize_site_input(self.site_var.get())
+            try:
+                from gui_map import active_point_matches
+                same = active_point_matches(
+                    {"numero": filled[0], "point": filled[1]},
+                    site_now, self.point_var.get())
+            except Exception:
+                same = False
+            if same:
+                self.site_var.set("")
+                self.point_var.set("")
+                self._picked_selection = None
+                emptied = True
+        self._recent_points = [p for p in self._recent_points
+                               if not p.get("is_active")]
+        if self._recent_points:
+            self._refresh_recent_labels()
+        else:
+            self._set_recent_menu(["(choisir un point récent)"])
+        try:
+            self.err_lbl.configure(
+                text=("Dernier point oublié : carré et point vidés."
+                      if emptied else "Dernier point oublié."),
+                text_color=("gray40", "gray70"))
         except Exception:
             pass
 
@@ -1568,8 +1620,27 @@ class SessionMetaWizard(ctk.CTkToplevel):
             hours_user_set=hours_user,
             had_saved=self._had_saved_conditions,
         )
+        self._forget_active_point_if_other(meta)
         self._result = meta
         self.destroy()
+
+    @staticmethod
+    def _forget_active_point_if_other(meta) -> None:
+        """Une nuit validée sur un autre point remplace le point actif.
+
+        Sans cela, le dernier point créé revenait sur les nuits suivantes
+        pendant 7 jours, même après une saisie manuelle ailleurs.
+        """
+        try:
+            from gui_map import (
+                active_point_matches, clear_active_point, load_active_point,
+            )
+            ap = load_active_point()
+            if ap and not active_point_matches(
+                    ap, meta.n_site_tadarida, meta.n_point_fixe):
+                clear_active_point()
+        except Exception:
+            pass
 
     def _on_cancel(self):
         self._result = None

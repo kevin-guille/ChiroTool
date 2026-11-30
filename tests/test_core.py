@@ -2487,9 +2487,12 @@ class TestActivePoint:
         # Session déjà complète → non
         assert gui_map.should_prefill_from_active(
             "111111", "A2", ap, now=now) is False
-        # Site seul → oui (point manquant)
+        # Site seul → non : le point d'un autre carré ne s'y mélange pas
         assert gui_map.should_prefill_from_active(
-            "111111", None, ap, now=now) is True
+            "111111", None, ap, now=now) is False
+        # Point seul → non
+        assert gui_map.should_prefill_from_active(
+            None, "Z4", ap, now=now) is False
         # Rien → oui
         assert gui_map.should_prefill_from_active(
             None, None, ap, now=now) is True
@@ -2555,6 +2558,38 @@ class TestActivePoint:
         assert ap["source"] == "reuse"
         assert ap["is_mine"] is False
         assert gui_map.should_prefill_from_active(None, None, ap) is True
+
+    def test_clear_and_match_active_point(self, tmp_path, monkeypatch):
+        import gui_map
+        monkeypatch.setattr(gui_map, "_active_point_path",
+                            lambda: tmp_path / "active_point.json")
+        assert gui_map.clear_active_point() is False
+        gui_map.save_active_point(site_id="s", numero="21097", point="z4",
+                                  lat=45.0, lon=5.0)
+        ap = gui_map.load_active_point()
+        assert gui_map.active_point_matches(ap, "021097", "Z4") is True
+        assert gui_map.active_point_matches(ap, "021097", "Z5") is False
+        assert gui_map.active_point_matches(ap, "381009", "Z4") is False
+        assert gui_map.active_point_matches(None, "021097", "Z4") is False
+        assert gui_map.clear_active_point() is True
+        assert gui_map.load_active_point() is None
+
+    def test_validated_night_elsewhere_forgets_active_point(
+            self, tmp_path, monkeypatch):
+        """Une nuit saisie sur un autre point : le ★ ne revient plus."""
+        import gui_map
+        from types import SimpleNamespace
+        from gui_wizard import SessionMetaWizard
+        monkeypatch.setattr(gui_map, "_active_point_path",
+                            lambda: tmp_path / "active_point.json")
+        gui_map.save_active_point(site_id="s", numero="381009", point="Z4",
+                                  lat=45.0, lon=5.0)
+        same = SimpleNamespace(n_site_tadarida="381009", n_point_fixe="Z4")
+        SessionMetaWizard._forget_active_point_if_other(same)
+        assert gui_map.load_active_point() is not None
+        other = SimpleNamespace(n_site_tadarida="381009", n_point_fixe="Z5")
+        SessionMetaWizard._forget_active_point_if_other(other)
+        assert gui_map.load_active_point() is None
 
 
 # =========================================================================
@@ -5937,7 +5972,7 @@ class TestNightMetadataStayApart:
             lat=45.0, lon=1.0, source="create")
         active = gui_map.load_active_point()
         assert gui_map.should_prefill_from_active("", "", active) is True
-        assert gui_map.should_prefill_from_active("333333", "", active) is True
+        assert gui_map.should_prefill_from_active("333333", "", active) is False
 
         night = tmp_path / "nuit_vide"
         night.mkdir()
