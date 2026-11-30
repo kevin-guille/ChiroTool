@@ -38,5 +38,4 @@ Le saut de comparaison des WAV, quand le portail dit la nuit déjà
 analysée, reste dans Vérifier / Réparer. Il n'est pas dans l'envoi
 groupé. Pas de seuil de confiance sur l'onglet Activité.
 
-Pour ce type d'analyse, se reporter à ChiroSurf.
 La relecture d'un `_Vu` ne change pas.

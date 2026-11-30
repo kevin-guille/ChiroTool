@@ -623,8 +623,7 @@ les envoie, suit l'analyse et archive. Deux usages restent **distincts** :
 - **Dans ChiroTool, en option** : une validation contact par contact, puis
   l'envoi de ces identifications vers le portail.
 - **Hors de ChiroTool, en option** : ChiroTool peut préparer un CSV par nuit
-  et l'ouvrir dans le logiciel externe. Pour ce type d'analyse, se reporter
-  à ChiroSurf.
+  et l'ouvrir dans le logiciel externe.
 
 ### A · Validation contact par contact (ChiroTool, optionnelle)
 
@@ -678,9 +677,8 @@ Si vous **n'utilisez pas** le logiciel externe : ignorez cette section. Le réca
 ChiroTool est **📊 Synthèse**
 ([§9](#9--la-synthèse-dune-nuit-et-les-niveaux-dactivité)).
 
-Pour ce type d'analyse, se reporter à ChiroSurf. ChiroTool peut seulement
-préparer un CSV par **nuit biologique**, puis ouvrir ce CSV dans le
-logiciel externe.
+ChiroTool peut préparer un CSV par **nuit biologique**, puis ouvrir ce
+CSV dans le logiciel externe.
 
 1. Cliquez sur **« 🌊 CSV nuits »** (aussi depuis **🔍 Valider** →
    **CSV nuits**). Inutile pour la Synthèse.
@@ -1405,8 +1403,7 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
 - **Participation multi-nuits** : **📊 Synthèse** n'affiche le menu Nuit
   que s'il y a **plusieurs soirs** (une pose qui passe minuit = une nuit).
   **🌊 CSV nuits** prépare un CSV pour l'ouvrir dans le logiciel externe
-  (voir [§8](#règle-de-la-nuit-ne-plus-la-recasser)). Pour ce type
-  d'analyse, se reporter à ChiroSurf. La Synthèse et l'onglet Activité
+  (voir [§8](#règle-de-la-nuit-ne-plus-la-recasser)). La Synthèse et l'onglet Activité
   peuvent relire le `_Vu` avec **« Interprétation _Vu »**.
   La validation contact par contact dans ChiroTool reste disponible.
 - **Bouton 📍 Carte** : si les GPS n’ont jamais été mémorisés pour la session

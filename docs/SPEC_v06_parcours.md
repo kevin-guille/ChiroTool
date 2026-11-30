@@ -11,7 +11,7 @@
 
 Ce document **prime** sur l’improvisation au codage. En cas de doute : revenir ici, ou amender le §8 avant de coder autre chose.
 
-> Libellés publics (septembre 2026). Pour ce type d'analyse, se reporter à ChiroSurf. ChiroTool prépare, envoie, suit, archive et produit une synthèse de campagne. La case utilisateur s’appelle « Interprétation _Vu » et relit un fichier _Vu. Le calcul interne (`compute_mnhn_synthesis`) ne change pas. Le bouton d’écoute d’un WAV s’appelle « Ouvrir le son ».
+> Libellés publics (septembre 2026, revus le 30 novembre : aucun logiciel externe nommé). ChiroTool prépare, envoie, suit, archive et produit une synthèse de campagne. La case utilisateur s’appelle « Interprétation _Vu » et relit un fichier _Vu. Le calcul interne (`compute_mnhn_synthesis`) ne change pas. Le bouton d’écoute d’un WAV s’appelle « Ouvrir le son ».
 
 **Public** : développeurs / mainteneur. Le tutoriel utilisateur (`TUTORIEL.md`) ne reprend les parcours qu’**après** livraison de chaque vague.
 
@@ -140,7 +140,7 @@ Pas de `trigger_compute` si l'état est PLANIFIE, EN_COURS, TERMINE ou FINI.
 | #11 Gel après fermeture du suivi batch | `grab_release` avant de cacher la fenêtre. Le dialogue batch est enregistré : recliquer Upload le rouvre. |
 | #14 Diagnostic long | Si le portail dit la nuit déjà analysée, pas de listing des WAV : téléchargement du tableur s'il manque. Sinon le statut affiche la page. « à reprendre » = tableur absent. Le miroir TE retenu est le dossier le plus fourni. |
 | #12 Graphe Activité vide | Si les taxons cochés ne sont pas dans la vue, les plus présents de cette vue sont cochés (Top 5 compris). Case « Interprétation _Vu ». Même libellé « Identifications validées seulement » qu'en Synthèse. |
-| Libellés | Plus de case « Méthode MNHN ». Le message sans WAV ne dit plus « ChiroSurf exige ». |
+| Libellés | Plus de case « Méthode MNHN ». Le message sans WAV ne nomme plus le logiciel externe. |
 | Dossiers déjà en cours | Pas de migration. Manifest, registre (schéma 3), Suivi Excel, WAV et participations restent. Un `Data_k` déjà présent ne ressort pas « incomplet » s'il manque des tranches de 5 s. Nuit déjà renommée et expansée : non refaite. État TERMINE ou FINI : pas de listing WAV, pas de `trigger_compute`. |
 
 ### 0.8 Build 0.8.4, livré avec la 0.8.5 (préparé le 18 octobre 2026)

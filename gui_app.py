@@ -2099,8 +2099,7 @@ class ChiroToolApp(ctk.CTk):
         if has_obs:
             _btn("📊 Synthèse", lambda: self._open_synthesis_view(s),
                  "Récapitulatif de campagne par espèce. Si un _Vu "
-                 "existe, la case Interprétation _Vu permet de le relire. "
-                 "Pour ce type d'analyse, se reporter à ChiroSurf.")
+                 "existe, la case Interprétation _Vu permet de le relire.")
             _btn("🌊 CSV nuits",
                  lambda: self._open_chirosurf_nights_for_path(s.path, s.name),
                  "Optionnel : préparer un CSV par nuit pour le logiciel externe.")
@@ -3131,8 +3130,7 @@ class ChiroToolApp(ctk.CTk):
                       "Ouvrir le CSV le copie à côté des WAV (Data_k), "
                       "dans le même dossier que les sons. Un _Vu déjà "
                       "produit (Nuit_1_…, dossier des CSV ou Data_k/) est "
-                      "reconnu. Le récapitulatif ChiroTool, c'est Synthèse. "
-                      "Pour ce type d'analyse, se reporter à ChiroSurf.",
+                      "reconnu. Le récapitulatif ChiroTool, c'est Synthèse.",
             font=ctk.CTkFont(size=11), text_color=("gray40", "gray70"),
             wraplength=600, anchor="w", justify="left",
         ).pack(fill="x", padx=14, pady=(0, 8))

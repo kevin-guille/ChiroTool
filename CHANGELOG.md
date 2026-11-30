@@ -3,6 +3,19 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
+## [Non publié]
+
+Sur `main`, pas dans l'exe 0.8.6.
+
+- **Logiciel externe** : aucun logiciel d'écoute ou de validation n'est
+  plus nommé, ni dans l'interface (Synthèse, CSV nuits, bulles d'aide),
+  ni dans le tutoriel, le README, la page et les notes de version du
+  dépôt. La fonction reste : « Logiciel externe pour écouter » dans les
+  Préférences, CSV par nuit, Interprétation `_Vu`. Le dossier
+  `chirosurf/` des nuits garde son nom.
+- **Build** : `build_exe.ps1` écrit dans `dist\<version>\` et ne vide plus
+  tout `dist\`. Il affiche la taille, la FileVersion et le SHA-256.
+
 ## [0.8.6] - 2026-11-30
 
 `version.py` = `0.8.6` (build 2026-11-30). `ChiroTool.exe` :
@@ -216,8 +229,7 @@ avec les corrections des deux dernières relectures.
   récent) », « (national) ». Couverture « 0 à 25 % » (la valeur envoyée
   au portail ne change pas).
 - **Validation et logiciel externe** : la validation Vigie-Chiro n'est
-  plus décrite. Une seule phrase : « Pour ce type d'analyse, se reporter
-  à ChiroSurf. » Le fonctionnement interne du logiciel externe n'est plus
+  plus décrite. Le fonctionnement interne du logiciel externe n'est plus
   détaillé. La validation contact par contact et l'envoi des
   identifications restent dans ChiroTool.
 - Le PDF du tutoriel est régénéré. `docs/sitemap.xml` date la page et le
@@ -567,9 +579,7 @@ tant que cette pré-release n'est pas promue.
 ### Documentation
 
 - Textes visibles : plus de « Méthode MNHN » comme nom de case, plus de
-  « ChiroSurf exige » dans le message d'ouverture d'une nuit sans WAV.
-  Une phrase reste pour la relecture fine : « Pour ce type d'analyse,
-  se reporter à ChiroSurf. »
+  nom de logiciel externe dans le message d'ouverture d'une nuit sans WAV.
 - Capture de validation retirée du tutoriel (`14-validation.png`).
   À reprendre plus tard depuis l'interface réelle.
 

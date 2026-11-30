@@ -10,10 +10,11 @@
 #       - pip install --user --force-reinstall (Get-ChildItem target/wheels/*.whl).FullName
 #
 # Usage  : .\build_exe.ps1
-# Sortie : dist\ChiroTool.exe (~34 MB)
+# Sortie : dist\<version>\ChiroTool.exe (~36 MB), version lue dans version.py.
+#          Les builds des autres versions dans dist\ ne sont pas touches.
 #
 # Note : ce script est un raccourci de confort. La commande de reference reste
-#        python -m PyInstaller ChiroTool.spec --noconfirm
+#        python -m PyInstaller ChiroTool.spec --noconfirm --distpath dist\<version>
 # Encodage ASCII pur volontaire : Windows PowerShell 5.1 lit les .ps1 sans BOM
 # en ANSI ; rester en ASCII evite tout probleme de parsing.
 
@@ -39,29 +40,41 @@ if ($missing.Count -gt 0) {
     exit 1
 }
 
-# Nettoyage des builds precedents
+# Version cible, lue dans version.py
+$ver = (python -c "from version import __version__; print(__version__)" | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $ver) {
+    Write-Host "[ECHEC] version.py illisible" -ForegroundColor Red
+    exit 1
+}
+$out = Join-Path "dist" $ver
+Write-Host "  version : $ver -> $out"
+
+# Nettoyage : dossier de travail et sortie de CETTE version seulement
 Write-Host "`nNettoyage..." -ForegroundColor Yellow
-Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue | Out-Null
+Remove-Item -Recurse -Force build, $out -ErrorAction SilentlyContinue | Out-Null
 
 # Build (la reference : PyInstaller direct)
-Write-Host "`nCompilation (1-2 min)..." -ForegroundColor Yellow
-python -m PyInstaller --clean --noconfirm ChiroTool.spec
+Write-Host "`nCompilation (2-3 min)..." -ForegroundColor Yellow
+python -m PyInstaller --clean --noconfirm --distpath $out --workpath build ChiroTool.spec
 if ($LASTEXITCODE -ne 0) {
     Write-Host "`n[ECHEC] Compilation echouee (code $LASTEXITCODE)" -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
-# Recap
-$exe = Join-Path "dist" "ChiroTool.exe"
+# Recap : taille, FileVersion et empreinte a reporter dans les notes de release
+$exe = Join-Path $out "ChiroTool.exe"
 if (Test-Path $exe) {
-    $size = (Get-Item $exe).Length / 1MB
+    $item = Get-Item $exe
     Write-Host "`n[OK] Build reussi" -ForegroundColor Green
-    Write-Host ("  {0,-30} {1,8:N1} MB" -f $exe, $size)
+    Write-Host ("  {0,-30} {1,8:N1} MB" -f $exe, ($item.Length / 1MB))
+    Write-Host ("  Taille      : {0} octets" -f $item.Length)
+    Write-Host ("  FileVersion : {0}" -f $item.VersionInfo.FileVersion)
+    Write-Host ("  SHA-256     : {0}" -f (Get-FileHash $exe -Algorithm SHA256).Hash)
     Write-Host "`nPour distribuer :"
-    Write-Host "  - Copie dist\ChiroTool.exe sur le poste utilisateur"
+    Write-Host "  - Copie $exe sur le poste utilisateur"
     Write-Host "  - Mode portable : pose un fichier chirotool.cfg vide a cote"
     Write-Host "  - Mode installe : config dans %APPDATA%\ChiroTool\"
 } else {
-    Write-Host "`n[ECHEC] dist\ChiroTool.exe introuvable" -ForegroundColor Red
+    Write-Host "`n[ECHEC] $exe introuvable" -ForegroundColor Red
     exit 1
 }

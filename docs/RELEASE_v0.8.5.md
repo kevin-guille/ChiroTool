@@ -25,4 +25,4 @@ On remplace l'exe. Dossiers, registre (schéma 3), Suivi, WAV et participations 
 
 La pastille verte reste lue sur le dossier de la nuit. Une nuit que le portail marque déjà terminée n'est pas revérifiée fichier par fichier.
 
-Pour ce type d'analyse, se reporter à ChiroSurf. La relecture d'un `_Vu` ne change pas.
+La relecture d'un `_Vu` ne change pas.

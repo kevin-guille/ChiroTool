@@ -13,8 +13,6 @@
 [#13](https://github.com/kevin-guille/ChiroTool/issues/13),
 [#14](https://github.com/kevin-guille/ChiroTool/issues/14).
 
-La validation Vigie-Chiro se fait dans le logiciel externe.
-Pour ce type d'analyse, se reporter à ChiroSurf.
 La relecture d'un `_Vu` dans ChiroTool ne change pas de calcul.
 
 Les sessions déjà préparées restent utilisables. Remplacez seulement l'exe.

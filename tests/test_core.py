@@ -6424,7 +6424,9 @@ class TestPreRelease082:
         assert 'text="Identifications validées seulement"' in synthesis
         assert "Méthode MNHN" not in activity
         assert "ChiroSurf exige" not in nights
-        assert "Pour ce type d'analyse, se reporter à ChiroSurf." in app
+        # Aucun logiciel externe nommé dans un texte visible (2026-11-30).
+        for src in (app, synthesis, activity):
+            assert "se reporter à ChiroSurf" not in src
         assert "Ouvrir le dossier des CSV" in app
         assert "chirosurf/" not in app
         export = (root / "export_sessions.py").read_text(encoding="utf-8")

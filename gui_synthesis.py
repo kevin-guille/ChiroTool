@@ -531,8 +531,7 @@ class SynthesisView(ctk.CTkToplevel):
         )
         if mnhn_empty:
             self.note_lbl.configure(text=(
-                "Aucun contact écouté dans cette source. Rien à relire. "
-                "Pour ce type d'analyse, se reporter à ChiroSurf."
+                "Aucun contact écouté dans cette source. Rien à relire."
                 + mnhn_warn))
         elif self._mixed_nights:
             extra = ""
@@ -552,8 +551,7 @@ class SynthesisView(ctk.CTkToplevel):
                 prefix = (
                     "Relecture d'un fichier _Vu produit dans le logiciel externe "
                     "(bandes de confiance Tadarida). Une ligne verte = "
-                    "au moins un contact écouté. Pour ce type d'analyse, "
-                    "se reporter à ChiroSurf. "
+                    "au moins un contact écouté. "
                     + mnhn_warn
                 )
             self.note_lbl.configure(text=(
@@ -569,8 +567,7 @@ class SynthesisView(ctk.CTkToplevel):
                 note = (
                     "Relecture d'un fichier _Vu produit dans le logiciel externe "
                     "(bandes de confiance Tadarida). Une ligne verte = "
-                    "au moins un contact écouté. Pour ce type d'analyse, "
-                    "se reporter à ChiroSurf."
+                    "au moins un contact écouté."
                     + mnhn_warn
                 )
             self.note_lbl.configure(text=note)

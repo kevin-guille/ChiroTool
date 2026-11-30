@@ -16,16 +16,17 @@ Ne pas les inventer. Le §0 et le §8 de la SPEC tiennent ce rôle.
 ## Produit
 
 ChiroTool prépare, envoie, suit, archive et produit une synthèse de campagne.
-Pour la validation Vigie-Chiro ou la relecture fine d'un `_Vu`, une seule phrase :
-« Pour ce type d'analyse, se reporter à ChiroSurf. »
-Ailleurs : logiciel externe, fichier `_Vu`, CSV par nuit, Interprétation `_Vu`.
+Ne nommer aucun logiciel externe d'écoute ou de validation (décision de
+Kevin, 2026-11-30), ni renvoyer vers lui pour la validation Vigie-Chiro.
+Dire : logiciel externe, fichier `_Vu`, CSV par nuit, Interprétation `_Vu`.
+Les notes de version publiées sur GitHub avant la 0.8.6 restent telles quelles.
 
 Libellés : case « Interprétation _Vu », barre « CSV nuits », bouton CSV « Ouvrir le CSV »,
 écoute « Ouvrir le son », préférences « Logiciel externe pour écouter ».
 
 Ne pas présenter la méthode du MNHN comme une fonction, ni ajouter de formule
 d'interdiction ou de publicité. Ne pas réintroduire Acer.
-Conserver `chirosurf/` et les noms de code (`compute_mnhn_synthesis`,
+Conserver le dossier `chirosurf/` (compatibilité des nuits) et les noms de code (`compute_mnhn_synthesis`,
 `iter_mnhn_contacts`, `use_mnhn`). Ne pas changer la logique, les assertions
 ni les scénarios de test pour une question de libellé.
 
@@ -120,7 +121,6 @@ Fermées : #12, #14, #15, #16, #17, #18, #19.
 #16 est fermée. La pastille lit toujours le dossier.
 La nuit du 12 août 2026, carré 430827, Z1, passage 2, ne se relance pas.
 Ne pas rouvrir #16, et ne pas la compter comme réparée.
-Aucune n'oppose le cadre ChiroSurf.
 
 | Issue | Sujet | Piste |
 |---|---|---|
