@@ -1,6 +1,6 @@
 # ChiroTool v0.8.6 : carte, scan, suivi
 
-**Brouillon.** Date de release, taille et SHA-256 de l'exe à renseigner au build final.
+Release du 2026-11-30.
 
 Cette release remplace la Latest [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5). Elle rend la carte, le scan et l'onglet Activité nettement plus rapides, surveille le jeton et les analyses en cours, et corrige ce que les premières nuits de la 0.8.5 ont montré.
 
@@ -32,6 +32,7 @@ On remplace l'exe. Dossiers, manifests, registre, Suivi, WAV et participations d
 - **Vérifier / Réparer.** Une nuit seulement préparée renvoie vers ☁ Upload. Si le portail ne liste aucun fichier, le diagnostic propose de reprendre l'Upload. Une analyse en erreur affiche sa cause, l'état RETRY n'est plus relancé. Le diagnostic n'écrit plus rien avant confirmation. Une nuit déjà analysée affiche « non listé, non comparée » au lieu de « Serveur : 0 fichier ».
 - **Registre.** Le scan n'efface plus les commentaires, les colonnes personnalisées, l'archivage, la météo ni les champs saisis. « Envoyé » et « analysé » ne redescendent plus. Après Préparer, la ligne de l'ancien dossier suit le nouveau nom. Clic droit « Modifier le commentaire » ouvre le texte existant.
 - **Activité.** Le tableur téléchargé et sa copie de validation (`…_KG.xlsx`) ne sont plus additionnés. Une copie « … (1).xlsx » ou « … - Copie.xlsx » n'est plus comptée en plus. « Confiance min. » est grisé avec « taxons observateur ».
+- **Dernier point de la carte.** Il ne remplit plus qu'une nuit sans carré ni point. Une nuit qui a déjà un carré (ou un point) ne reçoit plus le point d'un autre carré. Valider une nuit sur un autre point l'oublie, et le bouton « Oublier le dernier point » des métadonnées l'oublie à la main.
 - **N° de carré** ([#21](https://github.com/kevin-guille/ChiroTool/issues/21)). « 4 » n'est plus complété en 000004. Seuls 5 chiffres (département 01 à 09) prennent un zéro.
 - **Erreurs visibles** ([#21](https://github.com/kevin-guille/ChiroTool/issues/21)). La fenêtre de suivi affiche le texte de l'erreur et indique où se trouve `chirotool.log`.
 - **Fermer ChiroTool pendant un traitement.** Le message nomme les traitements en cours, et la fermeture les arrête vraiment. L'envoi reprend au lancement suivant.

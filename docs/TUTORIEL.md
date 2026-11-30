@@ -356,8 +356,11 @@ Dans cet assistant :
 
 > 💡 **Astuce** : créez ou réutilisez un point une fois (carte ou pick depuis
 > les meta) → il devient le *point actif*. Au « Préparer » suivant, carré et
-> point sont préremplis s'il en manque encore un. Une nuit qui a déjà les
-> deux les garde (exe 0.8.5). Sur la fiche d’un marker : **« ★ Utiliser pour la
+> point sont préremplis si la nuit n'a encore **ni carré ni point**. Une nuit
+> qui a déjà l'un des deux le garde, sans mélange avec le point actif
+> (exe 0.8.6). Valider une nuit sur un autre point oublie le point actif ;
+> le bouton **« Oublier le dernier point »** de l'assistant l'oublie à la
+> main. Sur la fiche d’un marker : **« ★ Utiliser pour la
 > prochaine préparation »** (bouton toujours visible en bas de la fiche).
 >
 > **📍 Carte** (barre d’actions) = mode **FOCUS** : zoom sur le point de la

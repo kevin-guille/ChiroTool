@@ -3,10 +3,11 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
-## [Non publié]
+## [0.8.6] - 2026-11-30
 
-Sur `main`, pas dans l'exe 0.8.5. Builds de test locaux, non publiés,
-sans tag : `0.8.6-rc.1` (2026-11-25, 37677094 octets, SHA-256
+`version.py` = `0.8.6` (build 2026-11-30), FileVersion 0.8.6.0. Taille
+et SHA-256 de l'exe dans `docs/RELEASE_v0.8.6.md`. Avant elle, builds
+de test locaux, non publiés, sans tag : `0.8.6-rc.1` (2026-11-25, 37677094 octets, SHA-256
 `E7499DD4A6257C562A5557DE7079790B84FFA1604839D759C2AC3D1A57D0F549`),
 puis `0.8.6-rc.2` (2026-11-25, `dist/0.8.6-rc.2/ChiroTool.exe`,
 37681809 octets, SHA-256
@@ -26,6 +27,16 @@ avec l'onglet Activité accéléré, puis `0.8.6-rc.6` (2026-11-25,
 `dist/0.8.6-rc.6/ChiroTool.exe`, 37702227 octets, SHA-256
 `1A7D032F9E3A848F783F764B1EA54527D71D268F736C094B4208DF6CBB3C8A1F`),
 avec les corrections des deux dernières relectures.
+
+### Dernier point de la carte (test terrain de la rc.6)
+
+- Le point actif (dernier point créé ou réutilisé sur la carte) ne
+  remplit plus qu'une nuit sans carré ni point. Avec un carré connu et
+  sans point, il y ajoutait le point d'un autre carré.
+- Valider une nuit sur un autre carré ou un autre point l'oublie : il
+  ne revient plus sur les nuits suivantes pendant 7 jours.
+- Bouton « Oublier le dernier point » dans les métadonnées. Il vide
+  aussi le carré et le point s'ils venaient de lui.
 
 ### Confort et suivi
 

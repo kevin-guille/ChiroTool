@@ -2,7 +2,7 @@
 
 | | |
 |--|--|
-| **En préparation** | **0.8.6**, non publiée (2026-11-25) : §0.11 à §0.18, lots 1 à 7, carte, confort et suivi, scan et caches. Builds de test `0.8.6-rc.1` à `rc.6`, empreintes dans `CHANGELOG.md`. |
+| **À publier** | **0.8.6** (`version.py` = `0.8.6`, 2026-11-30) : §0.11 à §0.19, lots 1 à 7, carte, confort et suivi, scan et caches, point actif. Builds de test `0.8.6-rc.1` à `rc.6`, empreintes dans `CHANGELOG.md`. Empreinte de l'exe final dans `docs/RELEASE_v0.8.6.md`. |
 | **Statut** | **Livré** : v0.6.0 à **v0.8.1** (ancienne Latest, 2026-09-19). **Pré-release v0.8.2** (2026-09-24) : #11 gel du suivi batch, #13 choix sur la carte, #14 avancement du diagnostic, message Activité #12, libellés. **v0.8.5** (2026-10-26, Latest GitHub, tag sur `fc44307`) : les 0.8.3 et 0.8.4 ne sont pas publiées. Gardes de lot §0.6 lignes 5 à 8, journal, `Data_k` vide, #15, #19 (§0.8), sync, tableur, export (§0.9), seuil Activité #12 et listing du lot #14 (§0.10). Une seule instance (D14). L'asset exe a été remplacé le 2026-10-27 : il correspond à `331c7f6` (tuiles OSM), pas à l'arbre du tag. |
 | **Ouvert** | **#13 seulement**, laissée ouverte le 2026-10-26 comme Benjamin l'a demandé. #12, #14, #15, #17, #18 et #19 sont fermées le même jour, réponses postées, correctifs dans l'exe 0.8.5. #16 est fermée aussi : la réponse dit que la pastille lit le dossier, et que la nuit du 12 août 2026 (carré 430827, Z1, passage 2) n'est pas relancée. Ne pas la rouvrir comme un oubli, et ne pas la compter comme réparée. #4, #7, #8, #9, #10 : ne pas relire le premier message (SPEC §0.1 à §0.4). #11 fermée. |
 | **Date** | 2026-08-04 (conception) · 2026-08-07 (v0.6) · 2026-08-30 (v0.7) · 2026-09-03 (D13) · 2026-09-06 (P8) · 2026-09-08 (exe 0.8.0 : 409 + Win+D) · 2026-09-09 (Titley TE×10, Activité avec relecture du `_Vu`, pre-release GitHub [v0.8.0](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.0)) · 2026-09-10 (0.8.1 : scan export + pastille TE + #8) · 2026-09-16 (0.8.1 : #9 wizard, #10 Activité) · 2026-09-19 (Latest GitHub [v0.8.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.1)) · 2026-09-24 (pré-release [v0.8.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.2)) · 2026-10-18 (build local v0.8.3, non publié) · 2026-10-22 (build local v0.8.4, non publié : §0.8 et §0.9) · 2026-10-26 (Latest GitHub [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5), tag sur `fc44307` : §0.10, seuil Activité, listing du lot, réponses #12 à #19, #13 seule ouverte) · 2026-10-27 (asset v0.8.5 remplacé, commit `331c7f6`, tag inchangé : tuiles OSM) |
@@ -276,6 +276,14 @@ par nuit dans les parcours courants (ouverture, scan, Sync).
 | Non-régression | `align_manifest_on_files` : participation écartée, drapeaux `uploaded` et `analyzed` remis à faux. `_send_pending_point` aussi pour une nuit déjà envoyée. Vérifier / Réparer : liste vide = rien sur le serveur, sonde seulement si la liste échoue. `_run_upload` : pas de contrôle méta / fichiers si `is_done("upload")`. Doublon : réponse du carré sans `observateur`, parcours du compte. |
 | Relecture | `_request_never_sent` : ConnectTimeout, connexion refusée, DNS relancés même pour une création. `pieces_jointes` : seuls 404 et 405 basculent sur l'ancienne chaîne. Création sans réponse : recherche `strict=True` avec le point du formulaire ; recherche en échec, message « regarde le portail avant de relancer ». `rename_session` : idempotence avant validation. Upload : point hors règle refusé avant tout appel. Carte : `_suggest_next_point_name` et `_on_validate` suivent `point_accepted_by_portal`. Registre : `_same_night_after_rename` (même parent, carré, jour, participation). |
 | Dates | Envoyées en heure locale étiquetée GMT, relues telles quelles : les jours comparés sont cohérents, ne pas convertir en UTC d'un seul côté. |
+
+### 0.19 Point actif (non publié, 30 novembre 2026)
+
+| Sujet | Règle |
+|---|---|
+| Préremplissage | `should_prefill_from_active` : seulement si carré **et** point sont vides. Jamais de mélange avec un carré ou un point déjà connu. |
+| Oubli | `SessionMetaWizard._forget_active_point_if_other` à la validation : point actif différent du carré + point validés → `clear_active_point()`. Bouton « Oublier le dernier point » (`_on_forget_active_point`) : efface, et vide les champs s'ils venaient du point actif (`_prefilled_from_active`). |
+| Comparaison | `active_point_matches` : carré zéro-paddé à 6 chiffres, point sans casse. |
 
 ### 0.18 Confort et suivi (non publié, 25 novembre 2026)
 

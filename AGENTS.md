@@ -45,12 +45,12 @@ dans un texte lu par un humain. Voix « je » sur le contenu public.
   (Co-Authored-By, « Generated with … ») dans les commits, tags, PR,
   releases ou notes de version. Aucun outil ni agent n'apparaît comme
   contributeur.
-- En préparation (non publiée) : 0.8.6. Sur `main` local, pas
-  poussé. Builds de test `dist/0.8.6-rc.1` à `dist/0.8.6-rc.6`
-  (`version.py` = `0.8.6-rc.6`, empreintes dans `CHANGELOG.md`). Contenu :
-  SPEC §0.11 à §0.18 (lots 1 à 7, carte, confort et suivi, scan et
-  caches). Avant publication : `version.py` = `0.8.6`, build final,
-  empreinte dans `docs/RELEASE_v0.8.6.md`, puis Kevin pousse et publie.
+- À publier : 0.8.6 (`version.py` = `0.8.6`, 2026-11-30). Sur `main`
+  local, pas poussé. Builds de test `dist/0.8.6-rc.1` à `dist/0.8.6-rc.6`
+  (empreintes dans `CHANGELOG.md`). Contenu : SPEC §0.11 à §0.19 (lots 1
+  à 7, carte, confort et suivi, scan et caches, point actif). Reste :
+  build final, empreinte dans `docs/RELEASE_v0.8.6.md`, puis Kevin pousse,
+  tague `v0.8.6` et publie.
 - Stable publiée : tag GitHub Latest `v0.8.5` (2026-10-26).
   Le tag pointe sur `fc44307`. L'asset a été remplacé le 2026-10-27.
   Il correspond au commit `331c7f6` (tuiles OSM), pas à l'arbre du tag.
