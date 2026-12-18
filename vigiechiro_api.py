@@ -560,7 +560,6 @@ def entries_from_donnees(donnees) -> list[dict]:
             entries.append({
                 "donnee_id": did,
                 "obs_index": obs_index,
-                "obs_id": obs.get("_id"),
                 "nom_fichier": titre,
                 "temps_debut": obs.get("temps_debut"),
                 "temps_fin": obs.get("temps_fin"),
@@ -1404,7 +1403,8 @@ class VigieChiroClient:
         # PATCH /donnees/<id>/observations/<index>). Sans ça, impossible de
         # renvoyer plus tard l'identification validée au bon endroit. On ajoute
         # nom_fichier, temps_debut, temps_fin et le code Tadarida pour un
-        # ré-appariement robuste des lignes.
+        # ré-appariement robuste des lignes. Une observation n'a pas
+        # d'identifiant propre sur le portail : seul l'index la désigne.
         entries: list[dict] = []
         row = 1  # ligne 1 = en-têtes ; les contacts commencent à la ligne 2
 
@@ -1425,7 +1425,6 @@ class VigieChiroClient:
                     "row": row,
                     "donnee_id": donnee_id,
                     "obs_index": obs_index,
-                    "obs_id": obs.get("_id"),
                     "nom_fichier": titre,
                     "temps_debut": obs.get("temps_debut"),
                     "temps_fin": obs.get("temps_fin"),

@@ -52,7 +52,7 @@ from taxon_index import (
 )
 from taxons import classify_taxon
 from vigiechiro_api import (
-    ApiError, NetworkError, TokenExpiredError, VigieChiroClient,
+    ApiError, NetworkError, NotFoundError, TokenExpiredError, VigieChiroClient,
     entries_from_donnees,
     load_observation_sidecar, observations_base_stem,
     observations_validation_stem, pick_observations_xlsx,
@@ -1494,7 +1494,8 @@ class ValidationView(ctk.CTkToplevel):
                            f"Association au serveur impossible : {e}")
                 return
         stopped = None
-        for pos, idx in enumerate(targets):
+        recomputed = False
+        for idx in targets:
             key = keymap.get(idx)
             if key is None:
                 results[idx] = (SYNC_ERROR, "contact introuvable côté serveur",
@@ -1502,8 +1503,10 @@ class ValidationView(ctk.CTkToplevel):
                 continue
             donnee_id, _, obs_index = key.partition("#")
             taxon, conf = self._row_taxon_conf(idx)
+            patching = False
             try:
                 taxon_id = client.resolve_taxon_id(taxon)
+                patching = True
                 client.push_observation(donnee_id, int(obs_index), taxon_id, conf,
                                         no_bilan=True)
                 # valeur RÉELLEMENT postée (pas la ligne courante qui a pu bouger)
@@ -1517,11 +1520,30 @@ class ValidationView(ctk.CTkToplevel):
                 # Réseau coupé : chaque ligne referait tout le cycle de relances.
                 stopped = (f"Envoi arrêté : réseau indisponible ({e}). "
                            "Réessayez quand la connexion est revenue.")
+            except NotFoundError as e:
+                if not patching:
+                    # Code de taxon inconnu du portail : erreur de cette ligne.
+                    results[idx] = (SYNC_ERROR, str(e), None, None)
+                else:
+                    # Donnée introuvable : une relance du traitement Tadarida
+                    # supprime les données et les recrée avec de nouveaux
+                    # identifiants. Le tableur et son appariement sont périmés.
+                    recomputed = True
+                    stopped = (
+                        "Envoi arrêté : les observations de cette participation "
+                        "ont été recalculées sur le portail (donnée introuvable). "
+                        "Retéléchargez les observations avant d'envoyer. "
+                        "Aucune ligne de ce lot n'est marquée envoyée.")
             except Exception as e:
                 results[idx] = (SYNC_ERROR, str(e), None, None)
             if stopped:
-                n_left = len(targets) - pos
-                stopped += f"\n{n_left} identification(s) non envoyée(s)."
+                if recomputed:
+                    results = {i: r for i, r in results.items()
+                               if r[0] != SYNC_SYNCED}
+                    last_ok = None
+                n_sent = sum(1 for r in results.values() if r[0] == SYNC_SYNCED)
+                stopped += (f"\n{len(targets) - n_sent} identification(s) "
+                            "non envoyée(s).")
                 break
         bilan_err = None
         # Lot arrêté : pas de bilan (il échouerait de la même façon).
@@ -1538,8 +1560,9 @@ class ValidationView(ctk.CTkToplevel):
                       new_keys=None, new_entries=None, stopped=None):
         """Thread UI : applique les résultats, MAJ pastilles + compteur, persiste.
 
-        ``stopped`` : texte de l'arrêt du lot (jeton expiré, réseau coupé) ;
-        les lignes non tentées gardent leur état."""
+        ``stopped`` : texte de l'arrêt du lot (jeton expiré, réseau coupé,
+        participation recalculée sur le portail) ; les lignes non tentées
+        gardent leur état."""
         self._pushing = False
         if fatal:
             messagebox.showerror("Envoi échoué", fatal, parent=self)

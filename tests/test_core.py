@@ -3504,7 +3504,7 @@ class TestEntriesFromDonnees:
         ]
         e = entries_from_donnees(donnees)
         assert len(e) == 2
-        assert e[0] == {"donnee_id": "d1", "obs_index": 0, "obs_id": "o0",
+        assert e[0] == {"donnee_id": "d1", "obs_index": 0,
                         "nom_fichier": "f1.wav", "temps_debut": 1.0, "temps_fin": 2.0,
                         "tadarida_taxon": None}
         assert e[1]["obs_index"] == 1

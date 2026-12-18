@@ -778,3 +778,77 @@ class TestMnhnBornes:
     def test_proba_illisible_hors_pool(self, value):
         from synthesis import mnhn_proba_bin
         assert mnhn_proba_bin(value) is None
+
+
+# ---------------------------------------------------------------------------
+# S4 : participation recalculée sur le portail (anciens identifiants en 404)
+# ---------------------------------------------------------------------------
+
+class TestPushRecomputedParticipation:
+    """Une relance du traitement Tadarida supprime les données et les recrée
+    avec de nouveaux identifiants : chaque PATCH sur un ancien identifiant
+    rend 404. Le lot s'arrête et aucune ligne n'est marquée envoyée."""
+
+    def _rows(self):
+        return [_obs_row(f"f{i}.wav", "Pippip", 0.9, "Pippip", "SUR")
+                for i in range(3)]
+
+    def _client(self, monkeypatch, *, push_fail_at=None, unknown=()):
+        import gui_validation
+        from vigiechiro_api import NotFoundError
+        pushes = []
+
+        class FakeClient:
+            def __init__(self, token, **kw):
+                pass
+
+            def resolve_taxon_id(self, code):
+                if code in unknown:
+                    raise NotFoundError(f"taxon inconnu : {code}")
+                return "a" * 24
+
+            def push_observation(self, did, idx, tid, conf, *, no_bilan=True):
+                pushes.append((did, no_bilan))
+                if len(pushes) == push_fail_at:
+                    raise NotFoundError(f"`{did}` is not a valid donnees resource")
+                return {}
+        monkeypatch.setattr(gui_validation, "VigieChiroClient", FakeClient)
+        return pushes
+
+    def _run(self, rows):
+        afters = []
+        fake = _validation_fake(
+            rows=rows, row_keys={0: "d0#0", 1: "d1#0", 2: "d2#0"},
+            after=lambda ms, fn, *args: afters.append((fn, args)))
+        fake._push_worker("T" * 32, [0, 1, 2])
+        assert len(afters) == 1
+        return afters[0][1]
+
+    def test_404_sur_une_donnee_arrete_le_lot(self, monkeypatch):
+        pushes = self._client(monkeypatch, push_fail_at=2)
+        args = self._run(self._rows())
+        results, fatal, bilan_err, stopped = args[0], args[1], args[2], args[5]
+        assert [p[0] for p in pushes] == ["d0", "d1"]   # d2 jamais tentée
+        assert all(p[1] for p in pushes)                # bilan non relancé
+        assert fatal is None and bilan_err is None
+        assert not any(r[0] == "synced" for r in results.values())
+        assert "recalculées" in stopped and "retéléchargez" in stopped.lower()
+
+    def test_taxon_inconnu_reste_une_erreur_de_ligne(self, monkeypatch):
+        rows = self._rows()
+        rows[0][7] = "Zzzzzz"
+        pushes = self._client(monkeypatch, unknown=("Zzzzzz",))
+        args = self._run(rows)
+        results, stopped = args[0], args[5]
+        assert stopped is None
+        assert results[0][0] == "error"
+        assert results[1][0] == "synced" and results[2][0] == "synced"
+        assert [p for p in pushes if p[1]] == [("d1", True), ("d2", True)]
+        assert pushes[-1] == ("d2", False)               # bilan relancé une fois
+
+    def test_entries_sans_obs_id(self, tmp_path):
+        """Les observations du portail n'ont pas d'identifiant propre."""
+        from vigiechiro_api import entries_from_donnees
+        e = entries_from_donnees([{"_id": "d1", "titre": "f.wav", "observations": [
+            {"temps_debut": 1.0, "temps_fin": 2.0, "tadarida_taxon": "Pippip"}]}])
+        assert "obs_id" not in e[0]
