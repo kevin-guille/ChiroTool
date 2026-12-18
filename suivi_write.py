@@ -5,12 +5,17 @@ Garanties :
 
   1. **Jamais d'écriture sur un fichier ouvert dans Excel** : on détecte le
      fichier verrou ``~$<nom>.xlsx`` avant toute action.
-  2. **Backup automatique** horodaté dans ``_backups/`` avant chaque écriture,
-     rotation des N derniers (défaut 20).
-  3. **Écriture atomique** : on écrit dans un .tmp puis ``.replace()``.
+  2. **Backup automatique** horodaté (à la microseconde) dans ``_backups/``
+     avant chaque écriture, rotation des N derniers (défaut 20).
+  3. **Écriture atomique** : on écrit dans un .tmp au nom unique puis
+     ``.replace()``. Un verrou de processus sérialise les écritures
+     (chargement, écriture, remplacement) : deux nuits traitées en même
+     temps ne corrompent plus le classeur.
   4. **Préserve la structure** : openpyxl conserve formules et mise en forme.
      Une validation de donnée (Data Validation) complexe peut être perdue
-     dans l'écriture, c'est pour ça qu'on garde les backups.
+     dans l'écriture, c'est pour ça qu'on garde les backups. Une formule
+     dans « N° Série » ou « N° Micro » (``VLOOKUP`` vers Feuil2) n'est
+     jamais remplacée par une valeur.
   5. **Idempotent** : si la ligne recherchée existe et a déjà la valeur
      demandée, aucune écriture.
 
@@ -29,8 +34,11 @@ Usage CLI (démonstration / dépannage) :
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
+import threading
+import uuid
 import warnings
 from dataclasses import dataclass
 from datetime import datetime
@@ -53,6 +61,16 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
 import openpyxl
 
 from suivi import HEADER_MAP, _normalize_passage, _normalize_site_tadarida
+
+
+# Une écriture à la fois dans ce processus : un lot Préparer et un
+# Nettoyer sur une autre nuit chargeaient puis remplaçaient le même
+# classeur en même temps (relecture ``zlib.error``, mises à jour perdues).
+_WRITE_LOCK = threading.RLock()
+
+# Colonnes souvent calculées par ``VLOOKUP`` vers Feuil2 : une formule
+# présente reste en place (la remplacer figeait une valeur à la main).
+_FORMULA_KEPT = frozenset({"n_serie", "n_micro"})
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +191,9 @@ class SuiviWriter:
 
     def _backup(self) -> Path:
         self.backup_dir.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        # Microsecondes : deux écritures dans la même seconde ne partagent
+        # plus la même sauvegarde (la seconde écrasait la première).
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         dst = self.backup_dir / f"{self.path.stem}_backup_{ts}{self.path.suffix}"
         shutil.copy2(self.path, dst)
         self._rotate_backups()
@@ -201,8 +221,17 @@ class SuiviWriter:
         l'utilisateur.
         """
         import time
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        wb.save(str(tmp))
+        # Nom unique : deux écritures ne partagent plus le même .tmp.
+        tmp = self.path.with_name(
+            f"{self.path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            wb.save(str(tmp))
+        except BaseException:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         last_exc: Exception | None = None
         for attempt in range(3):
             try:
@@ -293,6 +322,7 @@ class SuiviWriter:
         *,
         create_if_missing: bool = False,
         backup: bool = True,
+        append_to: frozenset[str] | set[str] = frozenset(),
     ) -> dict:
         """
         Met à jour une ligne en place. ``updates`` est un dict
@@ -300,7 +330,22 @@ class SuiviWriter:
 
         Si ``create_if_missing`` et aucune ligne ne matche : une ligne est
         ajoutée à la fin, en remplissant à la fois la clé et les updates.
+
+        ``append_to`` : colonnes dont le texte s'ajoute à la suite de la
+        cellule (nouvelle ligne) au lieu de la remplacer. Une ligne déjà
+        présente n'est pas répétée.
+
+        Tout l'appel (chargement, écriture, remplacement) tient sous un
+        verrou de processus.
         """
+        with _WRITE_LOCK:
+            return self._update_row(key, updates,
+                                    create_if_missing=create_if_missing,
+                                    backup=backup, append_to=append_to)
+
+    def _update_row(self, key: RowKey, updates: dict[str, Any], *,
+                    create_if_missing: bool, backup: bool,
+                    append_to) -> dict:
         check_not_locked(self.path)
 
         # vérif que les colonnes demandées existent
@@ -340,9 +385,21 @@ class SuiviWriter:
 
             # Appliquer les updates (seulement ceux qui changent)
             changed: list[str] = []
+            kept_formulas: list[str] = []
             for logical, new_val in updates.items():
                 col = self._header_to_col[logical]
                 cell = ws.cell(row=row_idx, column=col + 1)
+                if logical in _FORMULA_KEPT and cell.data_type == "f":
+                    kept_formulas.append(logical)
+                    continue
+                if logical in append_to and new_val is not None:
+                    old = _cell_to_native(cell.value)
+                    if old is not None:
+                        old_s = str(old)
+                        lines = [ln.strip() for ln in old_s.splitlines()]
+                        if str(new_val).strip() in lines:
+                            continue
+                        new_val = f"{old_s.rstrip()}\n{new_val}"
                 if _equal(cell.value, new_val):
                     continue
                 cell.value = new_val
@@ -356,6 +413,7 @@ class SuiviWriter:
                     "changed": [],
                     "created": False,
                     "backup": None,
+                    "kept_formulas": kept_formulas,
                 }
 
             backup_path = str(self._backup()) if backup else None
@@ -367,6 +425,7 @@ class SuiviWriter:
                 "changed": changed,
                 "created": created,
                 "backup": backup_path,
+                "kept_formulas": kept_formulas,
             }
         finally:
             wb.close()
@@ -386,6 +445,9 @@ class SuiviWriter:
         return self.update_row(key, {col: bool(done)}, **kw)
 
     def set_state(self, key: RowKey, etat: str | None, commentaire: str | None = None, **kw) -> dict:
+        """Écrit l'état. Le commentaire s'ajoute à la suite de celui de la
+        cellule (une ligne par écriture) : la note saisie dans le Suivi
+        reste."""
         updates: dict[str, Any] = {}
         if etat is not None:
             updates["etat"] = etat
@@ -393,6 +455,7 @@ class SuiviWriter:
             updates["commentaires"] = commentaire
         if not updates:
             return {"action": "noop", "changed": []}
+        kw.setdefault("append_to", frozenset({"commentaires"}))
         return self.update_row(key, updates, **kw)
 
 

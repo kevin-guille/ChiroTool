@@ -401,6 +401,19 @@ class Suivi:
                     serie_micro=_to_str(row[4]) if len(row) > 4 else None,
                 )
 
+        # « N° Série » et « N° Micro » sont des VLOOKUP vers Feuil2. Après une
+        # écriture par openpyxl, la valeur calculée n'est plus en cache : relues
+        # ici, elles valent None et l'auto-résolution par série échouait. On
+        # reprend alors la table Feuil2 par n° d'enregistreur.
+        for r in self.rows:
+            enr = self.enregistreurs.get(r.n_enregistreur)
+            if enr is None:
+                continue
+            if r.n_serie is None:
+                r.n_serie = enr.serie_enr
+            if r.n_micro is None:
+                r.n_micro = enr.serie_micro
+
     # -- API ----------------------------------------------------------------
 
     def contrats(self) -> list[str]:

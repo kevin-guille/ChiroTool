@@ -1845,7 +1845,9 @@ def run_phase_cleanup(
         f"({mb:.0f} MB libérés)"
     ) if ran else ""
 
-    # 5.b : écriture dans le Suivi du récap cleanup (visibilité contrat)
+    # 5.b : écriture dans le Suivi du récap cleanup (visibilité contrat).
+    # Seulement si la suppression a eu lieu : une nuit déjà nettoyée
+    # n'ajoute plus « 0 gardés, 0 supprimés » au Suivi.
     if ran and meta:
         try:
             from suivi import _default_path
