@@ -1,4 +1,4 @@
-# ChiroTool — fichiers à ne pas versionner
+# ChiroTool : fichiers à ne pas versionner
 
 # Build PyInstaller
 build/
@@ -19,11 +19,8 @@ rust_ext/target/
 rust_ext/*.so
 rust_ext/*.pyd
 
-# Jeux de test locaux : données d'utilisateurs (WAV, CSV, journaux), jamais publiés
+# Jeux de test locaux : données d'utilisateurs, jamais publiées
 samples/
-
-# Consignes internes des agents (locales, jamais publiées)
-AGENTS.md
 
 # Données utilisateur / test (jamais versionnées)
 test_output/
@@ -55,17 +52,9 @@ desktop.ini
 # Build distribuable
 *.exe
 # On ignore les specs auto-générées parasites, mais on VERSIONNE la recette
-# de build officielle (ChiroTool.spec) — nécessaire pour un build reproductible.
+# de build officielle (ChiroTool.spec), nécessaire pour un build reproductible.
 *.spec
 !ChiroTool.spec
-
-# Publication : outils d'anonymisation des captures
-# (contiennent des fragments de noms de clients réels — NE PAS publier)
-docs/captures/anonymize.py
-docs/captures/do_anonymize.py
-docs/captures/*.orig.png
-docs/captures/*.heic
-docs/captures/*.heif
 
 # Logs
 *.log
@@ -76,21 +65,3 @@ docs/_preview*.png
 docs/_p1*.png
 docs/_chk.png
 docs/_v.png
-
-# Rapports d'audit/revue (locaux, jamais publies)
-*REVIEW*.md
-*AUDIT*.md
-GROK*.md
-
-# Notes internes de communication / promotion (locales, jamais publiees)
-docs/*promo*.md
-docs/MESSAGE_*.md
-docs/MESSAGE_BENJAMIN*.md
-docs/*-notes.md
-docs/post-reseaux.md
-
-# Rushes video (lourds, donnees reelles a l ecran, jamais publies)
-docs/Videos/
-
-# Captures brutes avant anonymisation (donnees reelles, jamais publiees)
-docs/_captures_raw/
