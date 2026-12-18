@@ -643,3 +643,56 @@ class TestMassDeleteGuardBoundary:
         assert out["errors"]
         assert out["n_deleted"] == 0
         assert len(list((night / "Data_k").glob("*.wav"))) == 6
+
+
+# =========================================================================
+# S5 : participation FINI sans aucun contact (analyse en échec côté portail)
+# =========================================================================
+
+class TestTableurWithoutAnyContact:
+    """Le portail lance Tadarida derrière ``| tee`` : un échec d'analyse
+    peut finir FINI, chaque WAV non analysé sortant sans observation. Un
+    tableur sans aucun contact ne doit pas faire supprimer la nuit."""
+
+    def _night(self, tmp_path, rows):
+        night = tmp_path / "Contrat" / NIGHT
+        names = [te_name(i) for i in range(3)]
+        touch_wavs(night / "Data_k", names)
+        write_obs(night, rows(names))
+        return night, names
+
+    def _assert_refused(self, night, names, out):
+        assert out["errors"]
+        msg = " ".join(out["errors"]).lower()
+        assert "aucun contact" in msg
+        assert "portail" in msg
+        assert out.get("n_deleted", 0) == 0
+        for n in names:
+            assert (night / "Data_k" / n).is_file()
+        assert not (night / "_stats_before_cleanup.json").exists()
+        assert not list(night.glob("*_cleanup.xlsx"))
+
+    def test_header_only_tableur_is_refused_even_with_mass_delete(self, tmp_path):
+        night, names = self._night(tmp_path, lambda names: [])
+        out = clean(night, allow_mass_delete=True)
+        self._assert_refused(night, names, out)
+
+    def test_rows_without_taxon_are_refused_even_with_mass_delete(self, tmp_path):
+        night, names = self._night(
+            tmp_path, lambda names: [(n, "", None) for n in names[:2]])
+        out = clean(night, allow_mass_delete=True, unknown_action="delete")
+        self._assert_refused(night, names, out)
+
+    def test_refused_in_simulation(self, tmp_path):
+        night, names = self._night(tmp_path, lambda names: [])
+        out = clean(night, dry_run=True)
+        assert out["errors"]
+        assert "aucun contact" in " ".join(out["errors"]).lower()
+
+    def test_noise_only_tableur_is_still_a_contact(self, tmp_path):
+        """Au moins un contact (même du bruit) : comportement inchangé."""
+        night, names = self._night(
+            tmp_path, lambda names: [(n, "noise", 0.9) for n in names])
+        out = clean(night, allow_mass_delete=True)
+        assert not out["errors"], out["errors"]
+        assert out["n_deleted"] == 3

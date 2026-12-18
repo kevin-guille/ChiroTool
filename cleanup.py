@@ -18,7 +18,8 @@ taxonomique**, et :
   4. enregistre l'action ``cleanup`` dans le manifest
 
 Refus si aucun WAV du dossier visé n'apparaît dans le tableur (miroir
-introuvable, tableur d'une autre nuit) : rien n'est écrit ni supprimé.
+introuvable, tableur d'une autre nuit), ou si le tableur ne contient aucun
+contact (analyse en échec côté portail) : rien n'est écrit ni supprimé.
 
 Règle de décision par WAV (demande utilisateur) :
   → un WAV est CONSERVÉ dès lors qu'**au moins un** de ses contacts est conservé.
@@ -281,8 +282,9 @@ def cleanup_session(
         d'exécuter la suppression si elle dépasse ``mass_delete_ratio``. Le
         xlsx annoté est quand même écrit pour que l'utilisateur puisse
         inspecter la décision avant de relancer avec le flag ``True``.
-      - Aucun WAV du dossier visé dans le tableur : refus, même avec
-        ``allow_mass_delete=True`` (et en simulation).
+      - Aucun WAV du dossier visé dans le tableur, ou aucun contact dans
+        le tableur : refus, même avec ``allow_mass_delete=True`` (et en
+        simulation).
     """
     session = session.resolve()
     out: dict = {
@@ -335,6 +337,7 @@ def cleanup_session(
     stats_contact = Counter()
     stats_group = Counter()
     prob_dist: dict[str, list[float]] = defaultdict(list)
+    n_with_taxon = 0     # lignes portant un taxon, tous groupes confondus
 
     for r in rows:
         # on copie la ligne pour y ajouter 3 colonnes
@@ -370,6 +373,8 @@ def cleanup_session(
         else:
             taxon = tadarida_taxon
             effective_proba = proba
+        if taxon is not None and str(taxon).strip():
+            n_with_taxon += 1
 
         group, decision, reason = decide_contact(
             taxon, effective_proba, thresholds, disabled, unknown_action
@@ -471,6 +476,20 @@ def cleanup_session(
         },
     }
     out["stats"] = stats
+
+    # GARDE-FOU : tableur sans aucun contact. Le portail peut finir une
+    # participation sans avoir analysé ses WAV (échec de Tadarida non
+    # remonté) : chaque WAV ressort sans observation, comme un silencieux.
+    # Refus, même avec allow_mass_delete, et rien n'est écrit.
+    if total_wav and not n_with_taxon:
+        out["errors"].append(
+            f"Nettoyage refusé : {obs_path.name} ne contient aucun contact "
+            f"(aucune ligne avec un taxon), alors que {data_k} contient "
+            f"{total_wav} WAV. L'analyse a probablement échoué côté portail : "
+            f"vérifie la participation sur le portail avant de supprimer. "
+            f"Rien n'a été supprimé."
+        )
+        return out
 
     # GARDE-FOU : aucun WAV du dossier visé n'apparaît dans le tableur. Les
     # noms ne correspondent pas (miroir TE×10 introuvable : on balaierait les
