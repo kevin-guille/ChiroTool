@@ -12,7 +12,7 @@ sous la clé ``auth-session-token``.
 Lecture :
   - ping / me, list_sites / get_site, list_protocoles
   - list_participations / get_participation (inclut l'état de traitement)
-  - download_file (/fichiers/<id>/acces), iter_donnees (observations Tadarida)
+  - iter_donnees (observations Tadarida)
   - iter_taxons (référentiel des taxons acceptés à l'envoi)
 
 Écriture :
@@ -342,15 +342,6 @@ class Site:
             date_creation=_parse_dt(d.get("_created") or d.get("date_creation")),
             raw=d,
         )
-
-    def point_coordinates(self, point_name: str) -> tuple[float, float] | None:
-        """Retourne (lat, lon) du point `point_name` (ex 'Z1') s'il existe."""
-        for loc in self.localites:
-            if loc.get("nom") == point_name:
-                for g in (loc.get("geometries") or {}).get("geometries", []):
-                    if g.get("type") == "Point" and len(g.get("coordinates", [])) >= 2:
-                        return float(g["coordinates"][0]), float(g["coordinates"][1])
-        return None
 
 
 @dataclass
@@ -687,33 +678,6 @@ def save_observation_sidecar(xlsx_path, entries, sync) -> Path:
 # Client
 # ---------------------------------------------------------------------------
 
-def fichiers_listing_page_done(
-    *,
-    n_page_items: int,
-    n_names_so_far: int,
-    meta_total,
-    page_size: int = 99,
-) -> bool:
-    """True s'il ne faut plus demander la page suivante du listing /fichiers.
-
-    Pure / testable. Ne s'arrête PAS quand ``total`` est 0 ou absent (sinon
-    une seule page ~99 fichiers → faux manquants en repair).
-
-    ``page_size`` doit rester **< 100** (plafond backend Eve).
-    """
-    if n_page_items <= 0:
-        return True
-    try:
-        total_i = int(meta_total) if meta_total is not None else 0
-    except (TypeError, ValueError):
-        total_i = 0
-    if total_i > 0 and n_names_so_far >= total_i:
-        return True
-    if n_page_items < page_size:
-        return True
-    return False
-
-
 class VigieChiroClient:
     """Client Vigie-Chiro. Lève les exceptions typées ci-dessus en cas d'erreur.
 
@@ -893,29 +857,19 @@ class VigieChiroClient:
         Retourne les informations de l'utilisateur courant (mis en cache : le
         profil ne change pas pendant la vie du client, et certains flux comme
         resolve_carre l'appellent à répétition).
-        Tente plusieurs chemins possibles (l'API n'expose pas toujours /moi).
         """
         cached = getattr(self, "_me_cache", None)
         if cached is not None:
             return cached
-        errs: list[str] = []
-        # Seulement des routes qui désignent l'utilisateur du jeton. L'ancien
-        # repli sur /utilisateurs prenait le premier utilisateur d'une liste :
-        # le contrôle « participation d'un autre compte » pouvait alors se
-        # tromper et créer une participation en double.
-        for path in ("/moi", "/utilisateurs/moi"):
-            try:
-                data = self._request("GET", path)
-            except NotFoundError as e:
-                errs.append(str(e))
-                continue
-            if isinstance(data, dict) and (data.get("_id") or "email" in data):
-                self._me_cache = data
-                return data
-        raise ApiError(
-            "aucune route 'moi' connue n'a répondu.\n"
-            "Routes essayées : " + ", ".join(errs)
-        )
+        # /moi désigne l'utilisateur du jeton. Jamais de repli sur une liste
+        # d'utilisateurs : le contrôle « participation d'un autre compte »
+        # pourrait se tromper et créer une participation en double.
+        data = self._request("GET", "/moi")
+        if not (isinstance(data, dict) and (data.get("_id") or "email" in data)):
+            raise ApiError(
+                f"réponse inattendue pour /moi ({type(data).__name__})")
+        self._me_cache = data
+        return data
 
     def ping(self) -> bool:
         """Test rapide : True si token valide, False sinon (lève seulement sur erreur réseau).
@@ -976,9 +930,6 @@ class VigieChiroClient:
 
     def list_sites(self, page_size: int = 50, mine_only: bool = False) -> list[Site]:
         return [Site.from_api(d) for d in self.iter_sites(page_size=page_size, mine_only=mine_only)]
-
-    def list_my_sites(self) -> list[Site]:
-        return self.list_sites(mine_only=True)
 
     def get_site(self, site_id: str) -> Site:
         d = self._request("GET", f"/sites/{site_id}")
@@ -1384,9 +1335,6 @@ class VigieChiroClient:
     def list_participations(self, page_size: int = 50, mine_only: bool = False) -> list[Participation]:
         return [Participation.from_api(d) for d in self.iter_participations(page_size=page_size, mine_only=mine_only)]
 
-    def list_my_participations(self) -> list[Participation]:
-        return self.list_participations(mine_only=True)
-
     def get_participation(self, participation_id: str) -> Participation:
         d = self._request("GET", f"/participations/{participation_id}")
         return Participation.from_api(d)
@@ -1648,130 +1596,32 @@ class VigieChiroClient:
 
     # -- fichiers (download) -----------------------------------------------
 
-    def get_file_url(self, file_id: str) -> str:
-        """Retourne l'URL S3 signée pour télécharger le fichier."""
-        d = self._request("GET", f"/fichiers/{file_id}/acces",
-                          )  # « redirection=false » est lu comme vrai côté serveur
-        if isinstance(d, dict) and "s3_signed_url" in d:
-            return d["s3_signed_url"]
-        raise ApiError(f"réponse inattendue pour /fichiers/{file_id}/acces : {d!r}")
-
     def list_participation_files(self, participation_id: str,
                                  progress=None) -> list[str]:
         """Retourne la liste des **noms** (``titre``) des fichiers WAV déjà
         uploadés pour une participation donnée.
 
         Permet la reprise d'upload : si un batch a été interrompu (PC éteint,
-        crash, fermeture forcée), un nouvel "Upload + Tadarida" relancé sur la
-        même session détecte ces fichiers et ne renvoie que les manquants.
+        crash, fermeture forcée), un nouvel Upload relancé sur la même nuit
+        détecte ces fichiers et ne renvoie que les manquants.
 
-        Stratégie :
-          1. ``GET /fichiers?where={"lien_participation":"<id>"}`` — paginé
-             avec ``max_results=99`` (**jamais ≥ 100** : le backend Eve refuse).
-          2. Si ce champ n'est pas le bon, essai ``participation``.
-          3. Fallback : titres via ``/participations/<id>/donnees`` (mêmes
-             noms de fichiers que le tableur d'observations).
-          4. Si vraiment rien → ``[]`` (reprise = re-upload complet).
+        Une seule route : ``GET /participations/<id>/pieces_jointes?wav=true``
+        (le portail n'a pas de liste ``GET /fichiers``). Participation
+        introuvable (404) : ``[]``, reprise = envoi complet.
 
-        Lève ``NetworkError`` / ``TokenExpiredError`` (pas d'avalement silencieux
-        en liste vide) pour que le repair puisse marquer ``listing_ok=False``.
+        Lève ``NetworkError`` / ``TokenExpiredError`` et tout autre refus (pas
+        d'avalement silencieux en liste vide) pour que le repair puisse
+        marquer ``listing_ok=False``.
         """
-        import json
-        # Le backend refuse max_results >= 100 (voir iter_donnees).
-        page_size = 99
-        last_api_error: Exception | None = None
-
-        # 0. Route du backend qui liste les WAV liés à la participation,
-        # AVANT l'analyse Tadarida (``/donnees`` n'existe qu'après).
-        # ``GET /fichiers`` n'est pas une route de liste côté serveur.
         try:
             return self._list_wav_titles_via_pieces_jointes(
-                participation_id, progress=progress, page_size=page_size)
-        except TokenExpiredError:
-            raise
-        except NetworkError:
-            raise
+                participation_id, progress=progress, page_size=99)
+        except NotFoundError:
+            return []
         except ApiError as e:
-            # Seule une route absente (404, 405 : serveur plus ancien) passe
-            # à l'ancienne chaîne, lente et qui rend des titres sans
-            # « .wav ». Un refus ou une panne remonte tel quel.
-            if not (isinstance(e, NotFoundError)
-                    or str(e).startswith("HTTP 405")):
-                raise
-            last_api_error = e
-
-        for where_field in ("lien_participation", "participation"):
-            try:
-                page = 1
-                names: list[str] = []
-                while page <= 500:
-                    if progress is not None:
-                        try:
-                            progress(len(names), 0, f"portail, page {page}")
-                        except Exception:
-                            pass
-                    params = {
-                        "where": json.dumps({where_field: participation_id}),
-                        "max_results": page_size, "page": page,
-                    }
-                    resp = self._request("GET", "/fichiers", params=params,
-                                          source="background")
-                    items = (resp or {}).get("_items") or []
-                    if not items:
-                        break
-                    for it in items:
-                        name = it.get("titre") or it.get("nom") \
-                            or it.get("filename")
-                        if name:
-                            names.append(str(name))
-                    meta = (resp or {}).get("_meta") or {}
-                    if progress is not None:
-                        try:
-                            total_meta = int(meta.get("total") or 0)
-                            progress(len(names), total_meta or len(names),
-                                     f"portail, page {page}")
-                        except Exception:
-                            pass
-                    if fichiers_listing_page_done(
-                            n_page_items=len(items),
-                            n_names_so_far=len(names),
-                            meta_total=meta.get("total"),
-                            page_size=page_size,
-                    ):
-                        break
-                    page += 1
-                if names:
-                    return names
-                # Champ accepté mais 0 fichier → ne pas essayer d'autres
-                # noms de champs (évite un double parcours vide).
-                # On tentera le fallback donnees ci-dessous.
-                break
-            except TokenExpiredError:
-                raise
-            except NetworkError:
-                raise
-            except ApiError as e:
-                # Schéma / filtre invalide → essayer le champ suivant
-                last_api_error = e
-                continue
-
-        # Fallback robuste : les « données » portent le titre WAV et sont
-        # listables même si le filtre /fichiers échoue.
-        try:
-            names_d = self._list_file_titles_via_donnees(participation_id)
-            if names_d:
-                return names_d
-        except TokenExpiredError:
+            if str(e).startswith("HTTP 405"):
+                return []
             raise
-        except NetworkError:
-            raise
-        except Exception:
-            pass
-
-        # Vraiment 0 fichier (ou listing inaccessible) — [] pour la reprise
-        # d'upload complète. last_api_error conservé pour debug éventuel.
-        _ = last_api_error
-        return []
 
     def _list_wav_titles_via_pieces_jointes(self, participation_id: str, *,
                                             progress=None,
@@ -1809,17 +1659,6 @@ class VigieChiroClient:
             if total and page * page_size >= int(total):
                 break
             page += 1
-        return names
-
-    def _list_file_titles_via_donnees(self, participation_id: str) -> list[str]:
-        """Titres WAV via ``/participations/<id>/donnees`` (fallback listing)."""
-        names: list[str] = []
-        seen: set[str] = set()
-        for d in self.iter_donnees(participation_id):
-            titre = d.get("titre") or d.get("nom") or ""
-            if titre and titre not in seen:
-                seen.add(str(titre))
-                names.append(str(titre))
         return names
 
     # -- WRITE : modification de sites -------------------------------------
@@ -2382,30 +2221,6 @@ class VigieChiroClient:
             f"traitement toujours pas terminé après {max_wait}s "
             f"(dernier état : {etat!r})"
         )
-
-    def download_file(self, file_id: str, dst: Path, chunk_size: int = 1 << 16) -> Path:
-        """Télécharge un fichier via l'URL signée, streaming sur disque."""
-        url = self.get_file_url(file_id)
-        dst = Path(dst)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dst.with_suffix(dst.suffix + ".part")
-        try:
-            with requests.get(url, stream=True, timeout=self.timeout) as r:
-                r.raise_for_status()
-                with tmp.open("wb") as f:
-                    for chunk in r.iter_content(chunk_size):
-                        if chunk:
-                            f.write(chunk)
-            tmp.replace(dst)
-        except requests.RequestException as e:
-            if tmp.exists():
-                tmp.unlink(missing_ok=True)
-            # « from None » : la trace ne recopie pas l'exception d'origine
-            # (et son URL signée).
-            raise NetworkError(
-                f"échec téléchargement {file_id} : {_s3_error_text(e, url)}"
-            ) from None
-        return dst
 
 
 # ---------------------------------------------------------------------------

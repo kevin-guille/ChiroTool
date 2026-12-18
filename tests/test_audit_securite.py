@@ -308,17 +308,6 @@ class TestUrlS3DansLesErreurs:
         _no_secret(str(ei.value))
         assert "ConnectionError" in str(ei.value)
 
-    def test_telechargement_coupe(self, tmp_path, monkeypatch):
-        import traceback
-        import vigiechiro_api
-        from vigiechiro_api import NetworkError, VigieChiroClient
-        c = VigieChiroClient("A" * 32)
-        c.get_file_url = lambda file_id: SIGNED
-        monkeypatch.setattr(vigiechiro_api.requests, "get", self._boom)
-        with pytest.raises(NetworkError) as ei:
-            c.download_file(OID, tmp_path / "a.wav")
-        _no_secret("".join(traceback.format_exception(ei.value)))
-
 
 # ---------------------------------------------------------------------------
 # B2 : extension Rust embarquée = extension du lib.rs actuel

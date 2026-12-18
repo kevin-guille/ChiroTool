@@ -3715,35 +3715,6 @@ class TestFolderRenameNonFatal:
 # repair — diagnostic / alignement d'état (une nuit)
 # =========================================================================
 
-class TestFichiersListingPagination:
-    def test_stop_on_empty_page(self):
-        from vigiechiro_api import fichiers_listing_page_done
-        assert fichiers_listing_page_done(
-            n_page_items=0, n_names_so_far=0, meta_total=None) is True
-
-    def test_continue_when_total_missing_and_full_page(self):
-        """Régression : total=0/absent ne doit PAS couper après page 1."""
-        from vigiechiro_api import fichiers_listing_page_done
-        assert fichiers_listing_page_done(
-            n_page_items=99, n_names_so_far=99, meta_total=0,
-            page_size=99) is False
-        assert fichiers_listing_page_done(
-            n_page_items=99, n_names_so_far=99, meta_total=None,
-            page_size=99) is False
-
-    def test_stop_when_total_reached(self):
-        from vigiechiro_api import fichiers_listing_page_done
-        assert fichiers_listing_page_done(
-            n_page_items=50, n_names_so_far=250, meta_total=250,
-            page_size=99) is True
-
-    def test_stop_on_short_page(self):
-        from vigiechiro_api import fichiers_listing_page_done
-        assert fichiers_listing_page_done(
-            n_page_items=37, n_names_so_far=137, meta_total=None,
-            page_size=99) is True
-
-
 class TestRepairCoveragePure:
     """Helpers purs : compute_coverage + suggest_actions."""
 
@@ -8167,18 +8138,19 @@ class TestLot6Api:
         assert seen[0][1]["wav"] == "true"
         assert len(seen) == 1
 
-    def test_upload_listing_falls_back_on_old_servers(self):
+    def test_upload_listing_unknown_participation_is_empty(self):
+        """Le portail n'a pas de liste GET /fichiers : une participation
+        introuvable donne une liste vide, en une seule requête."""
         from vigiechiro_api import NotFoundError, VigieChiroClient
         c = VigieChiroClient("A" * 32)
+        paths = []
 
         def req(method, path, **kw):
-            if path.endswith("/pieces_jointes"):
-                raise NotFoundError(path)
-            if path == "/fichiers":
-                return {"_items": [{"titre": "c.wav"}], "_meta": {"total": 1}}
-            return {"_items": []}
+            paths.append(path)
+            raise NotFoundError(path)
         c._request = req
-        assert c.list_participation_files("p1") == ["c.wav"]
+        assert c.list_participation_files("p1") == []
+        assert paths == ["/participations/p1/pieces_jointes"]
 
     def test_attachment_listing_network_error_is_raised(self):
         from vigiechiro_api import NetworkError, VigieChiroClient
