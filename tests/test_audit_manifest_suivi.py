@@ -229,11 +229,12 @@ class TestManifestIllisible:
         sess = _night_with_broken_manifest(tmp_path)
         monkeypatch.setattr(
             "cleanup.cleanup_session",
-            lambda **k: {"errors": [], "warnings": [],
+            lambda **k: {"errors": [], "warnings": [], "n_deleted": 0,
                          "stats": {"files": {"planned_kept": 1}}})
         monkeypatch.setattr(
             pipeline, "verify_cleanup",
-            lambda s: VerifyResult(verdict="PASS", phase="cleanup"))
+            lambda s, wav_dir=None: VerifyResult(verdict="PASS",
+                                                 phase="cleanup"))
         out = pipeline.run_phase_cleanup(
             sess, {"chiros": 0.5}, set(), "keep", "keep",
             dry_run=False, force=False)
@@ -557,12 +558,14 @@ class TestSuiviCommentaire:
         sess.mkdir()
         monkeypatch.setattr(
             "cleanup.cleanup_session",
-            lambda **k: {"errors": [], "warnings": [], "stats": {"files": {
-                "planned_kept": 3, "planned_deleted": 5,
-                "bytes_to_delete": 5 * 1024 * 1024}}})
+            lambda **k: {"errors": [], "warnings": [], "n_deleted": 5,
+                         "stats": {"files": {
+                             "planned_kept": 3, "planned_deleted": 5,
+                             "bytes_to_delete": 5 * 1024 * 1024}}})
         monkeypatch.setattr(
             pipeline, "verify_cleanup",
-            lambda s: VerifyResult(verdict="PASS", phase="cleanup"))
+            lambda s, wav_dir=None: VerifyResult(verdict="PASS",
+                                                 phase="cleanup"))
         out = pipeline.run_phase_cleanup(
             **self._cleanup_kwargs(sess, self._suivi_meta()))
         assert out.get("suivi_updated") is True, out
@@ -586,7 +589,8 @@ class TestSuiviCommentaire:
                 "déjà nettoyé (cf manifest). Utilise --force pour relancer."]})
         monkeypatch.setattr(
             pipeline, "verify_cleanup",
-            lambda s: VerifyResult(verdict="PASS", phase="cleanup"))
+            lambda s, wav_dir=None: VerifyResult(verdict="PASS",
+                                                 phase="cleanup"))
         out = pipeline.run_phase_cleanup(
             **self._cleanup_kwargs(sess, self._suivi_meta()))
         assert not out.get("suivi_updated")
