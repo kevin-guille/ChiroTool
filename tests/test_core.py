@@ -7918,7 +7918,7 @@ class TestEndToEndFindings:
                                                       monkeypatch):
         """Parcours habituel : scan de la nuit brute (ligne sans carré ni
         point), commentaire, Préparer (vrai renommage), nouveau scan."""
-        monkeypatch.setenv("CHIROTOOL_NO_RUST", "1")
+        monkeypatch.setattr("te10.RUST_ENGINE", False)
         from chiro_core import analyze_session
         from pipeline import run_phase_prep
         from registry import Registry
@@ -7930,6 +7930,8 @@ class TestEndToEndFindings:
             r.update_fields("Nuit_brute", {"commentaires": "batterie faible"})
             res = run_phase_prep(raw, _lot1_meta("Z5"), dry_run=False,
                                  force=False)
+            te_step = next(s for s in res["steps"] if s["step"] == "te10")
+            assert te_step["engine"] == "python"
             new_path = Path(res["final_session_path"])
             assert new_path.name != "Nuit_brute"
             fed = r.feed_from_scan([analyze_session(new_path)])
@@ -7954,7 +7956,7 @@ class TestEndToEndFindings:
         assert any("illisible" in n for n in report["notes"])
 
     def test_prep_window_shows_a_summary(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("CHIROTOOL_NO_RUST", "1")
+        monkeypatch.setattr("te10.RUST_ENGINE", False)
         from gui_runner import run_prep
         raw = tmp_path / "camp" / "nuit"
         _real_wav(raw / "2MU08016_20260624_213000.wav")
@@ -8568,7 +8570,7 @@ class TestReview3:
     def test_generic_raw_name_of_another_night_is_not_taken(
             self, tmp_path, monkeypatch):
         import shutil
-        monkeypatch.setenv("CHIROTOOL_NO_RUST", "1")
+        monkeypatch.setattr("te10.RUST_ENGINE", False)
         from chiro_core import analyze_session
         from pipeline import run_phase_prep
         from registry import Registry
@@ -8583,6 +8585,8 @@ class TestReview3:
             _real_wav(mine / "2MU08016_20260624_213000.wav")
             res = run_phase_prep(mine, _lot1_meta("Z5"), dry_run=False,
                                  force=False)
+            te_step = next(s for s in res["steps"] if s["step"] == "te10")
+            assert te_step["engine"] == "python"
             new_path = Path(res["final_session_path"])
             fed = r.feed_from_scan([analyze_session(new_path)])
             assert fed["moved"] == 0
