@@ -1,7 +1,7 @@
 # Contribuer à ChiroTool
 
 Merci de l'intérêt que vous portez au projet ! ChiroTool est développé sur du
-temps personnel et maintenu à temps partiel — les retours de terrain sont
+temps personnel et maintenu à temps partiel. Les retours de terrain sont
 précieux et toute aide est bienvenue.
 
 ## Formulation
@@ -21,7 +21,7 @@ décrivant :
 - votre version de ChiroTool (visible dans la page **À propos**) et de Windows ;
 - si possible, le fichier de log : `%APPDATA%\ChiroTool\chirotool.log`.
 
-## ⚠️ Confidentialité — à lire avant de poster
+## ⚠️ Confidentialité : à lire avant de poster
 
 - **Ne partagez jamais votre token Vigie-Chiro** (ni dans une issue, ni dans un
   log, ni dans une capture). C'est l'équivalent d'un mot de passe de votre compte.
@@ -56,7 +56,7 @@ sans eux.
 - Python 3.11+, lignes ~88-100 colonnes, docstrings en français.
 - La **logique pure** (parsing, nommage, règles) ne doit pas dépendre de l'UI,
   pour rester testable seule.
-- Pas de données réelles (WAV, xlsx, registre, token) dans les commits — voir
+- Pas de données réelles (WAV, xlsx, registre, token) dans les commits : voir
   le `.gitignore`.
 
 ## Environnement de développement
@@ -72,5 +72,5 @@ tout fonctionne en Python pur.
 
 ---
 
-Encore merci 🦇 — chaque retour aide à fiabiliser l'outil pour toute la
+Encore merci 🦇 : chaque retour aide à fiabiliser l'outil pour toute la
 communauté chiro.

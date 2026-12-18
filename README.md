@@ -80,7 +80,7 @@ Note : [`docs/RELEASE_v0.8.6.md`](docs/RELEASE_v0.8.6.md).
 La **v0.8.5** (2026-10-26, Latest avant la 0.8.6,
 [tag v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5),
 SHA-256 `8759593FA5C0A6FA95CEE4A67C0FC68D84B93E6570673264A73C198079EC9502`)
-est la release stable. L'exe sur la release a été remplacé le 2026-10-27
+a été la release stable jusqu'à la 0.8.6. L'exe sur la release a été remplacé le 2026-10-27
 (même numéro). Un fichier téléchargé la veille n'a pas ce SHA.
 Les builds 0.8.3 et 0.8.4 ne sont pas publiés :
 cette note reprend leur contenu.
@@ -105,7 +105,7 @@ schéma), fichier Suivi, WAV, tableurs et participations déjà créées
 ne sont pas migrés ni renvoyés. Un envoi coupé se reprend avec Upload.
 La pastille verte reste lue sur le dossier de la nuit.
 
-Note : [`docs/RELEASE_v0.8.5.md`](docs/RELEASE_v0.8.5.md).
+Note : [release v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5).
 
 La **pré-release v0.8.2** (2026-09-24,
 [tag v0.8.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.2),
@@ -120,7 +120,7 @@ reste l'exe publié précédent.
 | 📈 | **Activité** | Si les espèces cochées ne sont pas dans la nuit affichée, les plus présentes de cette nuit sont cochées. La case s'appelle « Interprétation _Vu » ([#12](https://github.com/kevin-guille/ChiroTool/issues/12)) |
 | ▶ | **Batch Préparer** | Une nuit sans carré ou point est ignorée, pas comptée comme un succès. Une nuit déjà préparée n'est pas refaite |
 
-Note : [`docs/RELEASE_v0.8.2.md`](docs/RELEASE_v0.8.2.md).
+Note : [release v0.8.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.2).
 
 La **v0.8.1** (release GitHub du 2026-09-19, ancienne Latest,
 [tag v0.8.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.1),
@@ -159,10 +159,10 @@ La **v0.7** sépare Synthèse et CSV nuits, lit les noms Titley, et reprend
 
 **v0.7.2** : barre d’actions sur une ligne (glissement si écran étroit) ; une pose soir + matin = une nuit en
 Synthèse (plus de Nuit 1 / Nuit 2 à minuit). Note :
-[`docs/RELEASE_v0.7.2.md`](docs/RELEASE_v0.7.2.md).
+[release v0.7.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.7.2).
 
 **v0.7.1** : ouvrir le CSV dans le logiciel externe le copie à côté des WAV ; `_Vu`
-`Nuit_1_…` reconnus. [`docs/RELEASE_v0.7.1.md`](docs/RELEASE_v0.7.1.md).
+`Nuit_1_…` reconnus. [Release v0.7.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.7.1).
 
 ### v0.6 (rappel)
 
@@ -310,21 +310,10 @@ python vigiechiro_api.py save-token
 python vigiechiro_api.py save-token
 ```
 
-Autres options sûres :
-
-```powershell
-# Variable d'environnement (session courante)
-$env:VIGIECHIRO_TOKEN = "VOTRE_TOKEN"
-python vigiechiro_api.py save-token
-```
-
-```bash
-# Pipe (évite l'historique argv)
-echo VOTRE_TOKEN | python vigiechiro_api.py save-token
-```
-
-> ❌ Évitez `save-token VOTRE_TOKEN` en argument : le secret apparaît dans
-> l’historique du shell et la liste des processus. Ce mode est **déprécié**.
+> ❌ Ne tapez pas le token dans une commande. `save-token VOTRE_TOKEN`
+> (mode **déprécié**), `echo VOTRE_TOKEN | …` ou
+> `$env:VIGIECHIRO_TOKEN = "…"` le laissent dans l’historique du shell ;
+> en argument, il apparaît aussi dans la liste des processus.
 
 Le token est stocké via le **Gestionnaire d’identifiants Windows** (ou DPAPI en secours).
 
@@ -349,7 +338,6 @@ python rename.py <session> --auto                   # renommage
 python te10.py <session-ou-Data>                    # expansion temporelle
 python cleanup.py <session> --threshold-chiros 0.5  # nettoyage par seuils
 python pipeline.py <session> --advance --use-api    # pipeline complet (cloud)
-python registry.py scan <racine>                    # (re)peuple le registre
 python vigiechiro_api.py resolve-carre <lat> <lon>  # carré STOC (lecture)
 ```
 

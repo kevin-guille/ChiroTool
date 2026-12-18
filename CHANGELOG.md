@@ -417,7 +417,7 @@ L'exe publié précédent reste celui de la
 
 - Le tutoriel décrit l'exe 0.8.5. Le PDF est régénéré.
   `docs/sitemap.xml` date la page et le PDF au 2026-10-26.
-  Note : [`docs/RELEASE_v0.8.5.md`](docs/RELEASE_v0.8.5.md).
+  Note : [release v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5).
 - Réponses postées le 2026-10-26 sur les issues #12 à #19.
   Fermées : #12, #14, #15, #16, #17, #18, #19. #13 reste ouverte.
   #16 est fermée sans relancer la nuit du 12 août 2026.
@@ -467,7 +467,6 @@ L'exe publié précédent était celui de la
 - Le tutoriel décrit l'exe 0.8.4 (parcours et section
   « Nouveautés v0.8.4 »). Le PDF est régénéré.
   `docs/sitemap.xml` date la page et le PDF au 2026-10-22.
-  Note : [`docs/RELEASE_v0.8.4.md`](docs/RELEASE_v0.8.4.md).
 
 ## [0.8.3] - 2026-10-18
 
@@ -659,7 +658,6 @@ du suivi livrée ; fermeture de l'exe et historique live restent ouverts.
 
 - Release GitHub Latest [v0.8.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.1)
   (2026-09-19). SHA-256 `14C620BC40BC1E2DB9059653B6830E5B107A1726DCF0107DB3D16BD4123B19AE`.
-  Note : [`docs/RELEASE_v0.8.1.md`](docs/RELEASE_v0.8.1.md).
 
 ## [0.8.0] - 2026-09-06
 
@@ -752,7 +750,7 @@ Correctifs terrain après 0.7.0 / pre-release 0.7.1
 ### Documentation
 
 - SPEC D12 (règle de nuit, anti-patterns) ; tutoriel §8/§9/FAQ ; README ;
-  landing ; note [`docs/RELEASE_v0.7.2.md`](docs/RELEASE_v0.7.2.md).
+  landing ; note sur la [release v0.7.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.7.2).
 
 ## [0.7.1] - 2026-08-31
 
@@ -780,7 +778,7 @@ Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7)
 ### Documentation
 
 - Tutoriel §8 B + FAQ issue #7 ; landing / README / SPEC / CONTRIBUTING.
-- Note de pre-release [`docs/RELEASE_v0.7.1.md`](docs/RELEASE_v0.7.1.md)
+- Note de pre-release sur la [release v0.7.1](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.7.1)
   (SHA-256 de l'exe).
 
 ## [0.7.0] - 2026-08-30

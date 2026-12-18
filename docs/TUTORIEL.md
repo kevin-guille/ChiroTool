@@ -8,7 +8,7 @@
 
 ![Icône ChiroTool](captures/icon_256.png)
 
-**Version 0.8.5** · Tutoriel utilisateur. Release stable : [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5). Les 0.8.3 et 0.8.4 ne sont pas publiées. L'exe publié précédent est la [v0.8.2](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.2).
+**Version 0.8.6** · Tutoriel utilisateur. Release stable : [v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.6). L'exe publié précédent est la [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5).
 
 </div>
 
@@ -29,7 +29,7 @@
 11. [Travailler en équipe](#11--travailler-en-équipe)
 12. [Questions fréquentes & dépannage](#12--questions-fréquentes--dépannage)
 13. [Limites connues](#13--limites-connues)
-14. [Nouveautés v0.8 / v0.7](#14-nouveautes-v08-v07)
+14. [Nouveautés v0.8 / v0.7](#14--nouveautés-v08--v07)
 15. [Crédits & licence](#15--crédits--licence)
 
 ---
@@ -372,7 +372,7 @@ Dans cet assistant :
 > Si le point n'existe pas sur le portail, la carte se centre sur le carré
 > et le dit.
 >
-> Sur l’onglet Carte, **🔄 Recharger sites**, **Mes sites** ou **France**
+> Sur l’onglet Carte, **⟳ Recharger sites**, **📍 Mes sites** ou **🏠** (France entière)
 > quittent le FOCUS et montrent **tous** vos sites (vue d’ensemble).
 
 Cliquez sur **« Valider »**.
@@ -393,9 +393,9 @@ Une **barre de progression** vous indique l'avancement en temps réel.
 
 > 📸 **[Capture 08 · Fenêtre de progression avec la barre et l'ETA]**
 
-### Étape 3 : Upload + Tadarida
+### Étape 3 : Upload et analyse Tadarida
 
-Cliquez sur **« ▶ Upload + Tadarida »**.
+Cliquez sur **« ☁ Upload »**.
 
 Un **assistant de participation** s'ouvre tout de suite (le formulaire
 n'attend pas le scan des WAV). Il pré-remplit ce qu'il **sait réellement** :
@@ -436,7 +436,7 @@ ChiroTool enchaîne alors **trois phases automatiques** :
 3. **Téléchargement** : dès que c'est prêt, le tableur d'observations est récupéré
    automatiquement.
 
-> 💡 **Si vous avez fermé l'app** : il suffira de re-cliquer « Upload + Tadarida »
+> 💡 **Si vous avez fermé l'app** : il suffira de re-cliquer « ☁ Upload »
 > plus tard. ChiroTool détecte que la participation existe déjà, ne ré-uploade
 > rien d'inutile, et récupère directement le résultat.
 >
@@ -611,7 +611,7 @@ fermeture de cette fenêtre. Les nuits non cochées restent utilisables.
 Si une nuit n'a pas bougé parce que le carré ou le point manquait,
 **▶ Préparer** cette nuit **seule** (l'assistant peut les saisir), puis
 relancer le batch. Détail :
-[Nouveautés v0.8.5](#nouveautes-v085).
+[Nouveautés v0.8.5](#nouveautés-v085).
 
 ---
 
@@ -642,7 +642,7 @@ les envoie, suit l'analyse et archive. Deux usages restent **distincts** :
    - Utilisez les **raccourcis clavier** `O` / `P` / `S` pour indiquer votre
      niveau de confiance (pOssible / Probable / Sûr).
    - **Double-cliquez** (ou **Ouvrir le son**) pour écouter le WAV dans le
-     logiciel indiqué dans Préférences → Outils. C'est une écoute, pas une
+     logiciel indiqué dans Préférences → Outils externes. C'est une écoute, pas une
      validation.
 4. Vos validations sont sauvegardées dans un nouveau tableur suffixé de vos
    initiales (ex : `…_AB.xlsx`). Un bandeau **« ● modifications non
@@ -657,7 +657,7 @@ pont optionnel vers le logiciel externe. Ce ne sont pas deux étapes d'une même
 | Pour qui | Récapitulatif de campagne | Personnes qui utilisent le logiciel externe |
 | Rôle | Comptages et graphes ChiroTool | Préparer un CSV par nuit pour l'ouvrir dans le logiciel externe |
 
-### Règle de la nuit (ne plus la recasser)
+### Règle de la nuit
 
 Une **nuit d'enregistrement** va de **midi à midi**, pas de minuit à minuit.
 
@@ -1075,8 +1075,8 @@ site d’un autre observateur). Même effet via le bouton vert de la fiche point
 > Vigie-Chiro peut le supprimer) : vérifiez l'emplacement avant de confirmer.
 
 > 🔎 **Deux usages carte** :
-> - **📍 Voir sur la carte** (depuis une nuit) → zoom + pin rose sur ce point ;
-> - **🔄 Recharger sites** / **Mes sites** / **France** → tous vos sites,
+> - **📍 Carte** (depuis une nuit) → zoom + pin rose sur ce point ;
+> - **⟳ Recharger sites** / **📍 Mes sites** / **🏠** → tous vos sites,
 >   vue d’ensemble (sort du mode FOCUS).
 >
 > Utilisez la **recherche de lieu / commune** pour zoomer avant d’ajouter un
@@ -1211,7 +1211,7 @@ Le NTFS est fortement recommandé pour les campagnes de plus de quelques
 centaines de WAV. Sinon on peut croire à tort que le logiciel est trop lent.
 
 **« L'upload s'est interrompu (PC éteint, coupure réseau). »**
-La nuit s'affiche en orange ⏳ « à reprendre ». Re-cliquez **Upload + Tadarida** :
+La nuit s'affiche en orange ⏳ « à reprendre ». Re-cliquez **☁ Upload** :
 les fichiers manquants sont renvoyés, ceux **déjà enregistrés** (code 409) sont
 sautés, puis Tadarida peut partir. Si l'app affiche encore des échecs ou refuse
 de lancer l'analyse : **🔧 Vérifier / Réparer**. Si Tadarida sort **0 contact**
@@ -1226,7 +1226,7 @@ vérifie, puis vous laisse lancer l'analyse. Copiez le rapport dans une
 
 **« Je ne peux pas cliquer sur "Nettoyer". »**
 Le bouton est grisé tant que le tableur d'observations n'a pas été récupéré
-(étape Upload + Tadarida). C'est normal.
+(étape ☁ Upload). C'est normal.
 
 **« 📍 Carte ne trouve pas mon point. »**
 Le recentrage utilise d’abord les **GPS du manifest**, puis le point actif, puis
@@ -1235,7 +1235,7 @@ le cache API. Depuis l'exe 0.8.6, si le point n'est pas déjà sur la carte
 sur le portail et ajouté. Point absent du portail : la carte se centre sur le
 carré et le dit. Si rien n’est connu : message orange (plus de zoom France
 trompeur). Solution : une fois **🗺️ Choisir sur la carte…** ou create/reuse.
-Pour revoir **tous** les sites après un FOCUS : **🔄 Recharger sites**.
+Pour revoir **tous** les sites après un FOCUS : **⟳ Recharger sites**.
 
 **« Après un export USB, rien ne s'affiche (Excel présents) et Vérifier / Réparer dit *pas d'ID participation*. »**
 Le scan prenait `Data_k/` pour la session : le tableur, le Summary et le
@@ -1296,14 +1296,14 @@ Ce n'est plus le cas depuis la **v0.7.2**. Une pose 21 h → 6 h = **une**
 nuit (coupure à **midi**, pas à minuit). Le menu Nuit n'apparaît que s'il y
 a **deux soirs**. Si vous voyez encore deux nuits : des fichiers sont
 horodatés **après midi** le lendemain (deuxième soirée réelle, ou carte SD
-non formatée). Voir [§8, Règle de la nuit](#règle-de-la-nuit-ne-plus-la-recasser).
+non formatée). Voir [§8, Règle de la nuit](#règle-de-la-nuit).
 
 **« CSV nuits affiche 2 lignes alors que je n'ai posé qu'une nuit. »**
 Même règle : le matin du 17 reste la nuit du 16. Deux lignes = fichiers
 **≥ 12 h le second jour**. Vérifiez les heures dans `nom du fichier` :
 Nuit 2 à 21 h = deux soirs ; Nuit 2 à 02 h = anomalie à signaler.
 Le dossier `20260716_site…` ne dit pas « une seule nuit ».
-Voir [§8](#règle-de-la-nuit-ne-plus-la-recasser).
+Voir [§8](#règle-de-la-nuit).
 
 **« Je ne vois pas Synthèse / CSV nuits, seulement jusqu'à Carte. »**
 Glissez la barre d'actions vers la **droite** (molette sur la ligne, ou le
@@ -1397,13 +1397,13 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
 - **Modifier une participation déjà créée** (météo erronée…) :
   **Vérifier / Réparer** pousse les heures et la météo déjà enregistrées
   sur cette nuit (exe 0.8.5). Le portail web reste utilisable.
-  Voir [Nouveautés v0.8.5](#nouveautes-v085).
+  Voir [Nouveautés v0.8.5](#nouveautés-v085).
 - **Supprimer un carré créé par erreur** : action réservée aux administrateurs
   Vigie-Chiro (contactez l'équipe du programme).
 - **Participation multi-nuits** : **📊 Synthèse** n'affiche le menu Nuit
   que s'il y a **plusieurs soirs** (une pose qui passe minuit = une nuit).
   **🌊 CSV nuits** prépare un CSV pour l'ouvrir dans le logiciel externe
-  (voir [§8](#règle-de-la-nuit-ne-plus-la-recasser)). La Synthèse et l'onglet Activité
+  (voir [§8](#règle-de-la-nuit)). La Synthèse et l'onglet Activité
   peuvent relire le `_Vu` avec **« Interprétation _Vu »**.
   La validation contact par contact dans ChiroTool reste disponible.
 - **Bouton 📍 Carte** : si les GPS n’ont jamais été mémorisés pour la session
@@ -1533,13 +1533,7 @@ carte corrigé.
   qui envoie, une participation est créée sur ce compte. Un trou de
   réseau ou un jeton expiré laisse l'identifiant en place.
 
-Ne pas relire le 1er message des issues
-[#4](https://github.com/kevin-guille/ChiroTool/issues/4),
-[#7](https://github.com/kevin-guille/ChiroTool/issues/7),
-[#8](https://github.com/kevin-guille/ChiroTool/issues/8),
-[#9](https://github.com/kevin-guille/ChiroTool/issues/9) et
-[#10](https://github.com/kevin-guille/ChiroTool/issues/10) comme une todo
-(SPEC §0.1 à §0.4). Issue
+Issue
 [#11](https://github.com/kevin-guille/ChiroTool/issues/11) : la fenêtre
 de suivi batch se rouvre, et la fermer ne fige plus l'interface.
 Fermer ChiroTool pendant un traitement demande confirmation.
@@ -1584,11 +1578,10 @@ L'historique se met à jour pendant le traitement (exe 0.8.2).
   points restent cliquables dans les 5 km. Ils sont violets. Les miens
   restent verts.
 
-- **Batch Préparer** (interne, SPEC §0.6, exe 0.8.2) : une nuit ignorée
+- **Batch Préparer** (exe 0.8.2) : une nuit ignorée
   n'est plus un succès. Un log Titley évite de relire tous les WAV.
   Une nuit déjà préparée n'est pas refaite.
-- Export compilé espèces × nuits ; fusion `_Vu` → xlsx (choix produit).
-- Pas plusieurs exe : le Batch enchaîne les nuits (SPEC D14).
+- Pas plusieurs exe : le Batch enchaîne les nuits.
 
 ---
 

@@ -1,6 +1,6 @@
 # Politique de sécurité
 
-## Token Vigie-Chiro — ne jamais le partager
+## Token Vigie-Chiro : ne jamais le partager
 
 ChiroTool utilise un **token d'API Vigie-Chiro** (équivalent d'un mot de passe
 de votre compte). Il est stocké **chiffré** via le gestionnaire d'identifiants
@@ -15,12 +15,14 @@ d'écran ou un fichier de log partagé. Si vous pensez l'avoir exposé,
 
 Si vous utilisez la CLI, **évitez de mettre le token directement dans la
 commande** : il resterait visible dans l'historique du shell et la liste des
-processus. Préférez, dans cet ordre :
+processus. Utilisez la **saisie interactive masquée** :
+`python vigiechiro_api.py save-token` (le token est demandé sans s'afficher
+à l'écran).
 
-- la **saisie interactive masquée** : `python vigiechiro_api.py save-token`
-  (le token est demandé sans s'afficher à l'écran) ;
-- un **pipe** : `echo VOTRE_TOKEN | python vigiechiro_api.py save-token` ;
-- la **variable d'environnement** `VIGIECHIRO_TOKEN`.
+Un pipe (`echo VOTRE_TOKEN | …`) ou une variable d'environnement tapée à
+la main (`$env:VIGIECHIRO_TOKEN = "…"`) laissent eux aussi le token dans
+l'historique du shell. La variable `VIGIECHIRO_TOKEN` reste lue si un
+outil la définit sans qu'elle soit tapée.
 
 Passer le token en argument (`save-token VOTRE_TOKEN` ou `--token VOTRE_TOKEN`)
 reste possible mais **déconseillé** : l'application affiche alors un
@@ -46,4 +48,4 @@ problème. Un correctif sera publié dès que possible.
 
 - Gardez ChiroTool et ses dépendances à jour.
 - Ne committez jamais `credentials.json`, `materiels.json`, `registry.db` ni vos
-  fichiers de données — ils sont exclus par le `.gitignore`.
+  fichiers de données : ils sont exclus par le `.gitignore`.
