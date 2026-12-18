@@ -14,7 +14,117 @@ Sur `main`, pas dans l'exe 0.8.6.
   Préférences, CSV par nuit, Interprétation `_Vu`. Le dossier
   `chirosurf/` des nuits garde son nom.
 - **Build** : `build_exe.ps1` écrit dans `dist\<version>\` et ne vide plus
-  tout `dist\`. Il affiche la taille, la FileVersion et le SHA-256.
+  tout `dist\`. Il affiche la taille, la FileVersion et le SHA-256. Il
+  refuse un arbre avec des modifications non committées, écrit le commit
+  dans les propriétés de l'exe (Commentaires) et `SHA256SUMS.txt` à côté
+  de l'exe. `ChiroTool.spec` refuse une extension Rust qui ne vient pas du
+  `rust_ext/src/lib.rs` actuel (`CHIROTOOL_BUILD_NO_RUST=1` : build sans
+  elle). Installer la roue `chirotool_fast` 0.2.1 avant le prochain build.
+- **CI** : permissions en lecture seule, job Windows Python 3.13,
+  `cargo test` sur `rust_ext`.
+
+Correctifs de l'audit du 2026-12-18 :
+
+- **Nettoyer** :
+  - ne vise que le miroir TE×10 de la nuit, trouvé comme le fait le scan.
+    Sans miroir, le dossier des WAV n'est nettoyé que si le tableur porte
+    leurs noms : une nuit sans `Data_k` local ne perd plus ses WAV bruts ;
+  - refuse une nuit dont le tableur n'a aucun contact (analyse en échec
+    sur le portail malgré l'état FINI), dès la simulation ;
+  - lit le tableur de la participation de la nuit, copie de validation
+    comprise, jamais celui d'une participation écartée. La vérification
+    relit le tableur annoté réellement produit, sur le dossier nettoyé ;
+  - un WAV que le portail n'a jamais reçu n'est plus supprimé comme
+    silencieux : il est gardé et compté à part (« absents du portail,
+    gardés »). Cela vaut pour les tableurs téléchargés avec cette version ;
+  - en lot : simulation de chaque nuit, puis aperçu chiffré (WAV supprimés
+    sur WAV présents, volume, nuits refusées ou déjà nettoyées), réponse
+    Non par défaut. Une nuit qui supprimerait plus de 80 % de ses WAV se
+    nettoie seule, avec sa confirmation ;
+  - `_stats_before_cleanup.json` n'est écrit qu'après la suppression. Une
+    vérification en échec ne laisse plus la nuit « nettoyée ».
+- **Manifest** : un manifest illisible (fichier abîmé, disque USB ou
+  réseau momentanément indisponible) n'est plus remplacé par un manifest
+  vide. La phase s'arrête avec un message, rien n'est écrit.
+- **Renommage** : un renommage qui ne change que la casse (`.WAV`, série)
+  ne met plus l'unique copie du fichier en quarantaine.
+- **Suivi Excel** : deux écritures simultanées ne corrompent plus le
+  classeur. Le commentaire saisi est gardé, le récapitulatif s'ajoute à
+  la suite. Série et micro sont relus dans Feuil2 quand la cellule est
+  une formule RECHERCHEV sans valeur, et ces formules ne sont plus
+  remplacées.
+- **TE×10** : Python et Rust donnent les mêmes tranches, octet pour octet.
+  Un WAV flottant est refusé aussi en Rust. Un WAV tronqué ou vide est
+  une erreur de ce fichier, la préparation continue. Deux tranches au
+  même nom : une seule est écrite, l'autre est signalée en avertissement
+  de Préparer. Extension Rust 0.2.1.
+- **Envoi** :
+  - un Summary SM4 qui couvre plusieurs nuits est borné à la nuit de la
+    méta ; le n° de série de la méta part aussi ;
+  - un identifiant de carré mémorisé sans son n°, ou pour un autre n°,
+    est relu sur le portail ; la recherche d'un carré ne retient que le
+    protocole Point Fixe ;
+  - une finalisation déjà faite (réponse 409) compte comme un succès ;
+  - lot relancé : une nuit déjà envoyée sans son tableur passe en
+    attente puis en téléchargement ;
+  - la hauteur de micro n'est plus pré-remplie à 2 : vide, elle n'est
+    pas envoyée.
+- **Registre et Sync** :
+  - un nouvel état du portail est écrit, un état vide n'efface rien ;
+    « envoyé » seulement si le traitement est lancé ou fini ;
+  - l'appariement approximatif ne relie plus deux participations à la
+    même nuit ; les participations des autres protocoles (Carré,
+    Routier…) sont écartées ;
+  - une nuit qui porte la participation d'un fantôme reprend sa ligne ;
+  - « Importer un .db » complète une nuit connue au lieu de la réécrire ;
+    « Nettoyer les doublons » garde tous les champs renseignés ;
+  - copie horodatée de `registry.db` dans `_chirotool/backups/` avant une
+    fusion ou un dédoublonnage ;
+  - une Sync impossible (jeton, réseau) s'affiche en échec. Le tableur
+    d'une nuit du portail est rangé dans `_Nuits_du_portail/`, que le
+    scan ignore.
+- **Synthèse et Activité** : le taxon du validateur prime sur celui de
+  l'observateur, puis sur Tadarida. Dans l'Activité, l'interprétation
+  `_Vu` se calcule nuit par nuit, comme dans la Synthèse. « Toute la
+  participation » additionne les nuits. Un `_Vu` réenregistré par Excel
+  est lu, la virgule décimale est acceptée. 11 codes du portail absents
+  de la liste des espèces sont classés (Barobt et Myogla ne sont plus des
+  chiroptères).
+- **Identifications envoyées** :
+  - deux taxons d'un même son sont appariés par leur code Tadarida
+    (tableurs téléchargés avec cette version) ;
+  - les initiales de la copie de validation sont devinées une seule fois,
+    sans le portail, ou reprises d'une copie déjà validée, puis gardées ;
+  - une ligne changée dans Excel après envoi apparaît « modifiée » ;
+  - pendant un envoi, la saisie et la fermeture de la fenêtre sont
+    refusées ; jeton expiré ou réseau coupé : le lot s'arrête et donne le
+    nombre de lignes non envoyées ;
+  - un code saisi est ramené à la casse du référentiel, un taxon sans
+    confiance est signalé.
+- **Carte** :
+  - après l'ajout d'un point, le carré est relu : un ajout fait au même
+    moment sur un autre poste est signalé. Un carré dont un point porte
+    des habitats accepte de nouveau un point. Un carré verrouillé affiche
+    un message clair ;
+  - la fenêtre « Ajouter un point » ne se ferme plus pendant la création
+    sur le portail ; un second clic pendant la recherche du carré ne
+    déplace plus le marqueur ;
+  - pendant la frappe, la recherche ne suggère que des communes
+    (geo.api.gouv.fr) ; adresses et lieux-dits se cherchent avec Entrée
+    ou « Rechercher ».
+- **Sécurité** :
+  - un texte qui commence par `=` (registre `.db` ou Suivi importé,
+    portail) n'est plus écrit comme une formule dans les exports ;
+  - un identifiant lu sur disque qui n'a pas la forme d'un identifiant
+    du portail est refusé avant toute requête ;
+  - `http://` n'est accepté que vers la machine locale ;
+  - une coupure pendant l'envoi ne recopie plus l'adresse S3 signée dans
+    les messages ni dans `chirotool.log` ;
+  - `pipeline.py --token` avertit que le jeton reste dans l'historique.
+- **Tests** : aucun test ne sort plus sur le réseau.
+- **Dépôt** : les consignes internes, la spécification de conception, les
+  échantillons d'utilisateurs et les notes de version 0.6.0 à 0.8.5 ne
+  sont plus publiés dans le dépôt (les notes restent sur la page Releases).
 
 ## [0.8.6] - 2026-11-30
 
