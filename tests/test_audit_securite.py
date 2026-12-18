@@ -376,3 +376,75 @@ class TestExtensionRustEmbarquee:
         spec = (ROOT / "ChiroTool.spec").read_text(encoding="utf-8")
         assert "_checks.rust_extension_to_embed(" in spec
         assert '"chirotool_fast",       # extension Rust' not in spec
+
+
+# ---------------------------------------------------------------------------
+# B3 : lien vérifiable exe / commit
+# ---------------------------------------------------------------------------
+
+class TestLienExeCommit:
+
+    def test_ressource_de_version_porte_le_commit(self, tmp_path):
+        from build_checks import commit_comment, version_info_text
+        sha = "c4ed2f7" + "0" * 33
+        text = version_info_text("0.8.7-rc.1", commit_comment(sha, False))
+        assert f"StringStruct('Comments', 'commit {sha}')" in text
+        assert "filevers=(0, 8, 7, 0)" in text
+        assert "StringStruct('FileVersion', '0.8.7.0')" in text
+        assert "StringStruct('CompanyName', 'Kevin Guille')" in text
+        pytest.importorskip("PyInstaller")
+        from PyInstaller.utils.win32.versioninfo import (
+            load_version_info_from_text_file)
+        f = tmp_path / "vi.txt"
+        f.write_text(text, encoding="utf-8")
+        parsed = str(load_version_info_from_text_file(str(f)))
+        assert f"'commit {sha}'" in parsed
+
+    def test_commentaire_de_commit(self):
+        from build_checks import commit_comment
+        assert commit_comment(None, False) == "commit inconnu"
+        assert commit_comment("abc", True) == "commit abc (modifications locales)"
+        assert commit_comment("abc", True).isascii()
+
+    def test_git_commit_et_arbre_modifie(self, tmp_path, monkeypatch):
+        import build_checks
+        assert build_checks.git_commit(tmp_path / "rien") == (None, False)
+        sha = "c4ed2f7" + "0" * 33
+        seen = []
+
+        def fake_run(args, **kw):
+            seen.append(args)
+            out = {"rev-parse": sha + "\n",
+                   "status": status}[args[1]]
+            return types.SimpleNamespace(stdout=out)
+        monkeypatch.setattr(build_checks.subprocess, "run", fake_run)
+        status = ""
+        assert build_checks.git_commit(tmp_path) == (sha, False)
+        status = " M ChiroTool.spec\n"
+        assert build_checks.git_commit(tmp_path) == (sha, True)
+        assert ["git", "rev-parse", "HEAD"] in seen
+        # Seuls les fichiers suivis comptent, comme dans build_exe.ps1.
+        assert ["git", "status", "--porcelain", "--untracked-files=no"] in seen
+
+    def test_spec_ecrit_le_commit(self):
+        spec = (ROOT / "ChiroTool.spec").read_text(encoding="utf-8")
+        assert "_checks.git_commit(" in spec
+        assert "_checks.version_info_text(" in spec
+
+    def test_build_exe_refuse_un_arbre_modifie_et_ecrit_les_empreintes(self):
+        ps1 = (ROOT / "build_exe.ps1").read_bytes()
+        assert ps1.isascii()                     # lu en ANSI par PowerShell 5.1
+        text = ps1.decode("ascii")
+        assert "git status --porcelain --untracked-files=no" in text
+        assert "git rev-parse HEAD" in text
+        assert "SHA256SUMS.txt" in text
+        exe = shutil.which("powershell") or shutil.which("pwsh")
+        if exe is None:
+            pytest.skip("PowerShell absent : syntaxe non vérifiée")
+        cmd = ("$e=$null;$t=$null;[void][System.Management.Automation.Language."
+               "Parser]::ParseFile($args[0],[ref]$t,[ref]$e);$e.Count")
+        out = subprocess.run(
+            [exe, "-NoProfile", "-NonInteractive", "-Command",
+             f"& {{{cmd}}} '{ROOT / 'build_exe.ps1'}'"],
+            capture_output=True, text=True, timeout=120)
+        assert out.stdout.strip() == "0", out.stdout + out.stderr

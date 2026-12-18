@@ -10,8 +10,15 @@
 #       - pip install --user --force-reinstall (Get-ChildItem target/wheels/*.whl).FullName
 #
 # Usage  : .\build_exe.ps1
-# Sortie : dist\<version>\ChiroTool.exe (~36 MB), version lue dans version.py.
+# Sortie : dist\<version>\ChiroTool.exe (~36 MB), version lue dans version.py,
+#          et dist\<version>\SHA256SUMS.txt (empreinte de l'exe et commit).
 #          Les builds des autres versions dans dist\ ne sont pas touches.
+#
+# Le build est refuse si un fichier suivi par git est modifie : l'exe doit
+# correspondre exactement a un commit. Le commit est ecrit dans la ressource
+# de version de l'exe (Proprietes, Details, Commentaires).
+# ChiroTool.spec refuse aussi une extension Rust qui ne vient pas du
+# rust_ext/src/lib.rs actuel (CHIROTOOL_BUILD_NO_RUST=1 : build sans Rust).
 #
 # Note : ce script est un raccourci de confort. La commande de reference reste
 #        python -m PyInstaller ChiroTool.spec --noconfirm --distpath dist\<version>
@@ -49,6 +56,28 @@ if ($LASTEXITCODE -ne 0 -or -not $ver) {
 $out = Join-Path "dist" $ver
 Write-Host "  version : $ver -> $out"
 
+# Lien verifiable exe / commit : arbre propre (fichiers suivis), commit lu
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Write-Host "[ECHEC] git introuvable : l'exe ne pourrait pas etre relie a un commit" -ForegroundColor Red
+    exit 1
+}
+$commit = (git rev-parse HEAD | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $commit) {
+    Write-Host "[ECHEC] commit illisible (git rev-parse HEAD)" -ForegroundColor Red
+    exit 1
+}
+$dirty = (git status --porcelain --untracked-files=no | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[ECHEC] git status a echoue" -ForegroundColor Red
+    exit 1
+}
+if ($dirty) {
+    Write-Host "[ECHEC] Fichiers suivis modifies : committer ou annuler les changements avant le build." -ForegroundColor Red
+    Write-Host $dirty
+    exit 1
+}
+Write-Host "  commit  : $commit"
+
 # Nettoyage : dossier de travail et sortie de CETTE version seulement
 Write-Host "`nNettoyage..." -ForegroundColor Yellow
 Remove-Item -Recurse -Force build, $out -ErrorAction SilentlyContinue | Out-Null
@@ -68,8 +97,16 @@ if (Test-Path $exe) {
     Write-Host "`n[OK] Build reussi" -ForegroundColor Green
     Write-Host ("  {0,-30} {1,8:N1} MB" -f $exe, ($item.Length / 1MB))
     Write-Host ("  Taille      : {0} octets" -f $item.Length)
+    $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
     Write-Host ("  FileVersion : {0}" -f $item.VersionInfo.FileVersion)
-    Write-Host ("  SHA-256     : {0}" -f (Get-FileHash $exe -Algorithm SHA256).Hash)
+    Write-Host ("  Commit      : {0}" -f $commit)
+    Write-Host ("  SHA-256     : {0}" -f $hash)
+    # SHA256SUMS.txt a cote de l'exe (format sha256sum, ASCII, fins LF).
+    # Chemin absolu : .NET ne suit pas Set-Location.
+    $sums = Join-Path (Join-Path $here $out) "SHA256SUMS.txt"
+    $text = "# ChiroTool $ver, commit $commit`n" + $hash.ToLower() + "  ChiroTool.exe`n"
+    [System.IO.File]::WriteAllText($sums, $text, [System.Text.Encoding]::ASCII)
+    Write-Host ("  Empreintes  : {0}" -f $sums)
     Write-Host "`nPour distribuer :"
     Write-Host "  - Copie $exe sur le poste utilisateur"
     Write-Host "  - Mode portable : pose un fichier chirotool.cfg vide a cote"

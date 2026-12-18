@@ -9,11 +9,13 @@ Pas importé par l'application. Testable seul.
   fichier sur disque. Sinon le build est refusé. Un build sans Rust se
   demande explicitement (``CHIROTOOL_BUILD_NO_RUST=1``) : l'extension n'est
   alors pas embarquée.
+- La ressource de version de l'exe porte le commit d'où il vient.
 """
 
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 NO_RUST_ENV = "CHIROTOOL_BUILD_NO_RUST"
@@ -77,3 +79,59 @@ def rust_extension_to_embed(lib_rs: Path, *, env=None, import_module=None) -> bo
             f"du lib.rs actuel (empreinte {got:016x}, attendu {want:016x}).\n"
             + _rebuild_hint(lib_rs))
     return True
+
+
+def git_commit(repo: Path) -> tuple[str | None, bool]:
+    """(commit HEAD, arbre modifié). (None, False) hors git ou sans git.
+
+    « Modifié » ne compte que les fichiers suivis
+    (``git status --porcelain --untracked-files=no``).
+    """
+    def _git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=str(repo), capture_output=True, text=True,
+            check=True).stdout.strip()
+    try:
+        sha = _git("rev-parse", "HEAD")
+        dirty = bool(_git("status", "--porcelain", "--untracked-files=no"))
+    except (OSError, subprocess.CalledProcessError):
+        return None, False
+    return (sha or None), dirty
+
+
+def commit_comment(sha: str | None, dirty: bool) -> str:
+    """Texte du champ ``Comments`` de la ressource de version (ASCII)."""
+    if not sha:
+        return "commit inconnu"
+    return f"commit {sha}" + (" (modifications locales)" if dirty else "")
+
+
+def version_info_text(version: str, comments: str) -> str:
+    """Ressource VERSIONINFO lue par PyInstaller (``version=``)."""
+    nums = (version.split("-")[0].split(".") + ["0", "0", "0", "0"])[:4]
+    vt = tuple(int(x) for x in nums)
+    dotted = ".".join(str(x) for x in vt)
+    return (
+        "VSVersionInfo(\n"
+        "  ffi=FixedFileInfo(\n"
+        f"    filevers={vt}, prodvers={vt},\n"
+        "    mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)\n"
+        "  ),\n"
+        "  kids=[\n"
+        "    StringFileInfo([\n"
+        "      StringTable('040c04b0', [\n"
+        f"        StringStruct('Comments', {comments!r}),\n"
+        "        StringStruct('CompanyName', 'Kevin Guille'),\n"
+        "        StringStruct('FileDescription', 'ChiroTool - traitement Vigie-Chiro Point Fixe (chiropteres)'),\n"
+        f"        StringStruct('FileVersion', '{dotted}'),\n"
+        "        StringStruct('InternalName', 'ChiroTool'),\n"
+        "        StringStruct('LegalCopyright', '(c) 2026 Kevin Guille - Licence MIT'),\n"
+        "        StringStruct('OriginalFilename', 'ChiroTool.exe'),\n"
+        "        StringStruct('ProductName', 'ChiroTool'),\n"
+        f"        StringStruct('ProductVersion', '{dotted}')\n"
+        "      ])\n"
+        "    ]),\n"
+        "    VarFileInfo([VarStruct('Translation', [0x040c, 1200])])\n"
+        "  ]\n"
+        ")\n"
+    )

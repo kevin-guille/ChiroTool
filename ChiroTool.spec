@@ -99,33 +99,14 @@ pyz = PYZ(a.pure)
 # moins suspect pour les heuristiques antivirus. Auteur = Kevin Guille (projet
 # personnel).
 # La version est générée depuis version.py pour rester toujours synchronisée.
+# Le champ Comments porte le commit d'où vient l'exe (build_exe.ps1 refuse
+# déjà un arbre modifié ; un build direct le signale dans ce champ).
 from version import __version__ as _APP_VER
-_nums = (_APP_VER.split("-")[0].split(".") + ["0", "0", "0", "0"])[:4]
-_vt = tuple(int(x) for x in _nums)
-_ver_dotted = ".".join(str(x) for x in _vt)
+_commit, _dirty = _checks.git_commit(Path(SPECPATH))
 _version_file = Path(SPECPATH) / "build_version_info.txt"
 _version_file.write_text(
-    "VSVersionInfo(\n"
-    "  ffi=FixedFileInfo(\n"
-    f"    filevers={_vt}, prodvers={_vt},\n"
-    "    mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)\n"
-    "  ),\n"
-    "  kids=[\n"
-    "    StringFileInfo([\n"
-    "      StringTable('040c04b0', [\n"
-    "        StringStruct('CompanyName', 'Kevin Guille'),\n"
-    "        StringStruct('FileDescription', 'ChiroTool - traitement Vigie-Chiro Point Fixe (chiropteres)'),\n"
-    f"        StringStruct('FileVersion', '{_ver_dotted}'),\n"
-    "        StringStruct('InternalName', 'ChiroTool'),\n"
-    "        StringStruct('LegalCopyright', '(c) 2026 Kevin Guille - Licence MIT'),\n"
-    "        StringStruct('OriginalFilename', 'ChiroTool.exe'),\n"
-    "        StringStruct('ProductName', 'ChiroTool'),\n"
-    f"        StringStruct('ProductVersion', '{_ver_dotted}')\n"
-    "      ])\n"
-    "    ]),\n"
-    "    VarFileInfo([VarStruct('Translation', [0x040c, 1200])])\n"
-    "  ]\n"
-    ")\n",
+    _checks.version_info_text(
+        _APP_VER, _checks.commit_comment(_commit, _dirty)),
     encoding="utf-8",
 )
 
