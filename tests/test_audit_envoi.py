@@ -488,6 +488,7 @@ class TestRelaunchedBatchFollowsSentNights:
                                   token="x" * 32)
         fake = SimpleNamespace(
             _run_dialogs={}, _after_phase_done=lambda r: None,
+            _after_phase_failed=lambda err: None,
             _run_phase_for=lambda s, phase, log, progress: result,
             _run_waits_in_parallel=lambda pending, log, progress, _log:
                 followed.extend(e["session"] for e in pending),

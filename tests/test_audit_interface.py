@@ -321,3 +321,122 @@ class TestWavDejaExpanses:
         out = run_phase_prep(sess, _meta(), dry_run=False, force=False)
         final = Path(out["final_session_path"])
         assert list((final / "Data_k").glob("*.wav"))
+
+
+# ---------------------------------------------------------------------------
+# G2, G11 : fenêtre de suivi
+# ---------------------------------------------------------------------------
+
+def _fake_run_dialog(**kw):
+    import gui_runner
+    calls: list = []
+    fake = SimpleNamespace(
+        _done=False, _backgrounded=False, _modal=True, result={},
+        on_done=None, on_error=None, _title_text="Préparation · nuit",
+        _kind="local", _progress_label="",
+        textbox=SimpleNamespace(configure=lambda **k: None,
+                                insert=lambda *a: None, see=lambda *a: None),
+        background_btn=SimpleNamespace(grid_remove=lambda: None),
+        status_lbl=SimpleNamespace(
+            configure=lambda **k: calls.append(("status", k.get("text")))),
+        close_btn=SimpleNamespace(configure=lambda **k: None),
+        winfo_exists=lambda: True,
+        winfo_viewable=lambda: 0,
+        deiconify=lambda: calls.append("deiconify"),
+        lift=lambda: calls.append("lift"),
+        focus_force=lambda: None,
+        grab_set=lambda: calls.append("grab_set"),
+        grab_release=lambda: None,
+        withdraw=lambda: calls.append("withdraw"),
+        destroy=lambda: calls.append("destroy"),
+    )
+    fake.__dict__.update(kw)
+    _bind_all(gui_runner.RunDialog, fake)
+    return fake, calls
+
+
+class TestFenetreDeSuivi:
+
+    def test_fin_en_arriere_plan_remontre_la_fenetre(self):
+        fake, calls = _fake_run_dialog(_backgrounded=True)
+        fake._on_finish_ok()
+        assert "deiconify" in calls
+        assert "grab_set" not in calls        # pas de prise de la souris
+        assert fake._backgrounded is False
+
+    def test_exception_en_arriere_plan_remontre_la_fenetre(self):
+        fake, calls = _fake_run_dialog(_backgrounded=True)
+        fake._on_finish_err("Traceback\nRuntimeError: boom")
+        assert "deiconify" in calls
+
+    def test_fin_au_premier_plan_inchangee(self):
+        fake, calls = _fake_run_dialog()
+        fake._on_finish_ok()
+        assert "deiconify" not in calls
+
+    def test_exception_rafraichit_l_ecran(self):
+        got = []
+        fake, calls = _fake_run_dialog(on_error=got.append)
+        fake._on_finish_err("Traceback\nOSError: disque débranché")
+        assert got and "disque débranché" in got[0]
+        # L'erreur reste affichée.
+        assert any(c[0] == "status" and "disque débranché" in c[1]
+                   for c in calls if isinstance(c, tuple))
+
+    def test_reveal_montre_une_fenetre_terminee_cachee(self):
+        import gui_app
+        shown = []
+        dlg = SimpleNamespace(
+            _done=True, _backgrounded=True, winfo_exists=lambda: True,
+            winfo_viewable=lambda: 0, reveal=lambda: shown.append("reveal"),
+            destroy=lambda: shown.append("destroy"))
+        for key in ("prep:X", "batch:upload"):
+            fake = SimpleNamespace(_run_dialogs={key: dlg})
+            _bind(gui_app.ChiroToolApp, fake, "_is_batch_dialog")
+            assert gui_app.ChiroToolApp._reveal_run_dialog(fake, key) is True
+            assert key in fake._run_dialogs
+        assert shown == ["reveal", "reveal"]
+
+    def test_reveal_fenetre_terminee_visible_inchangee(self):
+        import gui_app
+        shown = []
+        dlg = SimpleNamespace(
+            _done=True, _backgrounded=False, winfo_exists=lambda: True,
+            winfo_viewable=lambda: 1, reveal=lambda: shown.append("reveal"),
+            destroy=lambda: shown.append("destroy"))
+        fake = SimpleNamespace(_run_dialogs={"X": dlg})
+        _bind(gui_app.ChiroToolApp, fake, "_is_batch_dialog")
+        assert gui_app.ChiroToolApp._reveal_run_dialog(fake, "X") is False
+        assert shown == ["destroy"]
+
+    def test_preparer_branche_le_rafraichissement_sur_erreur(
+            self, tmp_path, monkeypatch):
+        import gui_app
+        sess = tmp_path / "nuit"
+        _real_wav(sess / "brut.wav")
+        made = []
+
+        class _Dlg:
+            def __init__(self, *a, **k):
+                made.append(k)
+
+        monkeypatch.setattr(gui_app, "RunDialog", _Dlg)
+        monkeypatch.setattr(gui_app.messagebox, "askyesno",
+                            lambda *a, **k: True)
+        refreshed = []
+        fake = SimpleNamespace(
+            _run_dialogs={},
+            _refuse_if_this_night_is_running=lambda s: False,
+            _resolve_meta_interactive=lambda s: _meta(),
+            _files_identity_ok=lambda *a, **k: True,
+            _prep_action_lines=lambda s, m: [],
+            _merge_point_selection_into_manifest=lambda m, meta: None,
+            _persist_recording_conditions=lambda m, meta: None,
+            _after_phase_done=lambda r: refreshed.append(r),
+        )
+        _bind(gui_app.ChiroToolApp, fake, "_after_phase_failed")
+        gui_app.ChiroToolApp._run_prep(fake, gui_app.SessionState(
+            path=sess, name=sess.name, campaign="c"))
+        assert made and callable(made[0].get("on_error"))
+        made[0]["on_error"]("RuntimeError: boom")
+        assert refreshed == [{}]

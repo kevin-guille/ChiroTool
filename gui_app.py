@@ -156,6 +156,16 @@ def _token_dead(exc: BaseException) -> bool:
     return "expir" in msg and ("jeton" in msg or "token" in msg)
 
 
+def _dialog_hidden(dlg) -> bool:
+    """Vrai si une fenêtre de suivi est cachée (mise en arrière-plan)."""
+    if getattr(dlg, "_backgrounded", False):
+        return True
+    try:
+        return not dlg.winfo_viewable()
+    except Exception:
+        return False
+
+
 def _session_status_glyph(s: SessionState) -> tuple[str, str]:
     """Retourne (glyph, couleur).
 
@@ -1250,7 +1260,8 @@ class ChiroToolApp(ctk.CTk):
             return out
 
         dlg = RunDialog(self, title=title, worker=worker, modal=False,
-                        kind="batch", on_done=self._after_phase_done)
+                        kind="batch", on_done=self._after_phase_done,
+                        on_error=self._after_phase_failed)
         self._run_dialogs[f"batch:{phase}"] = dlg
         for s in sessions:
             self._run_dialogs[str(s.path)] = dlg
@@ -2607,7 +2618,8 @@ class ChiroToolApp(ctk.CTk):
             pass
         worker = run_prep(s.path, meta, dry_run=False, force=False)
         dlg = RunDialog(self, title=f"Préparation · {s.name}",
-                        worker=worker, on_done=self._after_phase_done)
+                        worker=worker, on_done=self._after_phase_done,
+                        on_error=self._after_phase_failed)
         self._run_dialogs[f"prep:{s.path}"] = dlg
 
     @staticmethod
@@ -2951,6 +2963,7 @@ class ChiroToolApp(ctk.CTk):
             title=f"Réparation · {s.name}",
             worker=worker,
             on_done=self._after_phase_done,
+            on_error=self._after_phase_failed,
         )
         self._run_dialogs[f"repair:{s.path}"] = dlg
 
@@ -2962,6 +2975,16 @@ class ChiroToolApp(ctk.CTk):
         try:
             if dlg.winfo_exists():
                 if not getattr(dlg, "_done", False):
+                    if hasattr(dlg, "reveal"):
+                        dlg.reveal()
+                    else:
+                        dlg.deiconify()
+                        dlg.lift()
+                    return True
+                # Terminé pendant qu'il était caché (Arrière-plan) : on
+                # montre son résultat, au lieu de le détruire ou de
+                # l'oublier caché. Le fermer libère ensuite l'action.
+                if _dialog_hidden(dlg):
                     if hasattr(dlg, "reveal"):
                         dlg.reveal()
                     else:
@@ -3097,6 +3120,7 @@ class ChiroToolApp(ctk.CTk):
                                    participation_payload=participation_payload)
         dlg = RunDialog(self, title=f"Upload + Tadarida · {s.name}",
                         worker=worker, on_done=self._after_phase_done,
+                        on_error=self._after_phase_failed,
                         kind="upload")
         self._run_dialogs[key] = dlg
 
@@ -3200,7 +3224,8 @@ class ChiroToolApp(ctk.CTk):
                     pass
 
         dlg = RunDialog(self, title=f"Nettoyage · {s.name}",
-                        worker=worker, on_done=_on_cleanup_done)
+                        worker=worker, on_done=_on_cleanup_done,
+                        on_error=self._after_phase_failed)
         self._run_dialogs[f"cleanup:{s.path}"] = dlg
 
     def _after_phase_done(self, result: dict):
@@ -3213,6 +3238,11 @@ class ChiroToolApp(ctk.CTk):
         path = self.workspace_var.get().strip()
         if path and Path(path).is_dir():
             self.after(200, lambda: self._scan_workspace(path))
+
+    def _after_phase_failed(self, _err: str) -> None:
+        """Exception du fil : l'erreur reste affichée dans la fenêtre de
+        suivi, la liste est rescannée (Préparer a pu renommer le dossier)."""
+        self._after_phase_done({})
 
     def _open_validation_view(self, s: SessionState):
         """Ouvre la fenêtre de validation de la nuit."""

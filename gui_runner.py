@@ -141,7 +141,8 @@ class RunDialog(ctk.CTkToplevel):
                  worker: Callable[[Callable[[str], None]], dict],
                  on_done: Callable[[dict], None] | None = None,
                  modal: bool = True,
-                 kind: str = "local"):
+                 kind: str = "local",
+                 on_error: Callable[[str], None] | None = None):
         super().__init__(master)
         self.title(title)
         self.geometry("720x520")
@@ -161,6 +162,9 @@ class RunDialog(ctk.CTkToplevel):
 
         self.worker = worker
         self.on_done = on_done
+        # Rappel après une exception du fil (texte de l'erreur) : rafraîchir
+        # l'écran sans passer par on_done, qui attend un résultat complet.
+        self.on_error = on_error
         self.result: dict | None = None
         self._title_text = title
         self._kind = kind
@@ -425,6 +429,7 @@ class RunDialog(ctk.CTkToplevel):
             except Exception:
                 _log.exception("%s : rappel de fin en échec", self._title_text)
                 self._append(f"\n[callback on_done a levé] {traceback.format_exc()}")
+        self._show_if_backgrounded()
 
     def _on_finish_err(self, err: str):
         self._done = True
@@ -439,6 +444,32 @@ class RunDialog(ctk.CTkToplevel):
         self.status_lbl.configure(text=f"✗  Échec : {last}",
                                      text_color=("#cf222e", "#f85149"))
         self.close_btn.configure(state="normal")
+        # L'écran suit le disque même après une exception (dossier déjà
+        # renommé par Préparer, par exemple). L'erreur reste affichée.
+        if self.on_error:
+            try:
+                self.on_error(last)
+            except Exception:
+                _log.exception("%s : rappel d'erreur en échec", self._title_text)
+        self._show_if_backgrounded()
+
+    def _show_if_backgrounded(self):
+        """Traitement fini alors que la fenêtre était cachée : elle revient
+        devant, avec son résultat. Sans reprendre la souris : un traitement
+        terminé n'a plus rien à bloquer."""
+        if not self._backgrounded:
+            return
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        self._backgrounded = False
+        try:
+            self.deiconify()
+            self.lift()
+        except Exception:
+            pass
 
     def _on_close_attempt(self):
         if self._done:
@@ -485,7 +516,8 @@ class RunDialog(ctk.CTkToplevel):
             self.deiconify()
             self.lift()
             self.focus_force()
-            if self._modal:
+            # Terminé : la fenêtre montre un résultat, elle ne bloque rien.
+            if self._modal and not self._done:
                 self.grab_set()
         except Exception:
             pass
