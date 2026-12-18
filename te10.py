@@ -104,6 +104,8 @@ class SegmentPlan:
     start_frame: int            # indice du 1er échantillon (dans le WAV source)
     n_frames: int               # nombre d'échantillons à copier
     sr_te: int                  # sample rate à écrire dans l'en-tête de sortie
+    index: int = 0              # rang de la tranche dans son fichier source
+    sr: int = 0                 # sample rate de la source (durée écartée)
 
 
 def _reframe_timestamp(name_stem: str, offset_seconds: int) -> str:
@@ -138,11 +140,36 @@ def _reframe_timestamp(name_stem: str, offset_seconds: int) -> str:
     return name_stem if offset_seconds == 0 else f"{name_stem}+{offset_seconds}s"
 
 
+def _open_pcm(f) -> tuple[int, int, int, int, int]:
+    """Lit l'en-tête d'un WAV ouvert en binaire, depuis le début.
+
+    Retourne ``(sample_rate, n_frames_annoncées, canaux, octets_par_échantillon,
+    position_des_échantillons)``. ``wave`` refuse tout ce qui n'est pas du
+    PCM entier (flottant compris) et s'arrête juste après l'en-tête du
+    chunk « data » : la position du fichier est alors celle des échantillons.
+    """
+    with wave.open(f, "rb") as w:
+        return (w.getframerate(), w.getnframes(), w.getnchannels(),
+                w.getsampwidth(), f.tell())
+
+
+def _error_text(e: BaseException) -> str:
+    """Texte d'une erreur, jamais vide (``EOFError()`` n'en a pas)."""
+    if str(e):
+        return str(e)
+    if isinstance(e, EOFError):
+        return "fichier vide ou en-tête coupé"
+    return type(e).__name__
+
+
 def plan_file(src: Path, out_dir: Path, factor: int, segment_s: float) -> list[SegmentPlan]:
     """Retourne la liste des segments à produire pour un fichier source."""
-    with wave.open(str(src), "rb") as w:
-        sr = w.getframerate()
-        n_frames = w.getnframes()
+    with open(src, "rb") as f:
+        sr, n_frames, nch, sw, data_offset = _open_pcm(f)
+        # WAV tronqué (chunk data annoncé plus grand que le fichier) : seuls
+        # les échantillons présents sont découpés, comme dans le moteur Rust.
+        present = max(0, os.fstat(f.fileno()).st_size - data_offset)
+    n_frames = min(n_frames, present // (nch * sw))
     if sr <= 0 or n_frames <= 0:
         return []
 
@@ -159,21 +186,66 @@ def plan_file(src: Path, out_dir: Path, factor: int, segment_s: float) -> list[S
         offset_s = idx * int(round(segment_s))
         new_stem = _reframe_timestamp(src.stem, offset_s)
         dst = out_dir / f"{new_stem}_000.wav"
-        plans.append(SegmentPlan(src=src, dst=dst, start_frame=start, n_frames=take, sr_te=sr_te))
+        plans.append(SegmentPlan(src=src, dst=dst, start_frame=start, n_frames=take,
+                                 sr_te=sr_te, index=idx, sr=sr))
         start += take
         idx += 1
     return plans
+
+
+def drop_name_collisions(
+        plans: list[SegmentPlan]) -> tuple[list[SegmentPlan], list[tuple]]:
+    """Deux tranches au même nom : une seule est écrite, toujours la même.
+
+    Cas réel : un fichier commence dans la seconde où part la dernière
+    tranche (moins d'une seconde) du fichier précédent. Le nom revient à la
+    tranche qui ouvre son fichier (rang le plus petit), puis, à rang égal,
+    à celle du nom de source le plus petit. Noms comparés sans la casse
+    (NTFS). Même règle dans l'extension Rust (``resolve_collisions``).
+
+    Retourne ``(tranches gardées, écartées)`` ; chaque écartée est
+    ``(nom de la tranche, source écartée, source gardée, secondes)``.
+    """
+    best: dict[str, SegmentPlan] = {}
+    for p in plans:
+        key = p.dst.name.lower()
+        cur = best.get(key)
+        if cur is None or (p.index, p.src.name) < (cur.index, cur.src.name):
+            best[key] = p
+    kept: list[SegmentPlan] = []
+    dropped: list[tuple] = []
+    for p in plans:
+        win = best[p.dst.name.lower()]
+        if win is p:
+            kept.append(p)
+        else:
+            dropped.append((p.dst.name, p.src.name, win.src.name,
+                            p.n_frames / p.sr if p.sr else 0.0))
+    return kept, dropped
+
+
+def _report_dropped(dropped: list[tuple]) -> list[str]:
+    """Signale chaque tranche écartée (fenêtre de suivi et journal)."""
+    msgs = [
+        f"TE×10 : tranche de {src} écartée ({secs:.2f} s d'enregistrement), "
+        f"son nom {name} est celui de la tranche gardée de {kept}."
+        for name, src, kept, secs in dropped
+    ]
+    for msg in msgs:
+        log.warning("te10: %s", msg)
+        print(f"⚠  {msg}")
+    return msgs
 
 
 def write_segment(plan: SegmentPlan, overwrite: bool = False) -> tuple[str, str]:
     """Écrit un segment. Retourne ``(status, message)`` avec
     ``status`` ∈ {"written", "skipped", "error"}.
 
-    NE LÈVE JAMAIS : toute erreur d'E/S (fichier verrouillé par l'antivirus,
-    disque plein, permission, source illisible…) est capturée et renvoyée comme
-    ``"error"`` — au lieu de faire échouer tout le lot. La lecture de la SOURCE
-    est incluse dans le bloc protégé (un WAV source verrouillé ne doit pas tuer
-    la session).
+    NE LÈVE JAMAIS : toute erreur (fichier verrouillé par l'antivirus, disque
+    plein, permission, source illisible ou tronquée…) est capturée et renvoyée
+    comme ``"error"`` avec son texte, au lieu de faire échouer tout le lot. La
+    lecture de la SOURCE est incluse dans le bloc protégé (un WAV source
+    verrouillé ne doit pas tuer la session).
     """
     if plan.dst.exists() and not overwrite:
         return "skipped", f"SKIP (existe déjà) : {plan.dst.name}"
@@ -182,24 +254,29 @@ def write_segment(plan: SegmentPlan, overwrite: bool = False) -> tuple[str, str]
     tmp = plan.dst.with_suffix(plan.dst.suffix + ".tmp")
     try:
         plan.dst.parent.mkdir(parents=True, exist_ok=True)
-        with wave.open(str(plan.src), "rb") as wr:
-            nch = wr.getnchannels()
-            sw = wr.getsampwidth()
-            wr.setpos(plan.start_frame)
-            frames = wr.readframes(plan.n_frames)
+        with open(plan.src, "rb") as f:
+            _, _, nch, sw, data_offset = _open_pcm(f)
+            frame_size = nch * sw
+            # Octets lus dans le fichier, pas via ``wave`` : un chunk data
+            # annoncé plus grand que le fichier levait un RuntimeError sans
+            # texte. Même lecture que le moteur Rust.
+            f.seek(data_offset + plan.start_frame * frame_size)
+            frames = f.read(plan.n_frames * frame_size)
+        if len(frames) != plan.n_frames * frame_size:
+            raise wave.Error("source plus courte que prévu")
         with wave.open(str(tmp), "wb") as ww:
             ww.setnchannels(nch)
             ww.setsampwidth(sw)
             ww.setframerate(plan.sr_te)
             ww.writeframes(frames)
         tmp.replace(plan.dst)
-    except (OSError, wave.Error) as e:
+    except Exception as e:
         if tmp.exists():
             try:
                 tmp.unlink()
             except OSError:
                 pass
-        return "error", f"ERREUR : {plan.dst.name} ({e})"
+        return "error", f"ERREUR : {plan.dst.name} ({_error_text(e)})"
     return "written", f"OK : {plan.dst.name} ({plan.n_frames/plan.sr_te:.2f}s TE)"
 
 
@@ -246,7 +323,7 @@ def process_folder(
                         try:
                             total_expected += len(
                                 plan_file(s, out_dir, factor, segment_s))
-                        except (wave.Error, OSError):
+                        except Exception:
                             pass
                         if i % 25 == 0:
                             progress(i, n_src, "Analyse des fichiers…")
@@ -283,6 +360,12 @@ def process_folder(
             if progress is not None:
                 t = total_expected or 100
                 progress(t, t, "TE×10")
+            # Extension 0.2.1 et suivantes : erreurs avec leur texte et
+            # tranches écartées (absentes des versions plus anciennes).
+            for msg in stats.get("error_details") or []:
+                log.warning("te10: %s", msg)
+                print(f"⚠  {msg}", file=sys.stderr)
+            dropped = [tuple(d) for d in stats.get("discarded_details") or []]
             # Normalise les clés pour matcher l'API Python existante
             return {
                 "src_dir": str(src_dir),
@@ -295,6 +378,9 @@ def process_folder(
                 "written": stats.get("written", 0),
                 "skipped": stats.get("skipped", 0),
                 "errors": stats.get("errors", 0),
+                "discarded": len(dropped),
+                "discarded_s": sum(d[3] for d in dropped),
+                "warnings": _report_dropped(dropped),
                 "elapsed_s": stats.get("elapsed_s", 0.0),
                 "engine": "rust",
             }
@@ -308,19 +394,23 @@ def process_folder(
     if not sources:
         return {"error": f"Aucun WAV trouvé dans {src_dir}"}
 
-    # Plan complet. Un WAV source illisible/verrouillé (wave.Error OU OSError —
-    # ex. verrou antivirus, permission) ne doit PAS faire avorter toute la
-    # session : on le signale, on le compte comme erreur, et on continue.
+    # Plan complet. Un WAV source illisible, verrouillé, vide ou à l'en-tête
+    # coupé (wave.Error, OSError, EOFError…) ne doit PAS faire avorter toute
+    # la session : on le signale avec son texte, on le compte comme erreur,
+    # et on continue.
     all_plans: list[SegmentPlan] = []
     plan_errors = 0
     for src in sources:
         try:
             all_plans.extend(plan_file(src, out_dir, factor, segment_s))
-        except (wave.Error, OSError) as e:
+        except Exception as e:
             plan_errors += 1
-            log.warning("te10: source non planifiable %s (%s)", src.name, e)
-            print(f"⚠  source illisible (ignorée) : {src.name}  ({e})", file=sys.stderr)
+            detail = _error_text(e)
+            log.warning("te10: source non planifiable %s (%s)", src.name, detail)
+            print(f"⚠  source illisible (ignorée) : {src.name}  ({detail})",
+                  file=sys.stderr)
 
+    all_plans, dropped = drop_name_collisions(all_plans)
     stats = {
         "src_dir": str(src_dir),
         "out_dir": str(out_dir),
@@ -332,6 +422,9 @@ def process_folder(
         "written": 0,
         "skipped": 0,
         "errors": plan_errors,   # inclut les sources non planifiables
+        "discarded": len(dropped),
+        "discarded_s": sum(d[3] for d in dropped),
+        "warnings": _report_dropped(dropped),
         "engine": "python",
     }
 
@@ -450,8 +543,8 @@ def main() -> int:
     for s in sources:
         try:
             planned.extend(plan_file(s, dst, args.factor, args.segment_s))
-        except wave.Error as e:
-            print(f"⚠  illisible : {s.name} ({e})", file=sys.stderr)
+        except Exception as e:
+            print(f"⚠  illisible : {s.name} ({_error_text(e)})", file=sys.stderr)
 
     print(f"\n{len(sources)} WAV source → {len(planned)} segments prévus "
           f"(ratio {len(planned)/max(1,len(sources)):.2f})")

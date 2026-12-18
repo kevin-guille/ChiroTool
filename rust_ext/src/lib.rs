@@ -21,10 +21,10 @@ use memmap2::Mmap;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
 // WAV header parsing (RIFF/WAVE, PCM)
@@ -48,8 +48,14 @@ impl WavHeader {
     }
 }
 
+/// Sous-format PCM entier d'un WAVE_FORMAT_EXTENSIBLE (KSDATAFORMAT_SUBTYPE_PCM).
+const KSDATAFORMAT_SUBTYPE_PCM: [u8; 16] = [
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+    0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+];
+
 /// Parse minimal d'un RIFF/WAVE : fmt chunk + localisation de data chunk.
-/// Retourne Err si le fichier n'est pas un WAV valide.
+/// Retourne Err si le fichier n'est pas un WAV PCM entier valide.
 fn parse_wav_header(buf: &[u8]) -> Result<WavHeader, String> {
     if buf.len() < 44 {
         return Err("fichier trop court pour être un WAV".into());
@@ -76,6 +82,26 @@ fn parse_wav_header(buf: &[u8]) -> Result<WavHeader, String> {
             }
             // WAVEFORMAT : audio_format(2), channels(2), sample_rate(4),
             // byte_rate(4), block_align(2), bits_per_sample(2)
+            //
+            // Seul le PCM entier se recopie tel quel : un WAV flottant (code 3,
+            // ou format étendu à sous-format flottant) sortait avec un en-tête
+            // PCM entier, sans erreur. Même refus que le module `wave` de Python.
+            let audio_format = u16::from_le_bytes([buf[data_start], buf[data_start + 1]]);
+            let integer_pcm = match audio_format {
+                1 => true,
+                0xFFFE => chunk_size >= 40
+                    && data_start + 40 <= buf.len()
+                    && buf[data_start + 24..data_start + 40] == KSDATAFORMAT_SUBTYPE_PCM,
+                _ => false,
+            };
+            if !integer_pcm {
+                return Err(if audio_format == 0xFFFE {
+                    "format étendu non PCM (flottant ?) : seul le PCM entier est accepté".into()
+                } else {
+                    format!("format audio {} non pris en charge : seul le PCM entier est accepté",
+                            audio_format)
+                });
+            }
             header.channels = u16::from_le_bytes([
                 buf[data_start + 2], buf[data_start + 3],
             ]);
@@ -129,7 +155,8 @@ fn build_riff_header(
 // ---------------------------------------------------------------------------
 
 /// Ajoute `offset_seconds` au timestamp YYYYMMDD_HHMMSS dans le stem.
-/// Retourne le stem modifié. Si pas de timestamp trouvé, retourne tel quel.
+/// Retourne le stem modifié. Sans timestamp : le stem, suivi de `+Ns`
+/// au-delà de la première tranche (comme `te10._reframe_timestamp`).
 fn reframe_timestamp(stem: &str, offset_seconds: i64) -> String {
     // Cherche la dernière occurrence de `_YYYYMMDD_HHMMSS` en fin de stem
     // (possiblement suivi de `_NNN` ou autre).
@@ -164,7 +191,13 @@ fn reframe_timestamp(stem: &str, offset_seconds: i64) -> String {
     if let Some(out) = reframe_titley(stem, offset_seconds) {
         return out;
     }
-    stem.to_string()
+    // Pas de timestamp : sans suffixe, toutes les tranches d'un WAV > 5 s
+    // avaient le même nom et seule la première était écrite.
+    if offset_seconds == 0 {
+        stem.to_string()
+    } else {
+        format!("{}+{}s", stem, offset_seconds)
+    }
 }
 
 /// `YYYY-MM-DD[ _]HH[-:]MM[-:]SS` n'importe où dans le stem (n° en tête OK).
@@ -277,76 +310,160 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 // ---------------------------------------------------------------------------
-// Traitement d'un fichier
+// Plan d'un dossier, noms en double, écriture
 // ---------------------------------------------------------------------------
 
-#[derive(Default, Clone)]
+/// Une tranche à écrire.
+#[derive(Debug, Clone)]
+struct Tranche {
+    name: String,       // nom du fichier de sortie
+    start_frame: usize, // indice du 1er échantillon dans la source
+    n_frames: usize,
+    index: usize,       // rang de la tranche dans son fichier source
+}
+
+/// Plan d'un fichier source : en-tête lu et tranches prévues.
+#[derive(Debug)]
+struct FilePlan {
+    src: PathBuf,
+    header: WavHeader,
+    tranches: Vec<Tranche>,
+}
+
+/// Tranche écartée : (nom, source écartée, source gardée, secondes).
+type Discard = (String, String, String, f64);
+
+fn src_name(src: &Path) -> String {
+    src.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// Lit l'en-tête et prévoit les tranches d'un fichier, même découpe que
+/// `te10.plan_file`. Err : le texte de l'erreur.
+fn plan_one_file(src: &Path, segment_s: f64) -> Result<FilePlan, String> {
+    let file = File::open(src).map_err(|e| e.to_string())?;
+    let mmap = unsafe { Mmap::map(&file) }.map_err(|e| e.to_string())?;
+    let header = parse_wav_header(&mmap[..])?;
+    if header.sample_rate == 0 || header.bytes_per_frame() == 0 {
+        return Err("en-tête WAV invalide (fréquence ou taille d'échantillon nulle)".into());
+    }
+    let n_frames = header.n_frames();
+    let mut frames_per_segment = (segment_s * header.sample_rate as f64).round() as usize;
+    if frames_per_segment == 0 {
+        frames_per_segment = n_frames;
+    }
+    let stem = src.file_stem().map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "out".into());
+    let segment_s_int = segment_s.round() as i64;
+
+    let mut tranches = Vec::new();
+    let mut start_frame = 0usize;
+    while start_frame < n_frames {
+        let take = frames_per_segment.min(n_frames - start_frame);
+        let index = tranches.len();
+        let new_stem = reframe_timestamp(&stem, index as i64 * segment_s_int);
+        tranches.push(Tranche {
+            name: format!("{}_000.wav", new_stem),
+            start_frame,
+            n_frames: take,
+            index,
+        });
+        start_frame += take;
+    }
+    Ok(FilePlan { src: src.to_path_buf(), header, tranches })
+}
+
+/// Deux tranches au même nom : une seule est écrite, toujours la même.
+///
+/// Cas réel : un fichier commence dans la seconde où part la dernière
+/// tranche (moins d'une seconde) du fichier précédent. Avant, la première
+/// arrivée gagnait (ordre des fils) et l'autre passait pour « déjà là ».
+/// Le nom revient à la tranche qui ouvre son fichier (rang le plus petit),
+/// puis, à rang égal, à celle du nom de source le plus petit. Noms comparés
+/// sans la casse (NTFS). Même règle que `te10.drop_name_collisions`.
+///
+/// Renvoie, par fichier, les tranches gardées, et les tranches écartées.
+fn resolve_collisions(plans: &[FilePlan]) -> (Vec<Vec<bool>>, Vec<Discard>) {
+    let names: Vec<String> = plans.iter().map(|p| src_name(&p.src)).collect();
+    let mut best: HashMap<String, (usize, usize)> = HashMap::new();
+    for (i, p) in plans.iter().enumerate() {
+        for (j, t) in p.tranches.iter().enumerate() {
+            let key = t.name.to_lowercase();
+            let replace = match best.get(&key) {
+                None => true,
+                Some(&(bi, bj)) => {
+                    (t.index, &names[i]) < (plans[bi].tranches[bj].index, &names[bi])
+                }
+            };
+            if replace {
+                best.insert(key, (i, j));
+            }
+        }
+    }
+    let mut keep = Vec::with_capacity(plans.len());
+    let mut discards = Vec::new();
+    for (i, p) in plans.iter().enumerate() {
+        let mut k = Vec::with_capacity(p.tranches.len());
+        for (j, t) in p.tranches.iter().enumerate() {
+            let (bi, bj) = best[&t.name.to_lowercase()];
+            let kept = (bi, bj) == (i, j);
+            if !kept {
+                discards.push((
+                    t.name.clone(),
+                    names[i].clone(),
+                    names[bi].clone(),
+                    t.n_frames as f64 / p.header.sample_rate as f64,
+                ));
+            }
+            k.push(kept);
+        }
+        keep.push(k);
+    }
+    (keep, discards)
+}
+
+#[derive(Default)]
 struct FileOutcome {
-    planned: usize,
     written: usize,
     skipped: usize,
     errors: usize,
+    messages: Vec<String>,
 }
 
-fn process_one_file(
-    src: &Path,
+/// Écrit les tranches gardées d'un fichier déjà planifié.
+fn write_file(
+    plan: &FilePlan,
+    keep: &[bool],
     out_dir: &Path,
     factor: u32,
-    segment_s: f64,
     overwrite: bool,
 ) -> FileOutcome {
     let mut outcome = FileOutcome::default();
-
-    let file = match File::open(src) {
-        Ok(f) => f,
-        Err(_) => { outcome.errors = 1; return outcome; }
-    };
-    let mmap = match unsafe { Mmap::map(&file) } {
+    let mmap = match File::open(&plan.src).and_then(|f| unsafe { Mmap::map(&f) }) {
         Ok(m) => m,
-        Err(_) => { outcome.errors = 1; return outcome; }
+        Err(e) => {
+            outcome.errors = 1;
+            outcome.messages.push(format!(
+                "source illisible (ignorée) : {} ({})", src_name(&plan.src), e));
+            return outcome;
+        }
     };
-    let header = match parse_wav_header(&mmap[..]) {
-        Ok(h) => h,
-        Err(_) => { outcome.errors = 1; return outcome; }
-    };
-
-    if header.sample_rate == 0 || header.bytes_per_frame() == 0 {
-        outcome.errors = 1;
-        return outcome;
-    }
-
+    let header = plan.header;
     let sr_te = header.sample_rate / factor;
-    let frames_per_segment = (segment_s * header.sample_rate as f64).round() as usize;
     let bpf = header.bytes_per_frame();
-    let n_frames = header.n_frames();
 
-    let stem = src.file_stem().map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "out".into());
-
-    let mut start_frame = 0usize;
-    let mut idx = 0i64;
-    let segment_s_int = segment_s.round() as i64;
-
-    while start_frame < n_frames {
-        let take = frames_per_segment.min(n_frames - start_frame);
-        let offset_s = idx * segment_s_int;
-        let new_stem = reframe_timestamp(&stem, offset_s);
-        let dst = out_dir.join(format!("{}_000.wav", new_stem));
-
-        outcome.planned += 1;
-
+    for (t, _) in plan.tranches.iter().zip(keep).filter(|(_, k)| **k) {
+        let dst = out_dir.join(&t.name);
         if dst.exists() && !overwrite {
             outcome.skipped += 1;
-            start_frame += take;
-            idx += 1;
             continue;
         }
 
-        let bytes_start = header.data_offset + start_frame * bpf;
-        let bytes_end = bytes_start + take * bpf;
+        let bytes_start = header.data_offset + t.start_frame * bpf;
+        let bytes_end = bytes_start + t.n_frames * bpf;
         if bytes_end > mmap.len() {
             outcome.errors += 1;
-            break;
+            outcome.messages.push(format!("ERREUR : {} (source plus courte que prévu)", t.name));
+            continue;
         }
 
         let data_bytes = &mmap[bytes_start..bytes_end];
@@ -368,17 +485,92 @@ fn process_one_file(
 
         match res {
             Ok(_) => outcome.written += 1,
-            Err(_) => {
+            Err(e) => {
                 let _ = fs::remove_file(&tmp_path);
                 outcome.errors += 1;
+                outcome.messages.push(format!("ERREUR : {} ({})", t.name, e));
             }
         }
-
-        start_frame += take;
-        idx += 1;
     }
 
     outcome
+}
+
+/// Bilan d'un dossier (les clés du dict Python).
+#[derive(Default)]
+struct FolderSummary {
+    n_planned: usize,
+    written: usize,
+    skipped: usize,
+    errors: usize,
+    error_details: Vec<String>,
+    discarded: Vec<Discard>,
+}
+
+/// WAV d'un dossier (pas récursif, conforme à la version Python), triés.
+fn list_wavs(src: &Path) -> Result<Vec<PathBuf>, String> {
+    let rd = fs::read_dir(src)
+        .map_err(|e| format!("impossible de lister {}: {}", src.display(), e))?;
+    let mut sources: Vec<PathBuf> = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            if let Some(ext) = p.extension() {
+                if ext.eq_ignore_ascii_case("wav") {
+                    sources.push(p);
+                }
+            }
+        }
+    }
+    sources.sort();
+    Ok(sources)
+}
+
+/// Plan de tout le dossier (en parallèle), noms en double tranchés, puis
+/// écriture (en parallèle, un fichier source par fil).
+fn run_folder(
+    sources: &[PathBuf],
+    dst: &Path,
+    factor: u32,
+    segment_s: f64,
+    dry_run: bool,
+    overwrite: bool,
+) -> Result<FolderSummary, String> {
+    let mut summary = FolderSummary::default();
+    let results: Vec<Result<FilePlan, String>> = sources.par_iter()
+        .map(|s| plan_one_file(s, segment_s))
+        .collect();
+    let mut plans = Vec::with_capacity(results.len());
+    for (src, res) in sources.iter().zip(results) {
+        match res {
+            Ok(p) => plans.push(p),
+            Err(e) => {
+                summary.errors += 1;
+                summary.error_details.push(format!(
+                    "source illisible (ignorée) : {} ({})", src_name(src), e));
+            }
+        }
+    }
+
+    let (keep, discarded) = resolve_collisions(&plans);
+    summary.n_planned = keep.iter().flatten().filter(|k| **k).count();
+    summary.discarded = discarded;
+    if dry_run {
+        return Ok(summary);
+    }
+
+    fs::create_dir_all(dst)
+        .map_err(|e| format!("impossible de créer {}: {}", dst.display(), e))?;
+    let outcomes: Vec<FileOutcome> = plans.par_iter().zip(keep.par_iter())
+        .map(|(p, k)| write_file(p, k, dst, factor, overwrite))
+        .collect();
+    for o in outcomes {
+        summary.written += o.written;
+        summary.skipped += o.skipped;
+        summary.errors += o.errors;
+        summary.error_details.extend(o.messages);
+    }
+    Ok(summary)
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +580,9 @@ fn process_one_file(
 /// Traite un dossier entier avec parallélisme Rayon.
 ///
 /// Retourne un dict Python avec :
-///   n_source_wavs, n_planned_segments, written, skipped, errors, elapsed_s
+///   n_source_wavs, n_planned_segments, written, skipped, errors, elapsed_s,
+///   discarded, discarded_s, discarded_details (nom, source écartée, source
+///   gardée, secondes), error_details (textes des erreurs)
 #[pyfunction]
 #[pyo3(signature = (src, dst, factor=10, segment_s=5.0, jobs=0, dry_run=false, overwrite=false))]
 fn process_folder(
@@ -418,90 +612,27 @@ fn process_folder(
             .build_global();
     }
 
-    // Lister les WAV sources (pas récursif, conforme à la version Python)
-    let mut sources: Vec<PathBuf> = Vec::new();
-    match fs::read_dir(&src) {
-        Ok(rd) => {
-            for entry in rd.flatten() {
-                let p = entry.path();
-                if p.is_file() {
-                    if let Some(ext) = p.extension() {
-                        if ext.eq_ignore_ascii_case("wav") {
-                            sources.push(p);
-                        }
-                    }
-                }
-            }
-        }
-        Err(e) => {
-            return Err(pyo3::exceptions::PyIOError::new_err(
-                format!("impossible de lister {}: {}", src.display(), e)));
-        }
-    }
-    sources.sort();
-
-    let n_sources = sources.len();
+    let sources = list_wavs(&src).map_err(pyo3::exceptions::PyIOError::new_err)?;
     let t0 = Instant::now();
 
-    // Dry-run : on compte juste les segments qu'on produirait
-    if dry_run {
-        // Release GIL pendant le calcul
-        let (n_planned, errors): (usize, usize) = py.allow_threads(|| {
-            sources.par_iter()
-                .map(|src_path| {
-                    let Ok(file) = File::open(src_path) else { return (0, 1); };
-                    let Ok(mmap) = (unsafe { Mmap::map(&file) }) else { return (0, 1); };
-                    let Ok(h) = parse_wav_header(&mmap[..]) else { return (0, 1); };
-                    let fps = (segment_s * h.sample_rate as f64).round() as usize;
-                    if fps == 0 { return (0, 1); }
-                    let n_frames = h.n_frames();
-                    let n_segs = (n_frames + fps - 1) / fps;
-                    (n_segs.max(1), 0)
-                })
-                .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-        });
+    // Release GIL pendant le calcul
+    let summary = py
+        .allow_threads(|| run_folder(&sources, &dst, factor, segment_s, dry_run, overwrite))
+        .map_err(pyo3::exceptions::PyIOError::new_err)?;
 
-        let dict = PyDict::new_bound(py);
-        dict.set_item("n_source_wavs", n_sources)?;
-        dict.set_item("n_planned_segments", n_planned)?;
-        dict.set_item("written", 0)?;
-        dict.set_item("skipped", 0)?;
-        dict.set_item("errors", errors)?;
-        dict.set_item("elapsed_s", t0.elapsed().as_secs_f64())?;
-        dict.set_item("dry_run", true)?;
-        dict.set_item("engine", "rust")?;
-        return Ok(dict.into());
-    }
-
-    // Création du dossier de sortie
-    if let Err(e) = fs::create_dir_all(&dst) {
-        return Err(pyo3::exceptions::PyIOError::new_err(
-            format!("impossible de créer {}: {}", dst.display(), e)));
-    }
-
-    // Traitement parallèle
-    let agg = Mutex::new(FileOutcome::default());
-    py.allow_threads(|| {
-        sources.par_iter().for_each(|src_path| {
-            let out = process_one_file(src_path, &dst, factor, segment_s, overwrite);
-            let mut a = agg.lock().unwrap();
-            a.planned += out.planned;
-            a.written += out.written;
-            a.skipped += out.skipped;
-            a.errors += out.errors;
-        });
-    });
-
-    let a = agg.into_inner().unwrap();
-
+    let discarded_s: f64 = summary.discarded.iter().map(|d| d.3).sum();
     let dict = PyDict::new_bound(py);
-    dict.set_item("n_source_wavs", n_sources)?;
-    dict.set_item("n_planned_segments", a.planned)?;
-    dict.set_item("written", a.written)?;
-    dict.set_item("skipped", a.skipped)?;
-    dict.set_item("errors", a.errors)?;
+    dict.set_item("n_source_wavs", sources.len())?;
+    dict.set_item("n_planned_segments", summary.n_planned)?;
+    dict.set_item("written", summary.written)?;
+    dict.set_item("skipped", summary.skipped)?;
+    dict.set_item("errors", summary.errors)?;
+    dict.set_item("discarded", summary.discarded.len())?;
+    dict.set_item("discarded_s", discarded_s)?;
+    dict.set_item("discarded_details", summary.discarded)?;
+    dict.set_item("error_details", summary.error_details)?;
     dict.set_item("elapsed_s", t0.elapsed().as_secs_f64())?;
-    dict.set_item("dry_run", false)?;
+    dict.set_item("dry_run", dry_run)?;
     dict.set_item("engine", "rust")?;
     Ok(dict.into())
 }
@@ -512,11 +643,35 @@ fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// Empreinte FNV-1a 64 bits des octets de ce fichier au moment du build
+/// (`include_bytes!`, fins de ligne du disque comprises). Le n° de version
+/// n'a pas toujours suivi les changements de `lib.rs` : l'empreinte dit de
+/// quelle source vient l'extension chargée.
+const SOURCE_HASH: u64 = fnv1a_64(include_bytes!("lib.rs"));
+
+const fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+        i += 1;
+    }
+    hash
+}
+
+/// Empreinte de la source compilée (voir `SOURCE_HASH`).
+#[pyfunction]
+fn source_hash() -> u64 {
+    SOURCE_HASH
+}
+
 /// Module Python exporté.
 #[pymodule]
 fn chirotool_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(process_folder, m)?)?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
+    m.add_function(wrap_pyfunction!(source_hash, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
@@ -552,7 +707,202 @@ mod timestamp_tests {
     #[test]
     fn short_stems_do_not_panic() {
         for stem in ["", "a", "_"] {
-            assert_eq!(reframe_timestamp(stem, 5), stem);
+            assert_eq!(reframe_timestamp(stem, 0), stem);
+            assert_eq!(reframe_timestamp(stem, 5), format!("{stem}+5s"));
         }
+    }
+
+    /// Sans horodatage, chaque tranche garde un nom distinct (comme Python) :
+    /// sinon les tranches 2 et 3 d'un WAV de 12 s étaient « déjà là ».
+    #[test]
+    fn stem_without_timestamp_gets_offset_suffix() {
+        assert_eq!(reframe_timestamp("enregistrement", 0), "enregistrement");
+        assert_eq!(reframe_timestamp("enregistrement", 5), "enregistrement+5s");
+        assert_eq!(reframe_timestamp("enregistrement", 10), "enregistrement+10s");
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::parse_wav_header;
+
+    const PCM_GUID: [u8; 16] = [
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+        0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+    ];
+    const FLOAT_GUID: [u8; 16] = [
+        0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+        0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+    ];
+
+    /// RIFF minimal : fmt (16 octets, ou 40 en format étendu) + data.
+    fn riff(tag: u16, bits: u16, sub: Option<[u8; 16]>, data: &[u8]) -> Vec<u8> {
+        let mut fmt = Vec::new();
+        let tag = if sub.is_some() { 0xFFFE } else { tag };
+        fmt.extend_from_slice(&tag.to_le_bytes());
+        fmt.extend_from_slice(&1u16.to_le_bytes());
+        fmt.extend_from_slice(&8000u32.to_le_bytes());
+        fmt.extend_from_slice(&(8000u32 * bits as u32 / 8).to_le_bytes());
+        fmt.extend_from_slice(&(bits / 8).to_le_bytes());
+        fmt.extend_from_slice(&bits.to_le_bytes());
+        if let Some(g) = sub {
+            fmt.extend_from_slice(&22u16.to_le_bytes());
+            fmt.extend_from_slice(&bits.to_le_bytes());
+            fmt.extend_from_slice(&0u32.to_le_bytes());
+            fmt.extend_from_slice(&g);
+        }
+        let mut body = b"WAVEfmt ".to_vec();
+        body.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+        body.extend_from_slice(&fmt);
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.extend_from_slice(data);
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    #[test]
+    fn integer_pcm_is_accepted() {
+        let h = parse_wav_header(&riff(1, 16, None, &[0u8; 64])).unwrap();
+        assert_eq!((h.channels, h.sample_rate, h.bits_per_sample), (1, 8000, 16));
+        assert_eq!(h.n_frames(), 32);
+        let h = parse_wav_header(&riff(0, 24, Some(PCM_GUID), &[0u8; 60])).unwrap();
+        assert_eq!((h.bits_per_sample, h.n_frames()), (24, 20));
+    }
+
+    #[test]
+    fn float_is_refused() {
+        for wav in [riff(3, 32, None, &[0u8; 64]), riff(0, 32, Some(FLOAT_GUID), &[0u8; 64])] {
+            let err = parse_wav_header(&wav).unwrap_err();
+            assert!(err.contains("PCM"), "{err}");
+        }
+    }
+
+    /// Chunk data annoncé plus grand que le fichier : seuls les octets
+    /// présents comptent (Python fait désormais de même).
+    #[test]
+    fn truncated_data_keeps_present_frames() {
+        let mut wav = riff(1, 16, None, &[0u8; 64]);
+        let n = wav.len();
+        wav[n - 64 - 4..n - 64].copy_from_slice(&1000u32.to_le_bytes());
+        assert_eq!(parse_wav_header(&wav).unwrap().n_frames(), 32);
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::{build_riff_header, fnv1a_64, list_wavs, run_folder};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    const SR: u32 = 8000;
+
+    /// Dossier temporaire propre à un test (les tests tournent en parallèle).
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir()
+            .join(format!("chirotool_fast_{}_{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("src")).unwrap();
+        d
+    }
+
+    /// WAV PCM 16 bits mono, échantillons déterministes.
+    fn wav(path: &Path, n_frames: usize, seed: u8) -> Vec<u8> {
+        let data: Vec<u8> = (0..n_frames * 2)
+            .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
+            .collect();
+        let mut bytes = build_riff_header(1, SR, 16, data.len() as u32).to_vec();
+        bytes.extend_from_slice(&data);
+        fs::write(path, bytes).unwrap();
+        data
+    }
+
+    fn samples(path: &Path) -> Vec<u8> {
+        fs::read(path).unwrap()[44..].to_vec()
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// 42 : A dure 10,4 s, sa dernière tranche (0,4 s) part dans la seconde
+    /// où commence B. Le nom revient au début complet de B, la fin de A est
+    /// écartée et comptée, sans écrasement ni dépendance à l'ordre des fils.
+    #[test]
+    fn same_second_keeps_the_next_file() {
+        let d = temp_dir("meme_seconde");
+        let a = wav(&d.join("src/SMU00001_20260831_220000.wav"), 83200, 1);
+        let b = wav(&d.join("src/SMU00001_20260831_220010.wav"), 48000, 2);
+        let out = d.join("out");
+        let sources = list_wavs(&d.join("src")).unwrap();
+        for run in 0..2 {
+            let s = run_folder(&sources, &out, 10, 5.0, false, false).unwrap();
+            assert_eq!(s.n_planned, 4);
+            assert_eq!((s.written, s.skipped, s.errors), if run == 0 { (4, 0, 0) } else { (0, 4, 0) });
+            assert_eq!(s.discarded.len(), 1);
+            let (name, lost, kept, secs) = &s.discarded[0];
+            assert_eq!(name, "SMU00001_20260831_220010_000.wav");
+            assert_eq!(lost, "SMU00001_20260831_220000.wav");
+            assert_eq!(kept, "SMU00001_20260831_220010.wav");
+            assert!((secs - 0.4).abs() < 1e-9);
+        }
+        assert_eq!(names(&out), [
+            "SMU00001_20260831_220000_000.wav", "SMU00001_20260831_220005_000.wav",
+            "SMU00001_20260831_220010_000.wav", "SMU00001_20260831_220015_000.wav",
+        ]);
+        assert_eq!(samples(&out.join("SMU00001_20260831_220010_000.wav")), b[..80000]);
+        assert_eq!(samples(&out.join("SMU00001_20260831_220005_000.wav")), a[80000..160000]);
+        let dry = run_folder(&sources, &d.join("dry"), 10, 5.0, true, false).unwrap();
+        assert_eq!((dry.n_planned, dry.discarded.len()), (4, 1));
+        assert!(!d.join("dry").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// 41 (c) : nom sans horodatage, WAV de 12 s : 3 tranches écrites.
+    #[test]
+    fn name_without_timestamp_writes_every_tranche() {
+        let d = temp_dir("sans_horodatage");
+        let data = wav(&d.join("src/enregistrement.wav"), 96000, 3);
+        let out = d.join("out");
+        let s = run_folder(&list_wavs(&d.join("src")).unwrap(), &out, 10, 5.0, false, false)
+            .unwrap();
+        assert_eq!((s.n_planned, s.written, s.skipped, s.errors), (3, 3, 0, 0));
+        let mut joined = samples(&out.join("enregistrement_000.wav"));
+        joined.extend(samples(&out.join("enregistrement+5s_000.wav")));
+        joined.extend(samples(&out.join("enregistrement+10s_000.wav")));
+        assert_eq!(joined, data);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// 41 (a) : un WAV flottant est une erreur avec son texte, le reste passe.
+    #[test]
+    fn float_wav_is_an_error_with_text() {
+        let d = temp_dir("flottant");
+        wav(&d.join("src/SMU00001_20260831_230000.wav"), 8000, 4);
+        let mut float = build_riff_header(1, SR, 32, 32000).to_vec();
+        float[20..22].copy_from_slice(&3u16.to_le_bytes());
+        float.extend_from_slice(&[0u8; 32000]);
+        fs::write(d.join("src/SMU00001_20260831_220000.wav"), float).unwrap();
+        let out = d.join("out");
+        let s = run_folder(&list_wavs(&d.join("src")).unwrap(), &out, 10, 5.0, false, false)
+            .unwrap();
+        assert_eq!((s.written, s.errors), (1, 1));
+        assert!(s.error_details[0].contains("SMU00001_20260831_220000.wav"));
+        assert!(s.error_details[0].contains("PCM entier"));
+        assert_eq!(names(&out), ["SMU00001_20260831_230000_000.wav"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fnv1a_64_reference_values() {
+        assert_eq!(fnv1a_64(b""), 0xcbf29ce484222325);
+        assert_eq!(fnv1a_64(b"a"), 0xaf63dc4c8601ec8c);
+        assert_eq!(fnv1a_64(b"foobar"), 0x85944171f73967e8);
     }
 }
