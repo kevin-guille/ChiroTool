@@ -881,6 +881,10 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
                           jobs=te_jobs, dry_run=dry_run, overwrite=False,
                           progress=progress)
     out["steps"].append({"step": "te10", **te_r})
+    # Tranches écartées (deux tranches au même nom) : la fenêtre finit
+    # « avec avertissements », jamais une perte silencieuse.
+    if te_r.get("warnings"):
+        out.setdefault("warnings", []).extend(te_r["warnings"])
 
     # 1.c : manifest + journal campagne + vérification indépendante.
     # Un Data_k sans WAV n'est pas une préparation réussie : le drapeau

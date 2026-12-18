@@ -375,3 +375,27 @@ def test_loaded_extension_is_built_from_this_lib_rs():
     binaire : fins de ligne du checkout comprises, comme include_bytes!)."""
     lib = Path(te10.__file__).resolve().parent / "rust_ext" / "src" / "lib.rs"
     assert te10.chirotool_fast.source_hash() == _fnv1a_64(lib.read_bytes())
+
+
+def test_prep_shows_discarded_slices_as_warnings(tmp_path, monkeypatch):
+    """Une tranche écartée remonte dans les avertissements de Préparer : la
+    fenêtre de suivi finit « avec avertissements », pas « Terminé »."""
+    import pipeline
+    import rename
+    from datetime import datetime
+    from naming import SessionMeta
+
+    nuit = tmp_path / "nuit"
+    nuit.mkdir()
+    (nuit / "a.wav").write_bytes(b"")
+    msg = "TE×10 : tranche de a.wav écartée (0.40 s d'enregistrement)"
+    monkeypatch.setattr(rename, "rename_session",
+                        lambda *a, **k: {"errors": [], "warnings": [],
+                                         "final_session_path": str(nuit)})
+    monkeypatch.setattr(te10, "process_folder",
+                        lambda *a, **k: {"written": 1, "warnings": [msg]})
+    meta = SessionMeta(date_debut=datetime(2026, 6, 1),
+                       n_site_tadarida="212097", n_point_fixe="Z3",
+                       n_passage=2, n_enregistreur=7, n_serie="SMU03126")
+    out = pipeline.run_phase_prep(nuit, meta, dry_run=True, force=False)
+    assert msg in (out.get("warnings") or [])
