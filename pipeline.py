@@ -48,7 +48,6 @@ import sys
 import warnings
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
 
@@ -68,12 +67,11 @@ from chiro_core import (
     TE10_IN_PROGRESS,
     _dir_has_wavs,
     _find_raw_wav_subdir,
-    parse_summary_txt,
     te10_interrupted,
     wav_dir_looks_time_expanded,
 )
 from manifest import Manifest, ManifestUnreadableError
-from naming import SessionMeta, canonical_session_dirname
+from naming import SessionMeta
 from verify import verify_cleanup, verify_rename, verify_te10
 
 # Même ensemble que repair._ETAT_NO_RETRIGGER : une reprise d'upload ne
@@ -253,11 +251,10 @@ def _find_existing_participation(client, *, site_id: str, point: str,
         my_id = str((me or {}).get("_id") or "") or None
     except Exception:
         my_id = None
-    site_iter = getattr(client, "iter_site_participations", None)
-    if my_id and callable(site_iter):
+    if my_id:
         try:
             saw_observer = False
-            for p in site_iter(site_id):
+            for p in client.iter_site_participations(site_id):
                 obs = p.get("observateur")
                 if obs:
                     saw_observer = True
@@ -1710,7 +1707,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             out["error"] = (
                 f"{len(failed)}/{len(wavs)} WAV n'ont pas pu être uploadés. "
                 "L'analyse n'a pas été lancée pour éviter un résultat partiel. "
-                "Relance « Upload + Tadarida » : seuls les WAV manquants seront "
+                "Relance « ☁ Upload » : seuls les WAV manquants seront "
                 "renvoyés (reprise automatique)."
             )
             if done_counter.get("token_dead"):
@@ -1877,7 +1874,7 @@ def _finish_upload_with_trigger(
     out["error"] = (
         f"Les WAV sont sur le serveur, mais le lancement de l'analyse "
         f"Tadarida a échoué : {trigger_err}. "
-        f"Relance « Upload + Tadarida » ou « 🔧 Vérifier / Réparer »."
+        f"Relance « ☁ Upload » ou « 🔧 Vérifier / Réparer »."
     )
     return out
 

@@ -83,7 +83,7 @@ def background_message(kind: str, label: str = "") -> str:
             "L'analyse Tadarida tourne sur les serveurs Vigie-Chiro, pas sur "
             "ton PC. Fermer cette fenêtre ne casse rien.\n\n"
             "Pour récupérer le tableur plus tard :\n"
-            "  • relance « Upload + Tadarida » sur la même nuit (la "
+            "  • relance « ☁ Upload » sur la même nuit (la "
             "participation existante est reprise) ;\n"
             "  • ou onglet Registre, bouton « 🔄 Sync API ».\n\n"
             "Fermer la fenêtre maintenant ?"

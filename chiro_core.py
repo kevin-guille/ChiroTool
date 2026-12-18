@@ -122,16 +122,6 @@ def classify_wav_name(name: str) -> str:
     return "unknown"
 
 
-def parse_vigiechiro_name(name: str) -> dict | None:
-    m = VIGIECHIRO_RE.match(name)
-    return m.groupdict() if m else None
-
-
-def parse_raw_name(name: str) -> dict | None:
-    m = RAW_RE.match(name)
-    return m.groupdict() if m else None
-
-
 # ---------------------------------------------------------------------------
 # Lecture WAV (header seulement, pas de décodage PCM)
 # ---------------------------------------------------------------------------
@@ -166,16 +156,6 @@ def read_wav_info(path: Path) -> WavInfo | None:
             )
     except (wave.Error, OSError, EOFError):
         return None
-
-
-def is_time_expanded(info: WavInfo) -> bool:
-    """
-    Heuristique : après TE×10 le sample rate est divisé par 10.
-    - Brut ultrasons : 192 kHz, 256 kHz, 384 kHz, 500 kHz...
-    - Après TE×10     : 19.2 kHz, 25.6 kHz, 38.4 kHz, 50 kHz...
-    On considère TE si sample rate <= 60 kHz.
-    """
-    return 0 < info.sample_rate <= 60_000
 
 
 # ---------------------------------------------------------------------------

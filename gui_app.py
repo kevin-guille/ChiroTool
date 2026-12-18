@@ -41,7 +41,7 @@ except ImportError:
 from chiro_core import SessionState, analyze_session, walk_sessions
 from credentials import load_token
 from gui_config import (
-    Settings, config_dir, is_portable, load_settings, remember_workspace,
+    config_dir, load_settings, remember_workspace,
     save_settings, single_instance_acquire, storage_info,
 )
 from gui_history import HistoryPanel
@@ -286,10 +286,6 @@ class SessionCard(ctk.CTkFrame):
 
     def is_batch_checked(self) -> bool:
         return self._batch_checked
-
-    def set_batch_checked(self, value: bool):
-        self._batch_var.set(bool(value))
-        self._batch_checked = bool(value)
 
     def set_selected(self, selected: bool):
         self._selected = selected
@@ -3281,7 +3277,7 @@ class ChiroToolApp(ctk.CTk):
             messagebox.showwarning(
                 "Pas d'observations",
                 "Aucun fichier participation-*-observations*.xlsx trouvé "
-                "dans ce dossier.\n\nLance d'abord l'upload + Tadarida."
+                "dans ce dossier.\n\nLance d'abord ☁ Upload."
             )
             return
         ValidationView(
@@ -3297,13 +3293,10 @@ class ChiroToolApp(ctk.CTk):
             messagebox.showwarning(
                 "Pas d'observations",
                 "Aucun tableur d'observations trouvé dans ce dossier.\n\n"
-                "Lance d'abord l'upload + Tadarida."
+                "Lance d'abord ☁ Upload."
             )
             return
         SynthesisView(self, session_path=s.path, xlsx_path=xlsx)
-
-    def _open_chirosurf_nights(self, s: SessionState):
-        self._open_chirosurf_nights_for_path(s.path, s.name)
 
     def _open_chirosurf_nights_for_path(self, session_path, session_name: str | None = None):
         """Prépare / liste les CSV nuit pour le logiciel externe (SPEC P4 / issues #3, #4.8)."""
@@ -3314,7 +3307,7 @@ class ChiroToolApp(ctk.CTk):
             messagebox.showwarning(
                 "Pas d'observations",
                 "Aucun tableur d'observations trouvé.\n"
-                "Lance d'abord l'upload + Tadarida.",
+                "Lance d'abord ☁ Upload.",
             )
             return
         try:
