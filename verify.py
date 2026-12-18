@@ -268,7 +268,8 @@ def verify_te10(session: Path, expected_factor: int = 10,
 # Cleanup
 # ---------------------------------------------------------------------------
 
-def verify_cleanup(session: Path, wav_dir: Path | None = None) -> VerifyResult:
+def verify_cleanup(session: Path, wav_dir: Path | None = None,
+                   observations: Path | None = None) -> VerifyResult:
     """
     Invariants après ``cleanup`` :
       1. Un ``*_cleanup.xlsx`` a été produit
@@ -282,6 +283,10 @@ def verify_cleanup(session: Path, wav_dir: Path | None = None) -> VerifyResult:
     ``wav_dir`` : dossier réellement nettoyé. Par défaut, la même recherche
     que le nettoyage (miroir TE×10 d'abord). Noms comparés sans tenir compte
     de la casse, comme le nettoyage (``_norm_stem``).
+
+    ``observations`` : tableur réellement lu par le nettoyage. Son
+    ``_cleanup.xlsx`` voisin est vérifié, pas le premier trouvé (un ancien
+    nettoyage d'un autre tableur peut rester dans le dossier).
     """
     import warnings
     warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
@@ -296,15 +301,22 @@ def verify_cleanup(session: Path, wav_dir: Path | None = None) -> VerifyResult:
     original_xlsx = None
     stats_json = session / "_stats_before_cleanup.json"
 
-    for p in session.iterdir():
-        if not p.is_file():
-            continue
-        n = p.name.lower()
-        if n.endswith(".xlsx") and "participation-" in n and "observations" in n:
-            if "_cleanup" in n:
-                cleanup_xlsx = p
-            elif "_cleanup" not in n:
-                original_xlsx = p
+    if observations is not None:
+        obs = Path(observations)
+        # Même nom que celui écrit par cleanup_session.
+        produced = obs.with_name(obs.stem + "_cleanup.xlsx")
+        cleanup_xlsx = produced if produced.is_file() else None
+        original_xlsx = obs if obs.is_file() else None
+    else:
+        for p in session.iterdir():
+            if not p.is_file():
+                continue
+            n = p.name.lower()
+            if n.endswith(".xlsx") and "participation-" in n and "observations" in n:
+                if "_cleanup" in n:
+                    cleanup_xlsx = p
+                elif "_cleanup" not in n:
+                    original_xlsx = p
 
     if cleanup_xlsx is None:
         r.add(False, "fichier _cleanup.xlsx absent")

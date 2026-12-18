@@ -509,17 +509,7 @@ def load_observation_sidecar(xlsx_path) -> dict:
     Ne lève jamais : renvoie ``{"entries": [], "sync": {}}`` si rien n'est
     lisible (xlsx reçu par mail, ancien, ou sidecar corrompu).
     """
-    p = Path(xlsx_path)
-    candidates = [_sidecar_path(p)]
-    base = observations_base_stem(p.stem)
-    if base != p.stem:
-        candidates.append(p.with_name(base + ".sync.json"))
-    m = _INITIALS_SUFFIX_RE.match(p.stem)
-    if m:
-        alt = p.with_name(m.group("base") + ".sync.json")
-        if alt not in candidates:
-            candidates.append(alt)
-    for c in candidates:
+    for c in _sidecar_candidates(xlsx_path):
         try:
             if c.exists():
                 with open(c, encoding="utf-8") as f:
@@ -531,6 +521,44 @@ def load_observation_sidecar(xlsx_path) -> dict:
         except (OSError, ValueError):
             continue
     return {"entries": [], "sync": {}}
+
+
+def _sidecar_candidates(xlsx_path) -> list[Path]:
+    """Sidecars possibles d'un tableur : le sien, puis celui du tableur
+    téléchargé (copie ``_<initiales>``)."""
+    p = Path(xlsx_path)
+    candidates = [_sidecar_path(p)]
+    base = observations_base_stem(p.stem)
+    if base != p.stem:
+        candidates.append(p.with_name(base + ".sync.json"))
+    m = _INITIALS_SUFFIX_RE.match(p.stem)
+    if m:
+        alt = p.with_name(m.group("base") + ".sync.json")
+        if alt not in candidates:
+            candidates.append(alt)
+    return candidates
+
+
+def load_portal_titles(xlsx_path) -> list[str] | None:
+    """Titres de TOUTES les données de la participation, silencieuses
+    comprises, relevés au téléchargement du tableur (#34).
+
+    Le tableur ne liste que les données qui ont des observations : un WAV
+    absent du tableur n'est silencieux que si le portail l'a reçu. None :
+    sidecar absent ou écrit avant ce relevé (on ne sait pas).
+    """
+    for c in _sidecar_candidates(xlsx_path):
+        try:
+            if not c.exists():
+                continue
+            with open(c, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        titres = data.get("titres") if isinstance(data, dict) else None
+        if isinstance(titres, list):
+            return [str(t) for t in titres if t]
+    return None
 
 
 def _taxon_short(tx: Any) -> str | None:
@@ -577,8 +605,13 @@ def save_observation_sidecar(xlsx_path, entries, sync) -> Path:
     l'état de synchro courant. Renvoie le chemin du sidecar écrit.
     """
     sidecar = _sidecar_path(xlsx_path)
-    _write_json_atomic(sidecar, {"schema": 1, "entries": entries or [],
-                                 "sync": sync or {}})
+    data = {"schema": 1, "entries": entries or [], "sync": sync or {}}
+    # Titres des données du portail (relevés au téléchargement) : gardés,
+    # le nettoyage s'en sert pour ne pas supprimer un WAV jamais envoyé.
+    titres = load_portal_titles(xlsx_path)
+    if titres is not None:
+        data["titres"] = titres
+    _write_json_atomic(sidecar, data)
     return sidecar
 
 
@@ -1406,6 +1439,9 @@ class VigieChiroClient:
         # ré-appariement robuste des lignes. Une observation n'a pas
         # d'identifiant propre sur le portail : seul l'index la désigne.
         entries: list[dict] = []
+        # Titres de toutes les données, silencieuses comprises (#34) : un
+        # WAV absent du tableur et de cette liste n'a jamais été reçu.
+        titres: list[str] = []
         row = 1  # ligne 1 = en-têtes ; les contacts commencent à la ligne 2
 
         _short = _taxon_short
@@ -1414,6 +1450,8 @@ class VigieChiroClient:
             n_files += 1
             donnee_id = donnee.get("_id")
             titre = donnee.get("titre") or ""
+            if titre:
+                titres.append(titre)
             obs_list = donnee.get("observations") or []
             if not obs_list:
                 n_silent += 1
@@ -1463,7 +1501,8 @@ class VigieChiroClient:
         # (aucune colonne ajoutée → zéro régression cleanup/validation) ; le
         # mapping serveur vit dans un fichier annexe <stem>.sync.json.
         sidecar = _sidecar_path(dst)
-        _write_json_atomic(sidecar, {"schema": 1, "entries": entries, "sync": {}})
+        _write_json_atomic(sidecar, {"schema": 1, "entries": entries, "sync": {},
+                                     "titres": titres})
 
         return {
             "path": str(dst),

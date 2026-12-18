@@ -1970,8 +1970,11 @@ def run_phase_cleanup(
     if ran:
         try:
             wav_dir = res.get("wav_dir")
-            vc = verify_cleanup(session,
-                                wav_dir=Path(wav_dir) if wav_dir else None)
+            verify_kw = {"wav_dir": Path(wav_dir) if wav_dir else None}
+            # Le _cleanup.xlsx du tableur réellement lu, pas le premier trouvé.
+            if res.get("observations_input"):
+                verify_kw["observations"] = Path(res["observations_input"])
+            vc = verify_cleanup(session, **verify_kw)
             cleanup_status = "ok" if vc.ok else "verify_failed"
             cleanup_notes = vc.short() if not vc.ok else None
         except Exception as e:
@@ -2004,6 +2007,9 @@ def run_phase_cleanup(
     files = stats.get("files", {})
     mb = files.get("bytes_to_delete", 0) / (1024 * 1024)
     disabled_txt = (" disabled=" + ",".join(sorted(disabled))) if disabled else ""
+    # WAV jamais reçus par le portail (#34) : gardés, comptés à part.
+    n_absent = files.get("absent_from_portal_kept", 0) or 0
+    absent_txt = f", {n_absent} absents du portail gardés" if n_absent else ""
     comment = (
         f"[{datetime.now():%Y-%m-%d}] Cleanup "
         f"chiros≥{thresholds['chiros']} ortho≥{thresholds['orthos']} "
@@ -2011,7 +2017,7 @@ def run_phase_cleanup(
         f"{disabled_txt} silent={silent_policy} "
         f"→ {files.get('planned_kept', 0)} gardés, "
         f"{files.get('planned_deleted', 0)} supprimés "
-        f"({mb:.0f} MB libérés)"
+        f"({mb:.0f} MB libérés){absent_txt}"
     ) if ran else ""
 
     # 5.b : écriture dans le Suivi du récap cleanup (visibilité contrat).
@@ -2051,6 +2057,7 @@ def run_phase_cleanup(
                                 "kept": files.get("planned_kept", 0),
                                 "deleted": files.get("planned_deleted", 0),
                                 "bytes_freed": files.get("bytes_to_delete", 0),
+                                "absent_from_portal_kept": n_absent,
                             },
                             notes=comment,
                             tool_version=TOOL_VERSION)

@@ -27,7 +27,13 @@ Règle de décision par WAV (demande utilisateur) :
 
 Un WAV présent sur disque mais sans contact dans le xlsx est traité selon
 ``--silent-policy`` : ``delete`` (défaut, le fichier est considéré silencieux)
-ou ``keep``.
+ou ``keep``. Si le sidecar du tableur porte les titres de toutes les données
+de la participation, un WAV absent de ces titres n'a jamais été reçu par le
+portail : il n'est pas silencieux, il est gardé et compté à part (#34).
+
+Le tableur lu est celui de la participation du manifest (copie de
+validation ``_XX`` comprise) ; celui d'une participation écartée ne l'est
+jamais.
 
 L'xlsx original n'est **jamais modifié**.
 
@@ -299,25 +305,56 @@ def cleanup_session(
         m = Manifest.load_or_create(session)
     except ManifestUnreadableError as e:
         out["errors"].append(str(e))
+        out["refusal"] = "manifest"
         return out
     if m.is_done("cleanup") and not force:
         out["warnings"].append("déjà nettoyé (cf manifest). Utilise --force pour relancer.")
         return out
 
-    # --- repérage de l'xlsx
-    obs_path = _find_observations_file(session)
+    # --- repérage de l'xlsx : celui de la participation du manifest (copie
+    # _XX comprise), jamais celui d'une participation écartée (ancien
+    # carré, autre compte, alignement). Sans identifiant : le plus récent.
+    from repair import discarded_participation_ids, find_local_observations_xlsx
+    manifest_pid = (m.meta or {}).get("vigiechiro_participation_id")
+    obs_path = find_local_observations_xlsx(
+        session, participation_id=manifest_pid or None,
+        exclude_ids=discarded_participation_ids(m))
     if obs_path is None:
+        other = _find_observations_file(session)
+        if other is not None:
+            pid_txt = f" ({manifest_pid})" if manifest_pid else ""
+            out["errors"].append(
+                f"Nettoyage refusé : {other.name} est le tableur d'une autre "
+                f"participation que celle de cette nuit{pid_txt} (participation "
+                f"écartée, ancien carré ou autre compte). Télécharge le "
+                f"tableur de la nuit avec Vérifier / Réparer. Rien n'a été "
+                f"supprimé."
+            )
+            out["refusal"] = "other_participation"
+            return out
         out["errors"].append(
             "pas de fichier 'participation-*-observations*.xlsx/csv' trouvé à la racine"
         )
+        out["refusal"] = "no_tableur"
         return out
     out["observations_input"] = str(obs_path)
+
+    # Titres de toutes les données reçues par le portail (sidecar du
+    # téléchargement). None : sidecar absent ou ancien, règle d'avant.
+    try:
+        from vigiechiro_api import load_portal_titles
+        portal_titles = load_portal_titles(obs_path)
+    except Exception:
+        portal_titles = None
+    portal_stems = (None if portal_titles is None
+                    else {_norm_stem(t) for t in portal_titles})
 
     # --- repérage du dossier WAV à nettoyer (priorité : miroir TE×10)
     data_k = _wav_dir_to_clean(session)
 
     if data_k is None:
         out["errors"].append("aucun dossier WAV trouvé dans la session")
+        out["refusal"] = "no_wav_dir"
         return out
     out["wav_dir"] = str(data_k)
 
@@ -329,6 +366,7 @@ def cleanup_session(
             f"colonnes attendues absentes dans {obs_path.name} : "
             f"trouvé={list(col.keys())}"
         )
+        out["refusal"] = "columns"
         return out
 
     out["n_rows_xlsx"] = len(rows)
@@ -411,6 +449,7 @@ def cleanup_session(
     to_delete: list[Path] = []
     silent_files: list[Path] = []
     kept_files: list[Path] = []
+    absent_from_portal: list[Path] = []
 
     for w in wavs:
         stem = _norm_stem(w.name)   # même normalisation (casse) que les clés xlsx
@@ -419,6 +458,10 @@ def cleanup_session(
                 kept_files.append(w)
             else:
                 to_delete.append(w)
+        elif portal_stems is not None and stem not in portal_stems:
+            # Aucune donnée sur le portail : jamais reçu, donc jamais
+            # analysé. Pas « silencieux » : gardé quelle que soit la règle.
+            absent_from_portal.append(w)
         else:
             silent_files.append(w)
     # WAV du dossier retrouvés dans le tableur (avant la politique silencieux)
@@ -428,6 +471,7 @@ def cleanup_session(
         to_delete.extend(silent_files)
     else:
         kept_files.extend(silent_files)
+    kept_files.extend(absent_from_portal)
 
     # --- stats avant suppression
     total_bytes_to_delete = 0
@@ -473,6 +517,8 @@ def cleanup_session(
             "in_xlsx": len(contacts_by_file),
             "on_disk_in_xlsx": n_on_disk_in_xlsx,
             "silent_on_disk": len(silent_files),
+            "absent_from_portal_kept": len(absent_from_portal),
+            "portal_titles_known": portal_stems is not None,
             "planned_kept": len(kept_files),
             "planned_deleted": len(to_delete),
             "bytes_total": total_bytes_all,
@@ -493,6 +539,7 @@ def cleanup_session(
             f"vérifie la participation sur le portail avant de supprimer. "
             f"Rien n'a été supprimé."
         )
+        out["refusal"] = "no_contact"
         return out
 
     # GARDE-FOU : aucun WAV du dossier visé n'apparaît dans le tableur. Les
@@ -506,7 +553,13 @@ def cleanup_session(
             f"à ce dossier (miroir TE×10 introuvable, ou tableur d'une autre "
             f"nuit). Rien n'a été supprimé."
         )
+        out["refusal"] = "no_match"
         return out
+
+    # Garde de masse (plus bas) : la simulation dit déjà si elle bloquera.
+    ratio = (len(to_delete) / total_wav) if total_wav else 0.0
+    out["mass_delete_blocked"] = bool(
+        ratio > mass_delete_ratio and not allow_mass_delete)
 
     # --- écriture de l'xlsx enrichi
     new_headers = list(headers) + ["cleanup_group", "cleanup_decision", "cleanup_reason"]
@@ -536,8 +589,7 @@ def cleanup_session(
         # WAV, on bloque sauf si ``allow_mass_delete=True``. Protège contre un
         # seuil mal configuré (ex: --threshold-chiros=0.99) qui détruirait
         # la nuit entière. L'xlsx annoté est déjà écrit pour revue.
-        ratio = (len(to_delete) / total_wav) if total_wav else 0.0
-        if ratio > mass_delete_ratio and not allow_mass_delete:
+        if out["mass_delete_blocked"]:
             out["errors"].append(
                 f"Suppression bloquée : {len(to_delete)}/{total_wav} WAV "
                 f"({ratio:.0%}) seraient supprimés (seuil sécurité "
@@ -590,6 +642,7 @@ def cleanup_session(
                 "wav_total": total_wav,
                 "wav_deleted": out["n_deleted"],
                 "wav_kept": total_wav - out["n_deleted"],
+                "wav_absent_from_portal_kept": len(absent_from_portal),
                 "bytes_deleted": total_bytes_to_delete,
                 "bytes_kept": total_bytes_all - total_bytes_to_delete,
                 "contacts_by_decision": dict(stats_contact),
@@ -601,6 +654,137 @@ def cleanup_session(
         m.save(session)
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# Nettoyer en lot : aperçu chiffré depuis les simulations
+# ---------------------------------------------------------------------------
+
+_REFUSAL_LABELS = {
+    "manifest": "manifest illisible",
+    "no_tableur": "pas de tableur d'observations",
+    "other_participation": "tableur d'une autre participation que celle de la nuit",
+    "no_wav_dir": "aucun dossier WAV",
+    "columns": "colonnes attendues absentes du tableur",
+    "no_contact": "tableur sans contact, analyse probablement en échec sur le portail",
+    "no_match": "aucun WAV du dossier dans le tableur, les noms ne correspondent pas",
+}
+
+
+def _fmt_volume(n_bytes: int) -> str:
+    if n_bytes >= 1024 ** 3:
+        return f"{n_bytes / 1024 ** 3:.2f} Go"
+    return f"{n_bytes / 1024 ** 2:.0f} Mo"
+
+
+def batch_plan_row(name: str, res) -> dict:
+    """Une nuit de l'aperçu du lot Nettoyer, depuis sa simulation.
+
+    ``res`` : retour de ``run_phase_cleanup(dry_run=True)``. ``status`` :
+    ``ready`` (partira en suppression si l'utilisateur confirme),
+    ``refused`` (garde : rien ne sera lancé) ou ``skipped`` (déjà nettoyée).
+    """
+    if not isinstance(res, dict):
+        res = {"errors": [str(res)]}
+    files = (res.get("stats") or {}).get("files") or {}
+    row = {
+        "name": name,
+        "status": "ready",
+        "reason": "",
+        "n_total": int(files.get("total_wav_on_disk") or 0),
+        "n_deleted": int(files.get("planned_deleted") or 0),
+        "bytes_to_delete": int(files.get("bytes_to_delete") or 0),
+        "n_absent_portal": int(files.get("absent_from_portal_kept") or 0),
+    }
+    errors = list(res.get("errors") or [])
+    if res.get("error"):
+        errors.insert(0, res["error"])
+    warnings = [str(w) for w in (res.get("warnings") or [])]
+    if errors:
+        row["status"] = "refused"
+        reason = _REFUSAL_LABELS.get(res.get("refusal") or "")
+        if not reason:
+            reason = str(errors[0]).strip().splitlines()[0]
+            if len(reason) > 160:
+                reason = reason[:157] + "..."
+        row["reason"] = reason
+    elif not res.get("stats"):
+        row["status"] = "skipped"
+        if any("déjà nettoyé" in w for w in warnings):
+            row["reason"] = "déjà nettoyée"
+        else:
+            row["reason"] = warnings[0] if warnings else "rien à nettoyer"
+    elif res.get("mass_delete_blocked"):
+        # Le lot ne passe pas la garde des 80 % : la nuit se nettoie seule,
+        # avec sa double confirmation.
+        pct = (row["n_deleted"] / row["n_total"]) if row["n_total"] else 0.0
+        row["status"] = "refused"
+        row["reason"] = (f"{row['n_deleted']} WAV sur {row['n_total']} "
+                         f"({pct * 100:.0f} %) à supprimer, plus de 80 % : à "
+                         f"nettoyer seule, avec sa confirmation")
+    return row
+
+
+def batch_plan_line(row: dict) -> str:
+    """Ligne lisible d'une nuit de l'aperçu."""
+    if row.get("status") != "ready":
+        return f"  • {row['name']} : {row.get('reason') or '?'}"
+    line = (f"  • {row['name']} : {row['n_deleted']} WAV à supprimer sur "
+            f"{row['n_total']} ({_fmt_volume(row['bytes_to_delete'])})")
+    if row.get("n_absent_portal"):
+        line += f" · absents du portail, gardés : {row['n_absent_portal']}"
+    return line
+
+
+def batch_plan_lines(rows: list[dict], max_nights: int | None = None) -> list[str]:
+    """Aperçu chiffré d'un lot Nettoyer : par nuit et au total, nuits
+    refusées et ignorées. ``max_nights`` : nuits listées par rubrique (le
+    reste est résumé), pour une boîte de dialogue."""
+    ready = [r for r in rows if r.get("status") == "ready"]
+    refused = [r for r in rows if r.get("status") == "refused"]
+    skipped = [r for r in rows if r.get("status") == "skipped"]
+
+    def _section(items: list[dict]) -> list[str]:
+        shown = items if max_nights is None else items[:max_nights]
+        out = [batch_plan_line(r) for r in shown]
+        if len(items) > len(shown):
+            out.append(f"  + {len(items) - len(shown)} autre(s) nuit(s), "
+                       f"détail dans la fenêtre de suivi")
+        return out
+
+    lines = ["Simulation terminée : rien n'a encore été supprimé."]
+    if ready:
+        lines += ["", f"À nettoyer : {len(ready)} nuit(s)"]
+        lines += _section(ready)
+        n_del = sum(r["n_deleted"] for r in ready)
+        n_tot = sum(r["n_total"] for r in ready)
+        vol = sum(r["bytes_to_delete"] for r in ready)
+        total = (f"Total : {n_del} WAV à supprimer sur {n_tot} "
+                 f"({_fmt_volume(vol)})")
+        n_abs = sum(r.get("n_absent_portal") or 0 for r in ready)
+        if n_abs:
+            total += f" · absents du portail, gardés : {n_abs}"
+        lines.append(total)
+    if refused:
+        lines += ["", f"Refusées, non lancées : {len(refused)} nuit(s)"]
+        lines += _section(refused)
+    if skipped:
+        lines += ["", f"Ignorées : {len(skipped)} nuit(s)"]
+        lines += _section(skipped)
+    return lines
+
+
+def cleanup_outcome_line(res) -> str | None:
+    """Bilan d'une suppression réelle (lot), ou None si rien n'a tourné."""
+    if not isinstance(res, dict) or "n_deleted" not in res or res.get("errors"):
+        return None
+    files = (res.get("stats") or {}).get("files") or {}
+    line = (f"WAV supprimés : {res['n_deleted']} sur "
+            f"{files.get('total_wav_on_disk', 0)}")
+    n_abs = files.get("absent_from_portal_kept") or 0
+    if n_abs:
+        line += f" · absents du portail, gardés : {n_abs}"
+    return line
 
 
 # ---------------------------------------------------------------------------
@@ -631,6 +815,8 @@ def _print_plan(out: dict) -> None:
         print(f"\nFichiers WAV sur disque : {f['total_wav_on_disk']}")
         print(f"   dans xlsx            : {f['in_xlsx']}")
         print(f"   silencieux           : {f['silent_on_disk']}")
+        if f.get("absent_from_portal_kept"):
+            print(f"   absents du portail   : {f['absent_from_portal_kept']} (gardés)")
         print(f"   → conservés (plan)   : {f['planned_kept']}")
         print(f"   → supprimés (plan)   : {f['planned_deleted']}")
         mb = f['bytes_to_delete'] / (1024 * 1024)

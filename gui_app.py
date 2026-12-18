@@ -1009,6 +1009,11 @@ class ChiroToolApp(ctk.CTk):
                 "Attends la fin, ou décoche-les, avant de lancer le lot.",
             )
             return
+        if phase == "cleanup":
+            # Nettoyer : rien n'est supprimé sans aperçu chiffré. Simulation
+            # de chaque nuit d'abord, confirmation ensuite.
+            self._preview_batch_cleanup(sessions)
+            return
         from tkinter import messagebox as mb
         if not mb.askyesno(
             "Confirmer le batch",
@@ -1023,8 +1028,110 @@ class ChiroToolApp(ctk.CTk):
             return
         self._run_batch_serial(phase, sessions)
 
-    def _run_batch_serial(self, phase: str, sessions: list):
-        """Lance le batch en série : une session traitée, puis la suivante."""
+    def _preview_batch_cleanup(self, sessions: list):
+        """Nettoyer en lot, premier temps : simulation de chaque nuit.
+
+        La simulation (``dry_run=True`` : rien n'est écrit ni supprimé)
+        tourne dans le fil de la fenêtre de suivi, sans appel Tk. Sa fin
+        revient sur le fil de l'interface (``on_done``), qui montre
+        l'aperçu chiffré. Les nuits restent réservées pendant la simulation.
+        """
+        from gui_runner import RunDialog
+        from cleanup import batch_plan_line, batch_plan_row
+        import logging as _log
+        settings_used = self.settings
+
+        def worker(log, progress=None):
+            plan = []
+            total = len(sessions)
+            log(f"=== Simulation du nettoyage : {total} nuit(s), "
+                f"rien n'est supprimé ===")
+            for i, s in enumerate(sessions, 1):
+                if progress:
+                    progress(i - 1, total, f"simulation {i}/{total}")
+                try:
+                    r = self._run_phase_for(s, "cleanup", log, None,
+                                            dry_run=True)
+                except Exception as e:
+                    _log.exception("Simulation du nettoyage en échec : %s",
+                                   s.path)
+                    r = {"errors": [f"simulation en échec : {e}"]}
+                row = batch_plan_row(s.name, r)
+                row["session_obj"] = s
+                plan.append(row)
+                log(batch_plan_line(row))
+            if progress:
+                progress(total, total, "simulation terminée")
+            return {"plan": plan}
+
+        def _after(result):
+            self._confirm_batch_cleanup((result or {}).get("plan") or [], dlg,
+                                        settings_used=settings_used)
+
+        dlg = RunDialog(self, title=f"Simulation du nettoyage · "
+                                    f"{len(sessions)} nuit(s)",
+                        worker=worker, modal=False, kind="batch",
+                        on_done=_after)
+        self._run_dialogs["batch:cleanup"] = dlg
+        for s in sessions:
+            self._run_dialogs[str(s.path)] = dlg
+
+    def _confirm_batch_cleanup(self, plan: list, sim_dialog=None,
+                               settings_used=None):
+        """Nettoyer en lot, second temps : aperçu chiffré, puis confirmation.
+
+        Fil de l'interface. Réponse Non par défaut. Seules les nuits prêtes
+        partent en suppression réelle : une nuit refusée par une garde, ou
+        déjà nettoyée, n'est pas lancée. ``settings_used`` : préférences de
+        la simulation ; enregistrées entre-temps, l'aperçu n'est plus juste.
+        """
+        from cleanup import batch_plan_lines
+        import logging as _log
+        if settings_used is not None and self.settings is not settings_used:
+            messagebox.showinfo(
+                "Nettoyer en lot",
+                "Les préférences ont changé pendant la simulation : l'aperçu "
+                "ne correspond plus. Relance Nettoyer sur le lot.\n\n"
+                "Rien n'a été supprimé.")
+            return
+        lines = batch_plan_lines(plan)
+        _log.info("Nettoyer en lot, aperçu :\n%s", "\n".join(lines))
+        ready = [row for row in plan if row.get("status") == "ready"]
+        if not ready:
+            messagebox.showinfo(
+                "Nettoyer en lot",
+                "\n".join(batch_plan_lines(plan, max_nights=15))
+                + "\n\nAucune nuit à nettoyer. Rien n'a été supprimé.")
+            return
+        t = self.settings
+        if not messagebox.askyesno(
+            "Confirmer la suppression",
+            "\n".join(batch_plan_lines(plan, max_nights=15)) + "\n\n"
+            f"Seuils : chiro ≥ {t.threshold_chiros:.2f}  ortho ≥ "
+            f"{t.threshold_orthos:.2f}  micromam ≥ {t.threshold_micromam:.2f}  "
+            f"oiseaux ≥ {t.threshold_oiseaux:.2f}\n"
+            f"Silencieux : {t.silent_policy}   ·   "
+            f"Taxon inconnu : {t.unknown_action}\n\n"
+            f"⚠ Suppression IRRÉVERSIBLE, sur les {len(ready)} nuit(s) "
+            f"à nettoyer seulement.\n\nContinuer ?",
+            default=messagebox.NO, icon=messagebox.WARNING,
+        ):
+            _log.info("Nettoyer en lot : annulé à l'aperçu, rien supprimé")
+            return
+        try:
+            if sim_dialog is not None:
+                sim_dialog.destroy()
+        except Exception:
+            pass
+        self._run_batch_serial("cleanup", [row["session_obj"] for row in ready],
+                               preamble=lines)
+
+    def _run_batch_serial(self, phase: str, sessions: list, preamble=None):
+        """Lance le batch en série : une session traitée, puis la suivante.
+
+        ``preamble`` : lignes écrites en tête de la fenêtre de suivi (aperçu
+        confirmé du Nettoyer).
+        """
         from gui_runner import RunDialog
         title = f"Batch {phase} · {len(sessions)} session(s)"
         # On met le compteur (i/N) dans le titre live, et on chaîne les phases
@@ -1042,6 +1149,10 @@ class ChiroToolApp(ctk.CTk):
         def worker(log, progress=None):
             results = []
             total = len(sessions)
+            if preamble:
+                for line in preamble:
+                    log(line)
+                log("")
 
             # === Phase 1 : exécution séquentielle de la phase principale ===
             label_phase_1 = "Upload" if phase == "upload" else phase.capitalize()
@@ -1248,12 +1359,14 @@ class ChiroToolApp(ctk.CTk):
         from pipeline import resolve_meta_for_batch
         return resolve_meta_for_batch(s.path)
 
-    def _run_phase_for(self, s, phase: str, log, progress):
+    def _run_phase_for(self, s, phase: str, log, progress, dry_run: bool = False):
         """Exécute une phase pour une session donnée dans un contexte batch.
 
         Pour phase="upload" : fait SEULEMENT l'upload + trigger_compute (pas
         de wait/fetch — ils sont orchestrés en parallèle après dans
         _run_batch_upload_pipelined).
+
+        ``dry_run`` : simulation du Nettoyer (aperçu du lot), rien supprimé.
         """
         from gui_runner import _capture_stdout
         if phase == "prep":
@@ -1333,13 +1446,19 @@ class ChiroToolApp(ctk.CTk):
                 "micromam": t.threshold_micromam,
                 "oiseaux": t.threshold_oiseaux,
             }
-            return _capture_stdout(
+            res = _capture_stdout(
                 lambda: run_phase_cleanup(
                     s.path, thresholds, set(),
                     t.silent_policy, t.unknown_action,
-                    dry_run=False, force=False, progress=progress),
+                    dry_run=dry_run, force=False, progress=progress),
                 log,
             )
+            if not dry_run:
+                from cleanup import cleanup_outcome_line
+                line = cleanup_outcome_line(res)
+                if line:
+                    log(f"  {line}")
+            return res
         return {"error": f"phase inconnue : {phase}"}
 
     def _build_detail_panel(self):
