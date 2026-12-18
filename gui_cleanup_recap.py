@@ -228,12 +228,15 @@ class CleanupRecapDialog(ctk.CTkToplevel):
         # Stats textuelles en dessous
         n_kept = files.get("planned_kept", 0)
         n_del = files.get("planned_deleted", 0)
+        n_abs = files.get("absent_from_portal_kept", 0) or 0
+        abs_line = (f"\n    dont {n_abs} absents du portail (jamais reçus), gardés"
+                    if n_abs else "")
         ratio = (to_del / total * 100) if total else 0.0
         ctk.CTkLabel(
             card, anchor="w",
             text=(
                 f"  • Avant : {files.get('total_wav_on_disk', 0)} WAV  ·  {_fmt_size(total)}\n"
-                f"  • Conservés : {n_kept} WAV  ·  {_fmt_size(kept)}\n"
+                f"  • Conservés : {n_kept} WAV  ·  {_fmt_size(kept)}{abs_line}\n"
                 f"  • Supprimés : {n_del} WAV  ·  {_fmt_size(to_del)}  "
                 f"({ratio:.0f} % du volume)"
             ),

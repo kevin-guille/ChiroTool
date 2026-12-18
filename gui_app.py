@@ -3192,6 +3192,10 @@ class ChiroToolApp(ctk.CTk):
         files = (stats or {}).get("files", {}) if isinstance(stats, dict) else {}
         n_tot = files.get("total_wav_on_disk", 0) or 0
         n_del = files.get("planned_deleted", 0) or 0
+        # WAV que le portail n'a jamais reçus : gardés, comptés à part.
+        n_abs = files.get("absent_from_portal_kept", 0) or 0
+        abs_line = (f"    dont {n_abs} absents du portail (jamais reçus), "
+                    f"gardés\n") if n_abs else ""
         # Dossier visé et WAV retrouvés dans le tableur : un tableur qui ne
         # porte pas les noms de ce dossier se voit avant toute suppression.
         wav_dir = (stats or {}).get("wav_dir") if isinstance(stats, dict) else None
@@ -3210,7 +3214,8 @@ class ChiroToolApp(ctk.CTk):
             f"{'?' if n_match is None else n_match} sur {n_tot}\n\n"
             f"Sur {n_tot} fichiers WAV :\n"
             f"  • {n_del} seront SUPPRIMÉS définitivement  (~{go:.2f} Go)\n"
-            f"  • {n_tot - n_del} seront conservés\n\n"
+            f"  • {n_tot - n_del} seront conservés\n"
+            f"{abs_line}\n"
             f"Seuils : chiro ≥ {t.threshold_chiros:.2f}  ortho ≥ {t.threshold_orthos:.2f}  "
             f"micromam ≥ {t.threshold_micromam:.2f}  oiseaux ≥ {t.threshold_oiseaux:.2f}\n"
             f"Silencieux : {t.silent_policy}   ·   Taxon inconnu : {t.unknown_action}\n\n"

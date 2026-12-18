@@ -640,3 +640,29 @@ class TestBatchCleanupPreview:
         assert len(asked) == 1
         assert fake.serial_calls and fake.serial_calls[0][0] == "prep"
         assert _Dialog.created == []
+
+
+# ---------------------------------------------------------------------------
+# WAV absents du portail : visibles dans la confirmation d'une nuit seule
+# ---------------------------------------------------------------------------
+
+def test_single_night_confirmation_shows_wav_absent_from_portal(monkeypatch):
+    import gui_app
+    asked = []
+
+    def fake_ask(title, message, **kw):
+        asked.append(message)
+        return False                      # Non : rien ne part
+    monkeypatch.setattr(gui_app.messagebox, "askyesno", fake_ask)
+    fake = SimpleNamespace(settings=_settings(),
+                           _refuse_if_this_night_is_running=lambda s: False)
+    night = SimpleNamespace(name="nuit", path=Path("nuit"))
+    stats = {"wav_dir": "Data_k", "files": {
+        "total_wav_on_disk": 10, "planned_deleted": 4, "on_disk_in_xlsx": 7,
+        "bytes_to_delete": 0, "absent_from_portal_kept": 3}}
+    gui_app.ChiroToolApp._confirm_and_run_cleanup(fake, night, None, stats)
+    assert asked and "dont 3 absents du portail" in asked[0]
+    asked.clear()
+    stats["files"]["absent_from_portal_kept"] = 0
+    gui_app.ChiroToolApp._confirm_and_run_cleanup(fake, night, None, stats)
+    assert asked and "absents du portail" not in asked[0]

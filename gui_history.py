@@ -40,6 +40,9 @@ STATUS_COLORS = {
     "partial":        ("#bf8700", "#d29922"),
     "verify_failed":  ("#b35900", "#e89a3c"),
     "error":          ("#cf222e", "#f85149"),
+    # Expansion TE×10 commencée, pas terminée : en cours, ou coupée
+    # (ChiroTool fermé, PC éteint) si plus rien ne tourne.
+    "in_progress":    ("#bf8700", "#d29922"),
 }
 
 STATUS_LABELS = {
@@ -48,6 +51,7 @@ STATUS_LABELS = {
     "partial":        "◑ partiel",
     "verify_failed":  "⚠ vérif échouée",
     "error":          "✗ erreur",
+    "in_progress":    "◔ commencé, pas terminé",
 }
 
 
