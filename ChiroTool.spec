@@ -39,15 +39,31 @@ datas += [("taxons_vigiechiro.csv", ".")]
 # sys._MEIPASS (fenêtre principale appelle iconbitmap au démarrage).
 datas += [("icon.ico", ".")]
 
+# Contrôles avant build (build_checks.py)
+import sys as _sys
+if str(SPECPATH) not in _sys.path:
+    _sys.path.insert(0, str(SPECPATH))
+import build_checks as _checks
+
+# Extension Rust : embarquée seulement si elle vient du rust_ext/src/lib.rs
+# actuel (chirotool_fast.source_hash()). Sinon le build est refusé.
+# CHIROTOOL_BUILD_NO_RUST=1 : build sans Rust, extension non embarquée.
+_embed_rust = _checks.rust_extension_to_embed(
+    Path(SPECPATH) / "rust_ext" / "src" / "lib.rs")
+if not _embed_rust:
+    print("ChiroTool.spec : build sans l'extension Rust "
+          f"({_checks.NO_RUST_ENV}=1), TE×10 en Python seul.")
+
 # -- Hidden imports --
 # Modules utilisés via importlib ou en dynamique (à déclarer explicitement)
 hidden = [
-    "chirotool_fast",       # extension Rust
     "keyring.backends.Windows",   # backend keyring Windows
     "win32timezone",        # sous-dépendance keyring
     "PIL.ImageTk",          # pastilles de synchro (gouttière validation)
     "tile_cache",           # cache des tuiles, importé dans gui_map (fonctions)
 ]
+if _embed_rust:
+    hidden.append("chirotool_fast")   # extension Rust
 # Tous les sous-modules tkintermapview (certains sont chargés dynamiquement)
 hidden += collect_submodules("tkintermapview")
 
@@ -71,7 +87,7 @@ a = Analysis(
         "numpy",       # pas utilisé directement
         "scipy",
         "matplotlib",
-    ],
+    ] + ([] if _embed_rust else ["chirotool_fast"]),   # te10 l'importe
     noarchive=False,
     optimize=0,
 )
@@ -83,9 +99,6 @@ pyz = PYZ(a.pure)
 # moins suspect pour les heuristiques antivirus. Auteur = Kevin Guille (projet
 # personnel).
 # La version est générée depuis version.py pour rester toujours synchronisée.
-import sys as _sys
-if str(SPECPATH) not in _sys.path:
-    _sys.path.insert(0, str(SPECPATH))
 from version import __version__ as _APP_VER
 _nums = (_APP_VER.split("-")[0].split(".") + ["0", "0", "0", "0"])[:4]
 _vt = tuple(int(x) for x in _nums)

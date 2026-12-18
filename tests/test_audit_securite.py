@@ -318,3 +318,61 @@ class TestUrlS3DansLesErreurs:
         with pytest.raises(NetworkError) as ei:
             c.download_file(OID, tmp_path / "a.wav")
         _no_secret("".join(traceback.format_exception(ei.value)))
+
+
+# ---------------------------------------------------------------------------
+# B2 : extension Rust embarquée = extension du lib.rs actuel
+# ---------------------------------------------------------------------------
+
+class TestExtensionRustEmbarquee:
+
+    def test_fnv1a_valeurs_de_reference(self, tmp_path):
+        # Mêmes valeurs que le test Rust fnv1a_64_reference_values.
+        from build_checks import fnv1a_64, rust_source_hash
+        assert fnv1a_64(b"") == 0xcbf29ce484222325
+        assert fnv1a_64(b"a") == 0xaf63dc4c8601ec8c
+        lib = tmp_path / "lib.rs"
+        lib.write_bytes(b"foobar")
+        assert rust_source_hash(lib) == 0x85944171f73967e8
+
+    def _lib(self, tmp_path):
+        lib = tmp_path / "rust_ext" / "src" / "lib.rs"
+        lib.parent.mkdir(parents=True)
+        lib.write_bytes(b"foobar")
+        return lib
+
+    def test_extension_du_lib_rs_actuel_embarquee(self, tmp_path):
+        from build_checks import rust_extension_to_embed
+        mod = types.SimpleNamespace(source_hash=lambda: 0x85944171f73967e8)
+        assert rust_extension_to_embed(
+            self._lib(tmp_path), env={}, import_module=lambda n: mod) is True
+
+    @pytest.mark.parametrize("mod, motif", [
+        (types.SimpleNamespace(source_hash=lambda: 1), "ne vient pas"),
+        (types.SimpleNamespace(__version__="0.2.0"), "source_hash"),
+        (None, "pas installée"),
+    ])
+    def test_build_refuse(self, tmp_path, mod, motif):
+        from build_checks import rust_extension_to_embed
+
+        def imp(name):
+            if mod is None:
+                raise ImportError(name)
+            return mod
+        with pytest.raises(SystemExit, match=motif):
+            rust_extension_to_embed(self._lib(tmp_path), env={},
+                                    import_module=imp)
+
+    def test_build_sans_rust_explicite(self, tmp_path):
+        from build_checks import NO_RUST_ENV, rust_extension_to_embed
+
+        def imp(name):
+            raise AssertionError("l'extension ne doit pas être lue")
+        assert rust_extension_to_embed(
+            self._lib(tmp_path), env={NO_RUST_ENV: "1"},
+            import_module=imp) is False
+
+    def test_spec_branche_le_controle(self):
+        spec = (ROOT / "ChiroTool.spec").read_text(encoding="utf-8")
+        assert "_checks.rust_extension_to_embed(" in spec
+        assert '"chirotool_fast",       # extension Rust' not in spec
