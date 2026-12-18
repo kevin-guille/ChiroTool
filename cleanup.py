@@ -9,7 +9,7 @@ taxonomique**, et :
      explicitent la décision par contact :
         - ``cleanup_group``       : 'chiros'|'orthos'|'micromam'|'oiseaux'|'noise'|'unknown'
         - ``cleanup_decision``    : 'kept'|'deleted_noise'|'deleted_low_confidence'|
-                                    'deleted_group_disabled'|'deleted_no_contact'
+                                    'deleted_group_disabled'|'deleted_unknown_group'
         - ``cleanup_reason``      : texte court lisible
   2. supprime les WAV du miroir TE×10 (``Data_k/`` ou dossier équivalent,
      même recherche que le scan) qui ne sont gardés par aucun contact

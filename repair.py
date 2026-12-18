@@ -1358,11 +1358,11 @@ def diagnose_and_repair_session(
             fields["vigiechiro_participation_id"] = report.participation_id
         if report.local_flags.get("uploaded") or ACTION_SET_UPLOADED in report.applied_actions:
             fields["uploaded"] = 1
-        # analyzed côté registry = xlsx présent OU état terminal (upgrade-only
-        # cohérent avec sync_from_api). On ne downgrade jamais.
-        if report.has_xlsx or (etat or "").strip().upper() in _ETAT_DONE:
-            if report.has_xlsx:
-                fields["analyzed"] = 1
+        # analyzed côté registre : tableur présent seulement. Un état FINI
+        # sans tableur ne suffit pas (l'analyse a pu échouer sur le portail).
+        # On ne rétrograde jamais.
+        if report.has_xlsx:
+            fields["analyzed"] = 1
         try:
             # N'écrit que si la session existe déjà dans le registry
             existing = None
