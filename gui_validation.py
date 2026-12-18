@@ -27,6 +27,7 @@ Fonctionnalités :
 
 from __future__ import annotations
 
+import re
 import os
 import subprocess
 import sys
@@ -1743,6 +1744,26 @@ class ValidationView(ctk.CTkToplevel):
 # ---------------------------------------------------------------------------
 # Helper : trouver l'xlsx d'observations dans une session
 # ---------------------------------------------------------------------------
+
+def existing_copy_initiales(session_path: Path) -> str:
+    """Initiales de la copie de validation déjà présente dans la nuit.
+
+    ``participation-…-observations_KG.xlsx`` rend ``"KG"``. Rien, ou
+    plusieurs initiales différentes : chaîne vide. Une seule lecture du
+    dossier, sans réseau.
+    """
+    found: set[str] = set()
+    try:
+        names = [p.name for p in Path(session_path).iterdir()]
+    except OSError:
+        return ""
+    for name in names:
+        m = re.match(r"^participation-.*observations_([A-Za-z]{2,3})\.xlsx$",
+                     name, re.IGNORECASE)
+        if m and "_cleanup" not in name.lower():
+            found.add(m.group(1).upper())
+    return found.pop() if len(found) == 1 else ""
+
 
 def find_observations_xlsx(session_path: Path,
                            initiales: str | None = None) -> Path | None:

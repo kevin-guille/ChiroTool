@@ -291,6 +291,32 @@ class TestInitiales:
         fresh = SimpleNamespace(settings=gui_config.load_settings())
         assert gui_app.ChiroToolApp._guess_initiales(fresh) == "KE"
 
+    def test_copie_deja_validee_donne_les_initiales(self, tmp_path,
+                                                    monkeypatch):
+        """Première ouverture après la mise à jour : la nuit a déjà une
+        copie ``_KG`` (initiales d'avant). Elles sont reprises, pas celles
+        du nom Windows : la validation continue dans le même fichier."""
+        import gui_app
+        import gui_config
+        monkeypatch.setenv("USERNAME", "kegui")
+        nuit = tmp_path / "nuit"
+        nuit.mkdir()
+        (nuit / "participation-abc-observations.xlsx").write_bytes(b"")
+        (nuit / "participation-abc-observations_KG.xlsx").write_bytes(b"")
+        (nuit / "participation-abc-observations_KG_cleanup.xlsx").write_bytes(b"")
+        fake = SimpleNamespace(settings=gui_config.Settings())
+        assert gui_app.ChiroToolApp._guess_initiales(fake, nuit) == "KG"
+        assert gui_config.load_settings().validation_initiales == "KG"
+
+    def test_copies_aux_initiales_differentes_ignorees(self, tmp_path,
+                                                       monkeypatch):
+        from gui_validation import existing_copy_initiales
+        nuit = tmp_path / "nuit"
+        nuit.mkdir()
+        (nuit / "participation-abc-observations_KG.xlsx").write_bytes(b"")
+        (nuit / "participation-abc-observations_AB.xlsx").write_bytes(b"")
+        assert existing_copy_initiales(nuit) == ""
+
     def test_initiales_deja_choisies_gardees(self, monkeypatch):
         import gui_app
         import gui_config

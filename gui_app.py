@@ -57,7 +57,9 @@ from gui_runner import (
     run_repair_diagnose,
     run_upload_flow,
 )
-from gui_validation import ValidationView, find_observations_xlsx
+from gui_validation import (
+    ValidationView, existing_copy_initiales, find_observations_xlsx,
+)
 from gui_synthesis import SynthesisView
 from gui_wizard import open_wizard
 from gui_windowing import bind_modal, install_show_desktop_restore
@@ -3056,7 +3058,7 @@ class ChiroToolApp(ctk.CTk):
 
     def _open_validation_view(self, s: SessionState):
         """Ouvre la fenêtre de validation de la nuit."""
-        initiales = self._guess_initiales()
+        initiales = self._guess_initiales(s.path)
         xlsx = find_observations_xlsx(s.path, initiales=initiales)
         if xlsx is None:
             messagebox.showwarning(
@@ -3253,7 +3255,7 @@ class ChiroToolApp(ctk.CTk):
             command=dlg.destroy,
         ).pack(side="right")
 
-    def _guess_initiales(self) -> str:
+    def _guess_initiales(self, session_path: Path | None = None) -> str:
         """Initiales des copies de validation (2 lettres majuscules).
 
         Devinées une seule fois puis gardées dans les préférences : avant,
@@ -3266,7 +3268,17 @@ class ChiroToolApp(ctk.CTk):
         saved = (getattr(settings, "validation_initiales", None) or "").strip()
         if saved:
             return saved
-        ini = ""
+        # Copie déjà validée dans cette nuit (``…-observations_KG.xlsx``) :
+        # ses initiales sont reprises, la suite de la validation reste dans
+        # le même fichier. Une seule lecture du dossier, sans réseau.
+        ini = existing_copy_initiales(session_path) if session_path else ""
+        if ini:
+            settings.validation_initiales = ini
+            try:
+                save_settings(settings)
+            except Exception:
+                pass
+            return ini
         # Nom d'utilisateur Windows
         try:
             u = os.environ.get("USERNAME") or os.environ.get("USER") or ""
