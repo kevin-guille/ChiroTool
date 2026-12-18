@@ -175,6 +175,35 @@ def _check_api_path(method: str, path: str) -> None:
             "ou le registre d'où il vient.")
 
 
+def _s3_error_text(err, signed_url: str) -> str:
+    """Erreur d'un échange avec S3, sans l'URL signée.
+
+    Le texte d'une exception requests recopie l'URL avec
+    ``X-Amz-Credential`` et ``X-Amz-Signature``. Ce texte finit dans
+    ``chirotool.log``, souvent collé dans une issue publique. On ne garde
+    que le type de l'exception et l'hôte. Nos propres ``ApiError`` ne
+    portent qu'un code HTTP : elles passent telles quelles.
+    """
+    if isinstance(err, ApiError):
+        return str(err)
+    from urllib.parse import urlparse
+    try:
+        host = urlparse(signed_url).hostname or "?"
+    except ValueError:
+        host = "?"
+    return f"{type(err).__name__} vers {host}"
+
+
+def _s3_error_code(body: str | None) -> str:
+    """Code d'erreur S3 (``<Code>AccessDenied</Code>``), sans le reste.
+
+    Le corps d'un refus S3 peut recopier la requête signée
+    (``CanonicalRequest``, ``SignatureProvided``).
+    """
+    m = re.search(r"<Code>([A-Za-z0-9.]{1,64})</Code>", body or "")
+    return m.group(1) if m else ""
+
+
 def treatment_error_summary(traitement) -> str | None:
     """Cause courte d'un traitement Tadarida en échec, ou None.
 
@@ -2106,7 +2135,8 @@ class VigieChiroClient:
             raise
         file_id = meta.get("_id") or meta.get("id")
         if not file_id:
-            raise ApiError(f"réponse POST /fichiers sans _id : {meta}")
+            shown = {k: v for k, v in meta.items() if k != "s3_signed_url"}
+            raise ApiError(f"réponse POST /fichiers sans _id : {shown}")
 
         if not use_multipart:
             # 2. upload single-part
@@ -2213,9 +2243,10 @@ class VigieChiroClient:
                     return  # succès
                 # 4xx (URL expirée/refusée) : inutile de retry
                 if 400 <= resp.status_code < 500:
+                    code = _s3_error_code(resp.text)
                     raise ApiError(
-                        f"upload S3 refusé (HTTP {resp.status_code}): "
-                        f"{resp.text[:200]}")
+                        f"upload S3 refusé (HTTP {resp.status_code})"
+                        + (f" : {code}" if code else ""))
                 last_err = ApiError(f"upload S3 HTTP {resp.status_code}")
             except (requests.RequestException,) as e:
                 last_err = e
@@ -2224,7 +2255,8 @@ class VigieChiroClient:
             # Backoff avant retry
             if attempt < max_retries - 1:
                 _time.sleep(1.5 * (attempt + 1))
-        raise ApiError(f"upload S3 échoué après {max_retries} tentatives : {last_err}")
+        raise ApiError(f"upload S3 échoué après {max_retries} tentatives : "
+                       f"{_s3_error_text(last_err, signed_url)}")
 
     def _upload_multipart(self, file_id: str, path: Path, chunk_size: int,
                           on_progress=None) -> None:
@@ -2275,7 +2307,7 @@ class VigieChiroClient:
                     if etag is None:
                         raise ApiError(
                             f"upload part {part_number} échoué après 3 tentatives : "
-                            f"{last_err}")
+                            f"{_s3_error_text(last_err, url)}")
                     parts.append({"part_number": part_number, "etag": etag})
                     uploaded += len(chunk)
                     if on_progress is not None:
@@ -2360,7 +2392,11 @@ class VigieChiroClient:
         except requests.RequestException as e:
             if tmp.exists():
                 tmp.unlink(missing_ok=True)
-            raise NetworkError(f"échec téléchargement {file_id} : {e}")
+            # « from None » : la trace ne recopie pas l'exception d'origine
+            # (et son URL signée).
+            raise NetworkError(
+                f"échec téléchargement {file_id} : {_s3_error_text(e, url)}"
+            ) from None
         return dst
 
 

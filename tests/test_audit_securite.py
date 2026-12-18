@@ -240,3 +240,81 @@ class TestBaseUrlEnClair:
     def test_accepte_local_et_https(self, url):
         from vigiechiro_api import VigieChiroClient
         assert VigieChiroClient("A" * 32, base_url=url).base_url
+
+
+# ---------------------------------------------------------------------------
+# S9 : URL S3 signées absentes des erreurs (et donc de chirotool.log)
+# ---------------------------------------------------------------------------
+
+SIGNED = ("https://bucket.s3.amazonaws.com/k.wav?X-Amz-Algorithm=AWS4"
+          "&X-Amz-Credential=AKIAEXEMPLE%2F20261218&X-Amz-Signature=deadbeef")
+
+
+def _no_secret(text: str):
+    assert "X-Amz" not in text and "deadbeef" not in text
+    assert "AKIAEXEMPLE" not in text
+
+
+class TestUrlS3DansLesErreurs:
+
+    def _boom(self, *a, **k):
+        import requests
+        raise requests.exceptions.ConnectionError(
+            "HTTPSConnectionPool(host='bucket.s3.amazonaws.com', port=443): "
+            f"Max retries exceeded with url: {SIGNED.split('.com', 1)[1]}")
+
+    def test_envoi_simple_coupe(self, tmp_path, monkeypatch):
+        import vigiechiro_api
+        from vigiechiro_api import ApiError, VigieChiroClient
+        wav = tmp_path / "a.wav"
+        wav.write_bytes(b"RIFF" + b"\0" * 40)
+        monkeypatch.setattr("time.sleep", lambda s: None)
+        monkeypatch.setattr(vigiechiro_api.requests, "put", self._boom)
+        with pytest.raises(ApiError) as ei:
+            VigieChiroClient("A" * 32)._put_single_s3(SIGNED, wav)
+        _no_secret(str(ei.value))
+        assert "ConnectionError" in str(ei.value)
+        assert "bucket.s3.amazonaws.com" in str(ei.value)
+
+    def test_refus_s3_garde_le_code_seulement(self, tmp_path, monkeypatch):
+        import vigiechiro_api
+        from vigiechiro_api import ApiError, VigieChiroClient
+        wav = tmp_path / "a.wav"
+        wav.write_bytes(b"RIFF" + b"\0" * 40)
+        body = ("<Error><Code>SignatureDoesNotMatch</Code><AWSAccessKeyId>"
+                "AKIAEXEMPLE</AWSAccessKeyId><SignatureProvided>deadbeef"
+                "</SignatureProvided><CanonicalRequest>PUT /k.wav "
+                "X-Amz-Credential=AKIAEXEMPLE</CanonicalRequest></Error>")
+        resp = types.SimpleNamespace(status_code=403, text=body)
+        monkeypatch.setattr(vigiechiro_api.requests, "put",
+                            lambda *a, **k: resp)
+        with pytest.raises(ApiError) as ei:
+            VigieChiroClient("A" * 32)._put_single_s3(SIGNED, wav)
+        _no_secret(str(ei.value))
+        assert "SignatureDoesNotMatch" in str(ei.value)
+
+    def test_envoi_en_plusieurs_parts_coupe(self, tmp_path, monkeypatch):
+        import vigiechiro_api
+        from vigiechiro_api import ApiError, VigieChiroClient
+        wav = tmp_path / "a.wav"
+        wav.write_bytes(b"\0" * 64)
+        c = VigieChiroClient("A" * 32)
+        c._request = lambda method, path, **kw: (
+            {"s3_signed_url": SIGNED} if method == "PUT" else {})
+        monkeypatch.setattr("time.sleep", lambda s: None)
+        monkeypatch.setattr(vigiechiro_api.requests, "put", self._boom)
+        with pytest.raises(ApiError) as ei:
+            c._upload_multipart(OID, wav, chunk_size=32)
+        _no_secret(str(ei.value))
+        assert "ConnectionError" in str(ei.value)
+
+    def test_telechargement_coupe(self, tmp_path, monkeypatch):
+        import traceback
+        import vigiechiro_api
+        from vigiechiro_api import NetworkError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        c.get_file_url = lambda file_id: SIGNED
+        monkeypatch.setattr(vigiechiro_api.requests, "get", self._boom)
+        with pytest.raises(NetworkError) as ei:
+            c.download_file(OID, tmp_path / "a.wav")
+        _no_secret("".join(traceback.format_exception(ei.value)))
