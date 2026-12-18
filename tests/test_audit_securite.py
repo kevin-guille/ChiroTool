@@ -135,3 +135,68 @@ class TestFormulesDansLesExports:
         _headers, data = _read_observations(dst)
         assert data[0][0] == titre and data[0][4] == "=1+1"
         assert data[0][5] == 0.9
+
+
+# ---------------------------------------------------------------------------
+# S3 : identifiants lus sur disque dans les chemins d'URL
+# ---------------------------------------------------------------------------
+
+class TestIdentifiantsDansLesUrl:
+
+    def _client(self):
+        from vigiechiro_api import VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+        calls = []
+
+        class _Resp:
+            status_code, text, content = 200, "{}", b"{}"
+            headers = {"Content-Type": "application/json"}
+
+            @staticmethod
+            def json():
+                return {"_id": OID, "traitement": {"etat": "TERMINE"}}
+
+        def request(method, url, **kw):
+            calls.append((method, url))
+            return _Resp()
+        c.session.request = request
+        return c, calls
+
+    @pytest.mark.parametrize("call", [
+        lambda c: c.trigger_compute(f"../sites/{OID}"),
+        lambda c: c.get_participation(f"{OID}?x=1"),
+        lambda c: c.get_participation(f"{OID}#x"),
+        lambda c: c.get_site_raw(f"{OID}/../../moi"),
+        lambda c: list(c.iter_donnees("part1")),
+        lambda c: c.push_observation("../x", 0, OID, "SUR"),
+        lambda c: c.update_site_localites("s1", []),
+        lambda c: c.wait_for_completion("p1", poll_interval=0, max_wait=1),
+        lambda c: c.list_participation_files(f"{OID}/../{OID}"),
+    ])
+    def test_identifiant_mal_forme_refuse_sans_requete(self, call):
+        c, calls = self._client()
+        with pytest.raises(ValueError, match="identifiant Vigie-Chiro invalide"):
+            call(c)
+        assert calls == []
+
+    @pytest.mark.parametrize("path, ok", [
+        ("/moi/participations", True), ("/grille_stoc/cercle", True),
+        ("/utilisateurs/moi", True), (f"/fichiers/{OID}/multipart", True),
+        (f"/taxons/{OID}", True), ("/sites", True),
+        ("/sites/", False), ("/taxons/..", False), ("/moi/%2e%2e", False),
+        ("sites", False), (f"/donnees/{OID}/observations/-1", False),
+        (f"/participations/{OID}\n", False)])
+    def test_chemins_du_client(self, path, ok):
+        from vigiechiro_api import _check_api_path
+        if ok:
+            _check_api_path("GET", path)
+        else:
+            with pytest.raises(ValueError):
+                _check_api_path("GET", path)
+
+    def test_objectid_valide_passe(self):
+        c, calls = self._client()
+        c.get_participation(OID)
+        c.push_observation(OID, 3, OID, "SUR")
+        assert calls[0][1].endswith(f"/participations/{OID}")
+        assert calls[1][1].endswith(f"/donnees/{OID}/observations/3")

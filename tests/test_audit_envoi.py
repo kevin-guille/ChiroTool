@@ -715,8 +715,8 @@ class TestFinalisationAlreadyDone:
             path = url.split("/api/v1", 1)[-1]
             calls.append((method, path))
             if method == "POST" and path == "/fichiers":
-                return _Resp(201, {"_id": "F1", "s3_signed_url": "https://s3/u"})
-            if method == "POST" and path == "/fichiers/F1":
+                return _Resp(201, {"_id": "0000000000000000000000f1", "s3_signed_url": "https://s3/u"})
+            if method == "POST" and path == "/fichiers/0000000000000000000000f1":
                 step = next(finalise)
                 if isinstance(step, Exception):
                     raise step
@@ -727,8 +727,8 @@ class TestFinalisationAlreadyDone:
         c.session.request = fake
         monkeypatch.setattr(c, "_put_single_s3", lambda *a, **k: None)
         r = c.upload_wav("P1", self._wav(tmp_path))
-        assert r["_id"] == "F1"
-        assert calls.count(("POST", "/fichiers/F1")) == 2
+        assert r["_id"] == "0000000000000000000000f1"
+        assert calls.count(("POST", "/fichiers/0000000000000000000000f1")) == 2
 
     def test_multipart_409_is_a_success_and_nothing_is_deleted(
             self, tmp_path, monkeypatch):

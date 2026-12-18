@@ -3256,7 +3256,7 @@ class TestPushObservation:
             c = self._client()
             c.session.request = lambda *a, _c=code, **k: FakeResp(_c)
             with pytest.raises(exc):
-                c._request("PATCH", "/donnees/d/observations/0", json={})
+                c._request("PATCH", "/donnees/aaaaaaaaaaaaaaaaaaaaaaaa/observations/0", json={})
 
 
 class TestSyncState:
@@ -8093,7 +8093,7 @@ class TestLot6Api:
         c, calls = self._client(monkeypatch, [
             requests.exceptions.ReadTimeout("lent"), self._Resp(201)])
         with pytest.raises(NetworkError):
-            c._request("POST", "/sites/s/participations", json={},
+            c._request("POST", "/sites/aaaaaaaaaaaaaaaaaaaaaaaa/participations", json={},
                        retry_ambiguous=False)
         assert len(calls) == 1
 
@@ -8101,7 +8101,7 @@ class TestLot6Api:
         from vigiechiro_api import ApiError
         c, calls = self._client(monkeypatch, [self._Resp(503), self._Resp(201)])
         with pytest.raises(ApiError, match="HTTP 503"):
-            c._request("POST", "/participations/p/compute",
+            c._request("POST", "/participations/aaaaaaaaaaaaaaaaaaaaaaaa/compute",
                        retry_ambiguous=False)
         assert len(calls) == 1
 

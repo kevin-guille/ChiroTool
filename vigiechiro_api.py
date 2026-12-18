@@ -136,6 +136,45 @@ def _request_never_sent(exc) -> bool:
     return False
 
 
+# Collections du portail dont le segment suivant est un identifiant.
+_ID_COLLECTIONS = frozenset({"sites", "participations", "donnees", "fichiers"})
+_OBJECT_ID_RE = re.compile(r"[0-9a-fA-F]{24}")
+_ROUTE_WORD_RE = re.compile(r"[a-z_]+")
+_OBS_INDEX_RE = re.compile(r"[0-9]+")
+
+
+def _check_api_path(method: str, path: str) -> None:
+    """Refuse, avant tout envoi, un chemin d'API dont un identifiant est mal formé.
+
+    Les identifiants viennent parfois du disque (manifest, ``.sync.json``,
+    registre importé d'un autre poste). requests résout ``..`` et coupe au
+    ``?`` ou au ``#`` : ``/participations/../sites/<id>/compute`` partirait
+    vers une autre route, avec le jeton de l'utilisateur. Seuls passent les
+    mots de route, un ObjectId (24 caractères hexadécimaux, seul admis juste
+    après une collection) et le numéro d'une observation.
+    """
+    segs = path.split("/")
+    ok = segs[0] == ""
+    for i in range(1, len(segs)):
+        if not ok:
+            break
+        seg = segs[i]
+        if i == 2 and segs[1] in _ID_COLLECTIONS:
+            ok = _OBJECT_ID_RE.fullmatch(seg) is not None
+        elif i == 4 and segs[1] == "donnees" and segs[3] == "observations":
+            ok = _OBS_INDEX_RE.fullmatch(seg) is not None
+        else:
+            ok = (_ROUTE_WORD_RE.fullmatch(seg) is not None
+                  or _OBJECT_ID_RE.fullmatch(seg) is not None)
+    if not ok:
+        shown = path if len(path) <= 120 else path[:117] + "..."
+        raise ValueError(
+            f"identifiant Vigie-Chiro invalide, requête non envoyée : "
+            f"{method} {shown!r}. Un identifiant du portail compte 24 "
+            "caractères hexadécimaux. Vérifie le manifest, le .sync.json "
+            "ou le registre d'où il vient.")
+
+
 def treatment_error_summary(traitement) -> str | None:
     """Cause courte d'un traitement Tadarida en échec, ou None.
 
@@ -738,7 +777,11 @@ class VigieChiroClient:
         base = policy["base_backoff"]
         cap = policy["cap"]
 
-        url = path if path.startswith("http") else f"{self.base_url}{path}"
+        if path.startswith("http"):
+            url = path
+        else:
+            _check_api_path(method, path)
+            url = f"{self.base_url}{path}"
         kwargs.setdefault("timeout", self.timeout)
 
         last_exc: Exception | None = None
