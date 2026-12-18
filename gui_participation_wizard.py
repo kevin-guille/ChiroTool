@@ -36,7 +36,7 @@ from chiro_core import (
 from manifest import Manifest
 from naming import SessionMeta
 from vigiechiro_enums import (
-    COUVERTURE_VALUES, DETECTEUR_ENREGISTREUR_TYPES, MICRO_MODELES, VENT_VALUES,
+    DETECTEUR_ENREGISTREUR_TYPES, MICRO_MODELES,
     couverture_from_label, couverture_labels, vent_from_label, vent_labels,
 )
 
@@ -507,7 +507,6 @@ class ParticipationWizard(ctk.CTkToplevel):
         """Affiche/masque les champs du micro droit."""
         if self.stereo_var.get():
             # Ajouter dynamiquement en fin de form
-            form = self._mic1_label.master
             # On les insère juste avant la section Commentaire, en re-grid
             # Simplification : on fait un grid basique
             self._mic1_label.grid(row=100, column=0, sticky="w",

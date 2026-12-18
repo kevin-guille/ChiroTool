@@ -49,9 +49,8 @@ Format de fichier (JSON, lisible à la main pour dépannage) :
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
 
 
 MATERIELS_FILENAME = "materiels.json"

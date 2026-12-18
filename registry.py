@@ -18,15 +18,13 @@ Fonctionnalités :
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import sqlite3
 import threading
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 # Numéro Tadarida en fin de titre de site (« Vigiechiro - Point Fixe-212097 »)
 _SITE_NUMBER_RE = re.compile(r"-(\d{5,6})\s*$")

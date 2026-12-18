@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Literal
 
 from chiro_core import (
-    RAW_RE, VIGIECHIRO_RE, _dir_has_wavs, _find_raw_wav_subdir,
+    VIGIECHIRO_RE, _dir_has_wavs, _find_raw_wav_subdir,
     _top_wav_names, classify_wav_name,
 )
 
@@ -187,7 +187,7 @@ def verify_te10(session: Path, expected_factor: int = 10,
                 r.stats["sr_sample"] = sample_sr
                 r.stats["n_segments"] = sum(1 for _ in wav_dir.glob("*.wav"))
                 return r
-        r.add(False, f"aucun Data_k/ trouvé et WAV pas en TE")
+        r.add(False, "aucun Data_k/ trouvé et WAV pas en TE")
         r.verdict = "FAIL"
         return r
     r.add(True, f"Data_k/ trouvé : {data_k.relative_to(session.parent)}")

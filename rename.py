@@ -32,7 +32,6 @@ import argparse
 import gc
 import logging
 import os
-import shutil
 import sys
 import time
 import warnings
@@ -55,7 +54,6 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
             pass
 
 from chiro_core import (
-    RAW_WAV_SUBDIR_NAMES,
     VIGIECHIRO_RE,
     _dir_has_wavs,
     _find_raw_wav_subdir,

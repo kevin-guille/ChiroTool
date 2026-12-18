@@ -59,13 +59,11 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import shutil
 import sys
 import warnings
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable
 
 warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
 
@@ -85,7 +83,7 @@ from openpyxl.styles import PatternFill
 
 from chiro_core import (
     _dir_has_wavs, _find_data_k_subdir, _find_raw_wav_subdir,
-    _select_te10_mirror, classify_wav_name,
+    _select_te10_mirror,
 )
 from manifest import Manifest, ManifestUnreadableError
 from taxons import GROUPS, classify_taxon
@@ -886,7 +884,7 @@ def main() -> int:
         print("\n(dry-run, rien n'a été touché)")
     else:
         print(f"\n✓ xlsx annoté   : {Path(out['observations_output']).name}")
-        print(f"✓ stats         : _stats_before_cleanup.json")
+        print("✓ stats         : _stats_before_cleanup.json")
         print(f"✓ WAV supprimés : {out.get('n_deleted', 0)}")
 
     return 0

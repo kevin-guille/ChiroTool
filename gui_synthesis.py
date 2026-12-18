@@ -256,7 +256,7 @@ class SynthesisView(ctk.CTkToplevel):
         try:
             from chirosurf_nights import (
                 list_chirosurf_nights, rows_from_xlsx,
-                split_rows_by_biological_night, synthesis_night_menu,
+                split_rows_by_biological_night,
                 harvest_vu_sidecars,
             )
             harvest_vu_sidecars(self.session_path)

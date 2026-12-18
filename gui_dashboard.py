@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import tkinter as tk
 from datetime import datetime
-from pathlib import Path
 
 import customtkinter as ctk
 

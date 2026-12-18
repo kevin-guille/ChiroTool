@@ -63,7 +63,6 @@ class AboutDialog(ctk.CTkToplevel):
         icon_path = self._find_icon()
         if icon_path:
             try:
-                import tkinter as tk
                 # CTk n'a pas de support natif pour les ico — on utilise un
                 # placeholder texte ; un futur PR pourra ajouter PhotoImage.
                 ctk.CTkLabel(

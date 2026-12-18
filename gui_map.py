@@ -23,9 +23,7 @@ from __future__ import annotations
 import logging
 
 import threading
-from pathlib import Path
 from tkinter import messagebox
-from typing import Any
 
 # `threading` utilisé par search/load_sites
 
@@ -37,7 +35,6 @@ except ImportError:
     tkintermapview = None  # type: ignore
 
 from credentials import load_token
-from gui_config import config_dir
 
 
 # Fonds de carte disponibles (server_url, max_zoom)
@@ -3554,7 +3551,7 @@ class MapPanel(ctk.CTkFrame):
         """Si mode pick actif, complète et retourne True (appelant skip default)."""
         if not getattr(self, "_pick_mode", False):
             return False
-        from point_selection import PointSelection, format_point_label
+        from point_selection import PointSelection
         # Commune seulement si déjà connue : l'interroger ici bloquait
         # l'interface jusqu'à 8 s (Nominatim, verrou partagé).
         commune = _reverse_cache.get((round(float(lat), 4), round(float(lon), 4)))
