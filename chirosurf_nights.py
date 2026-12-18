@@ -203,16 +203,6 @@ def parse_chirosurf_csv_name(
     return None
 
 
-def is_chirosurf_vu_csv(path: Path | str) -> bool:
-    """True si le chemin ressemble à un ``_Vu`` ChiroSurf (dossier attendu)."""
-    p = Path(path)
-    if p.suffix.lower() != ".csv" or not p.name.lower().endswith("_vu.csv"):
-        return False
-    return p.parent.name.lower() in {
-        CHIROSURF_DIRNAME.lower(), "chirosurf_nuits", "data_k", "data",
-    }
-
-
 def count_audio_files(folder: Path | str) -> int:
     """Nombre de ``.wav`` / ``.mp3`` **directement** dans ``folder`` (pas récursif).
 
@@ -674,33 +664,3 @@ def resolve_synthesis_table(
             d = sl.night_date.strftime("%d/%m") if sl.night_date else "?"
             return list(sl.headers), list(sl.rows), f"xlsx · Nuit {idx} · {d}", False
     return list(headers), list(rows), "xlsx", mixed_all
-
-
-def load_table_for_synthesis(
-    session_path: Path | str,
-    xlsx_path: Path | str,
-    *,
-    prefer_vu_night: int | None = None,
-    night_index: int | None = None,
-) -> tuple[list[str], list[list], str]:
-    """Charge headers/rows pour synthèse (priorité ``_Vu`` si demandé).
-
-    Rétrocompatible (3-tuple). Préfère ``night_index`` s'il est fourni,
-    sinon ``prefer_vu_night``.
-    """
-    session_path = Path(session_path)
-    xlsx_path = Path(xlsx_path)
-    target = night_index if night_index is not None else prefer_vu_night
-    headers, rows = rows_from_xlsx(xlsx_path)
-    vu_path = None
-    if target:
-        for nf in list_chirosurf_nights(session_path):
-            if nf.night_index != int(target):
-                continue
-            if nf.has_vu and nf.vu_path.is_file():
-                vu_path = nf.vu_path
-            break
-    h, r, src, _mixed = resolve_synthesis_table(
-        headers, rows, night_index=target, vu_path=vu_path,
-    )
-    return h, r, src

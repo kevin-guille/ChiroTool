@@ -184,9 +184,6 @@ class SuiviWriter:
                 self._header_to_col[HEADER_MAP[key]] = i
         wb.close()
 
-    def has_column(self, logical_key: str) -> bool:
-        return logical_key in self._header_to_col
-
     # -- backup --------------------------------------------------------------
 
     def _backup(self) -> Path:
@@ -305,15 +302,6 @@ class SuiviWriter:
         return matches[0]
 
     # -- API haut niveau -----------------------------------------------------
-
-    def find_row(self, key: RowKey) -> int | None:
-        """Cherche (lecture seule), retourne l'index de ligne ou None."""
-        check_not_locked(self.path)
-        wb = openpyxl.load_workbook(self.path)
-        try:
-            return self._find_row(wb, key)
-        finally:
-            wb.close()
 
     def update_row(
         self,

@@ -21,7 +21,6 @@ from __future__ import annotations
 import os
 import re
 from collections import defaultdict
-from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Iterable
@@ -92,23 +91,6 @@ def parse_filename_context(name: str) -> dict | None:
     d["site"] = str(d["site"]).zfill(6)
     d["point"] = d["point"].upper()
     return d
-
-
-@dataclass
-class HourlyBin:
-    """Comptage de contacts validés sur une tranche horaire d'une nuit."""
-    start_minutes_from_midnight: int  # 0..1440
-    n_contacts: int = 0
-
-
-@dataclass
-class NightActivity:
-    """Activité horaire pour 1 nuit, 1 espèce (ou groupe / "tous")."""
-    label: str            # ex: "2025-07-12 · Pippip"
-    night_date: str       # ISO YYYY-MM-DD
-    taxon: str            # nom court ou "(tous)"
-    bins: list[int]       # nb contacts par tranche, indexé sur _bin_index
-    bin_minutes: int      # taille d'une tranche (5, 15, 30 minutes)
 
 
 def _night_date_iso(date_s: str, minutes_from_midnight: int,
@@ -777,49 +759,6 @@ class ObservationTableCache:
         for key in list(self._data):
             if key not in keep_keys:
                 del self._data[key]
-
-
-def _iter_table_file(path: Path):
-    """Yield (headers, rows) depuis un xlsx ou un CSV par nuit."""
-    loaded = load_observation_table(Path(path))
-    if loaded is None:
-        return
-    yield loaded
-
-
-def aggregate_xlsx(xlsx_path: Path, *,
-                    bin_minutes: int = 30,
-                    taxon_filter: str | None = None,
-                    use_only_validated: bool = False,
-                    use_observer_taxon: bool = False,
-                    chiros_only: bool = False,
-                    use_mnhn: bool = False,
-                    min_tadarida_prob: float | None = None,
-                    ) -> dict[tuple[str, str, int | None, str, str], list[int]]:
-    """Agrège un xlsx **ou** un CSV ``_Vu`` par nuit."""
-    result: dict[tuple[str, str, int | None, str, str], list[int]] = {}
-    for headers, rows in _iter_table_file(Path(xlsx_path)):
-        partial = aggregate_rows(
-            headers, rows,
-            bin_minutes=bin_minutes,
-            taxon_filter=taxon_filter,
-            use_only_validated=use_only_validated,
-            use_observer_taxon=use_observer_taxon,
-            chiros_only=chiros_only,
-            use_mnhn=use_mnhn,
-            min_tadarida_prob=min_tadarida_prob,
-        )
-        for k, bins in partial.items():
-            if k not in result:
-                result[k] = list(bins)
-            else:
-                cur = result[k]
-                for i, n in enumerate(bins):
-                    if i < len(cur):
-                        cur[i] += n
-                    else:
-                        cur.append(n)
-    return result
 
 
 # Copie faite par Windows ou à la main : « … (1) », « … - Copie »,
