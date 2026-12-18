@@ -401,7 +401,8 @@ def write_csv(path: Path, headers: list[str], rows: list[list],
 
 def read_csv(path: Path | str) -> tuple[list[str], list[list]]:
     path = Path(path)
-    text = path.read_text(encoding="utf-8", errors="replace")
+    # utf-8-sig : BOM d'un _Vu réenregistré par Excel retiré de l'en-tête.
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
     lines = text.splitlines()
     if not lines:
         return [], []

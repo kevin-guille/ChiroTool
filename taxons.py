@@ -19,8 +19,9 @@ métier pour le nettoyage :
 
 Lookup :
   1. match exact dans le CSV (insensible à la casse) → groupe fin → groupe métier
-  2. fallback : mapping hardcodé par préfixe de genre (robustesse si CSV absent)
-  3. dernier recours : ``unknown``
+  2. codes du portail absents du CSV (``PORTAL_CODES``), puis codes spéciaux
+  3. fallback : mapping hardcodé par préfixe de genre (robustesse si CSV absent)
+  4. dernier recours : ``unknown``
 
 Le CSV peut être absent sans casser le code : on retombe sur la table
 hardcodée de secours (couvre les genres les plus courants observés).
@@ -87,6 +88,26 @@ SPECIAL: dict[str, str] = {
     "bird": "oiseaux", "aviaria": "oiseaux",
     "rodentia": "micromam", "rodsp": "micromam", "micromam": "micromam",
     "orthopt": "orthos", "orthop": "orthos",
+}
+
+# Codes acceptés par le portail (taxons_vigiechiro.csv) mais absents de
+# SpeciesListComplete.csv. Groupe établi d'après le libellé du portail et
+# les espèces du même genre (ou du même nom français) de SpeciesListComplete.
+# Sans cette table, le repli par préfixe classait Barobt et Myogla en chiros
+# et laissait les autres en « unknown ». Anoalp (Anonconotus) et Gligli
+# (Glis, « Loir ») n'ont aucun appui dans ces deux listes : non classés.
+PORTAL_CODES: dict[str, str] = {
+    "barobt": "orthos",      # Barbitistes : Barfis, Barsan, Barser (bush-cricket)
+    "myogla": "micromam",    # « Campagnol » : Arv*, Mic*, Chioniv (other-mammal)
+    "chiroptera": "chiros",  # libellé portail « Chauves-souris »
+    "molsp.": "chiros",      # Molossidae : Moldsp (bat)
+    "antbou": "orthos",      # Antaxius : Antcho, Anthis, Anthiu (bush-cricket)
+    "calram": "orthos",      # « Ephippigère » : Epheph, Corcho, Urorug… (bush-cricket)
+    "ephter": "orthos",      # Ephippiger : Epheph (bush-cricket)
+    "meldes": "orthos",      # « Grillon » : Grycam, Grybim, Nemsyl… (ground-cricket)
+    "phalat": "orthos",      # Phaneroptera : Phafal, Phanan (bush-cricket)
+    "rhapon": "orthos",      # Rhacocleis : Ptebon, Ptecor, Pteger (bush-cricket)
+    "ratrat": "micromam",    # Rattus : Ratnor (other-mammal)
 }
 
 
@@ -184,6 +205,9 @@ def classify_taxon(taxon: str | None) -> str:
         fine = _OFFICIAL_TABLE[s][0]
         return FINE_TO_BUSINESS.get(fine, "unknown")
 
+    if s in PORTAL_CODES:
+        return PORTAL_CODES[s]
+
     if s in SPECIAL:
         return SPECIAL[s]
 
@@ -219,6 +243,11 @@ def lookup_taxon(taxon: str | None) -> dict:
         out["common_name_fr"] = fr
         out["group"] = FINE_TO_BUSINESS.get(fine, "unknown")
         out["source"] = "official"
+        return out
+
+    if s in PORTAL_CODES:
+        out["group"] = PORTAL_CODES[s]
+        out["source"] = "portal"
         return out
 
     if s in SPECIAL:

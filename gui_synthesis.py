@@ -48,6 +48,14 @@ _SEASON_LABELS = {"printemps": "printemps", "ete": "été", "automne": "automne"
                   "toutes": "toutes saisons"}
 
 
+def csv_value(v):
+    """Cellule d'export lisible par un Excel français (séparateur « ; ») :
+    nombre décimal écrit avec une virgule (``0.8`` devient ``0,8``)."""
+    if isinstance(v, float):
+        return f"{v:g}".replace(".", ",")
+    return v
+
+
 def _parse_night_context(session_name: str):
     """(saison, region) déduits du nom canonique ``YYYYMMDD_site<N6>_…``.
     Aucune saisie : la date donne la saison, le n° de site donne le département."""
@@ -362,35 +370,12 @@ class SynthesisView(ctk.CTkToplevel):
         mnhn = bool(getattr(self, "mnhn_var", None) and self.mnhn_var.get())
         chiros = bool(self.chiros_only_var.get()) if hasattr(self, "chiros_only_var") else False
         self._mnhn_xlsx_warning = False
+        cumul = bool(getattr(self, "_mixed_nights", False)
+                     and getattr(self, "_slices", None))
         if mnhn:
-            if getattr(self, "_mixed_nights", False) and getattr(self, "_slices", None):
-                from chirosurf_nights import (
-                    ObservationTableError, load_observation_csv,
-                )
-                parts = []
-                src_bits = []
-                used_xlsx = False
-                for sl in self._slices:
-                    vu = (self._vu_by_night or {}).get(sl.night_index)
-                    if vu is not None and vu.vu_path.is_file():
-                        try:
-                            h, r = load_observation_csv(
-                                vu.vu_path, require_proba=True)
-                            src_bits.append(f"nuit {sl.night_index} _Vu")
-                        except (ObservationTableError, OSError, csv.Error) as e:
-                            messagebox.showwarning(
-                                "Lecture _Vu",
-                                f"{vu.vu_path.name}\n{e}",
-                                parent=self,
-                            )
-                            h, r = sl.headers, sl.rows
-                            src_bits.append(f"nuit {sl.night_index} xlsx")
-                            used_xlsx = True
-                    else:
-                        h, r = sl.headers, sl.rows
-                        src_bits.append(f"nuit {sl.night_index} xlsx")
-                        used_xlsx = True
-                    parts.append(compute_mnhn_synthesis(h, r, chiros_only=chiros))
+            if cumul:
+                parts, src_bits, used_xlsx = self._night_parts(
+                    lambda h, r: compute_mnhn_synthesis(h, r, chiros_only=chiros))
                 self.result = merge_night_syntheses(parts)
                 self._source_label = "_Vu · " + " · ".join(src_bits)
                 self._mnhn_xlsx_warning = used_xlsx
@@ -413,13 +398,54 @@ class SynthesisView(ctk.CTkToplevel):
                     thr = None
         self._source_label = getattr(
             self, "_base_source_label", getattr(self, "_source_label", ""))
-        self.result = compute_night_synthesis(
-            self._headers, self._rows,
-            validated_only=vo,
-            min_tadarida_proba=thr,
-            chiros_only=chiros,
-        )
+        if cumul:
+            # « Toute la participation » : somme des nuits, chaque nuit
+            # remplacée par son _Vu s'il existe (total = somme des nuits).
+            parts, src_bits, _used_xlsx = self._night_parts(
+                lambda h, r: compute_night_synthesis(
+                    h, r, validated_only=vo, min_tadarida_proba=thr,
+                    chiros_only=chiros))
+            self.result = merge_night_syntheses(parts)
+            if any(b.endswith("_Vu") for b in src_bits):
+                self._source_label = ("toute la participation · "
+                                      + " · ".join(src_bits))
+        else:
+            self.result = compute_night_synthesis(
+                self._headers, self._rows,
+                validated_only=vo,
+                min_tadarida_proba=thr,
+                chiros_only=chiros,
+            )
         self._apply_activity()
+
+    def _night_parts(self, compute):
+        """Une synthèse par nuit biologique, la nuit lue dans son ``_Vu`` s'il
+        existe, sinon dans le tableur. Retour : ``(parts, src_bits, used_xlsx)``."""
+        from chirosurf_nights import ObservationTableError, load_observation_csv
+        parts = []
+        src_bits = []
+        used_xlsx = False
+        for sl in self._slices:
+            vu = (self._vu_by_night or {}).get(sl.night_index)
+            if vu is not None and vu.vu_path.is_file():
+                try:
+                    h, r = load_observation_csv(vu.vu_path, require_proba=True)
+                    src_bits.append(f"nuit {sl.night_index} _Vu")
+                except (ObservationTableError, OSError, csv.Error) as e:
+                    messagebox.showwarning(
+                        "Lecture _Vu",
+                        f"{vu.vu_path.name}\n{e}",
+                        parent=self,
+                    )
+                    h, r = sl.headers, sl.rows
+                    src_bits.append(f"nuit {sl.night_index} xlsx")
+                    used_xlsx = True
+            else:
+                h, r = sl.headers, sl.rows
+                src_bits.append(f"nuit {sl.night_index} xlsx")
+                used_xlsx = True
+            parts.append(compute(h, r))
+        return parts, src_bits, used_xlsx
 
     # -- niveaux d'activité -------------------------------------------------
 
@@ -648,7 +674,7 @@ class SynthesisView(ctk.CTkToplevel):
                         row += [a.get("classe") or "", a.get("referentiel") or "",
                                 ("oui" if a.get("fiable") else "non") if a else "",
                                 a.get("q25", ""), a.get("q75", ""), a.get("q98", "")]
-                    w.writerow(row)
+                    w.writerow([csv_value(c) for c in row])
                 w.writerow([])
                 w.writerow(["TOTAL", res.get("richesse_totale", ""),
                             res.get("total_contacts", 0),

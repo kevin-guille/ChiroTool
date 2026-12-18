@@ -1,9 +1,10 @@
 """
 synthesis.py — récapitulatif par espèce d'une nuit d'observations.
 
-Compte les contacts par **espèce retenue** (taxon observateur si la ligne a été
-validée, sinon taxon Tadarida) et fournit les totaux, à partir des lignes d'un
-tableur d'observations Vigie-Chiro (11 colonnes standard).
+Compte les contacts par **espèce retenue** (taxon validateur, sinon taxon
+observateur, sinon taxon Tadarida, comme l'Activité et le Nettoyage) et fournit
+les totaux, à partir des lignes d'un tableur d'observations Vigie-Chiro
+(11 colonnes standard).
 
 ``compute_mnhn_synthesis`` relit un fichier ``_Vu`` produit dans le logiciel externe
 (bandes de confiance Tadarida, seuil couvrant 75 % du pool, issue #7 / SPEC P8).
@@ -24,7 +25,8 @@ def _col_index(headers: list) -> dict[str, int]:
     lower = [str(h).lower().strip() for h in headers]
     idx: dict[str, int] = {}
     for wanted in ("nom du fichier", "tadarida_taxon", "observateur_taxon",
-                    "tadarida_probabilite", "observateur_probabilite"):
+                    "tadarida_probabilite", "observateur_probabilite",
+                    "validateur_taxon"):
         if wanted in lower:
             idx[wanted] = lower.index(wanted)
     return idx
@@ -33,33 +35,42 @@ def _col_index(headers: list) -> dict[str, int]:
 def retained_taxon(row: list, ci: dict[str, int]) -> tuple[str, bool]:
     """Espèce retenue pour une ligne : ``(taxon, validated)``.
 
-    Priorité au taxon observateur (validation humaine) ; sinon Tadarida.
-    ``validated`` = True si l'espèce vient d'une validation observateur.
+    Priorité : validateur > observateur (validations humaines) > Tadarida,
+    comme l'Activité (``activity_graph.best_taxon``) et le Nettoyage.
+    ``validated`` = True si l'espèce vient d'une validation humaine
+    (validateur ou observateur).
     Retourne ``("", False)`` si aucune espèce exploitable.
     """
-    t_obs = ci.get("observateur_taxon")
+    for key in ("validateur_taxon", "observateur_taxon"):
+        i = ci.get(key)
+        v = row[i] if (i is not None and i < len(row)) else None
+        if v not in (None, "") and str(v).strip():
+            return str(v).strip(), True
     t_tad = ci.get("tadarida_taxon")
-    obs = row[t_obs] if (t_obs is not None and t_obs < len(row)) else None
-    if obs not in (None, ""):
-        return str(obs).strip(), True
     tad = row[t_tad] if (t_tad is not None and t_tad < len(row)) else None
     if tad not in (None, ""):
         return str(tad).strip(), False
     return "", False
 
 
-def _tadarida_proba(row: list, ci: dict[str, int]) -> float | None:
-    """Probabilité Tadarida (0–1) si lisible, sinon None."""
-    i = ci.get("tadarida_probabilite")
-    if i is None or i >= len(row):
-        return None
-    v = row[i]
+def _proba_float(v) -> float | None:
+    """Nombre lu tel quel, ou texte à virgule décimale (``"0,85"``)."""
     if v in (None, ""):
         return None
+    if isinstance(v, str):
+        v = v.strip().replace(",", ".")
     try:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def _tadarida_proba(row: list, ci: dict[str, int]) -> float | None:
+    """Probabilité Tadarida (0 à 1) si lisible, sinon None. Virgule acceptée."""
+    i = ci.get("tadarida_probabilite")
+    if i is None or i >= len(row):
+        return None
+    return _proba_float(row[i])
 
 
 def compute_night_synthesis(headers: list, rows: list, *,
@@ -68,15 +79,15 @@ def compute_night_synthesis(headers: list, rows: list, *,
                             chiros_only: bool = False) -> dict:
     """Récapitulatif par espèce d'une nuit.
 
-    ``validated_only`` : ne compter que les contacts **validés par l'observateur**
-    (colonne ``observateur_taxon`` renseignée) et ignorer les identifications
-    automatiques Tadarida non revues. Ce n'est **pas** l'interprétation
+    ``validated_only`` : ne compter que les contacts **validés** (colonne
+    ``validateur_taxon`` ou ``observateur_taxon`` renseignée) et ignorer les
+    identifications automatiques Tadarida non revues. Ce n'est **pas** l'interprétation
     d’un ``_Vu`` produit dans le logiciel externe (voir ``compute_mnhn_synthesis``).
 
     ``min_tadarida_proba`` : si défini (0–1), ignore les contacts non validés
     dont la proba Tadarida est absente ou strictement inférieure au seuil
-    (issue #3 / synthèse non validée). Les lignes déjà validées observateur
-    passent toujours.
+    (issue #3 / synthèse non validée). Les lignes déjà validées (validateur
+    ou observateur) passent toujours. Virgule décimale acceptée (``"0,5"``).
 
     Retour ::
 
@@ -85,7 +96,7 @@ def compute_night_synthesis(headers: list, rows: list, *,
             {"taxon", "groupe", "n_contacts", "n_valides", "n_fichiers", "validated"}, ...
           ],
           "total_contacts": int,             # contacts avec une espèce retenue
-          "validated_contacts": int,         # contacts issus d'une validation observateur
+          "validated_contacts": int,         # contacts issus d'une validation humaine
           "total_fichiers": int,             # fichiers distincts concernés
           "by_group": {groupe: n_contacts},  # ex. {"chiros": 42, "noise": 7}
           "richesse_chiros": int,            # nb d'espèces chiro distinctes
@@ -101,10 +112,7 @@ def compute_night_synthesis(headers: list, rows: list, *,
 
     thr = None
     if min_tadarida_proba is not None:
-        try:
-            thr = float(min_tadarida_proba)
-        except (TypeError, ValueError):
-            thr = None
+        thr = _proba_float(min_tadarida_proba)
 
     per: dict[str, dict] = {}
     for row in rows:

@@ -322,14 +322,18 @@ def aggregate_rows(headers, rows, *,
         result[key][_bin_index(mins, bin_minutes)] += 1
 
     if use_mnhn:
+        # Pool, F75 et bandes calculés nuit par nuit, comme la Synthèse
+        # (SPEC P8) : sinon les nuits d'un même tableur se mélangent.
+        from chirosurf_nights import split_rows_by_biological_night
         from synthesis import iter_mnhn_contacts
-        for r, taxon in iter_mnhn_contacts(headers, rows):
-            if not r or len(r) <= idx_filename:
-                continue
-            fname = r[idx_filename]
-            if not fname:
-                continue
-            _add(str(fname), taxon)
+        for sl in split_rows_by_biological_night(headers, rows):
+            for r, taxon in iter_mnhn_contacts(headers, sl.rows):
+                if not r or len(r) <= idx_filename:
+                    continue
+                fname = r[idx_filename]
+                if not fname:
+                    continue
+                _add(str(fname), taxon)
         return result
 
     thr = _min_tadarida_threshold(min_tadarida_prob)
@@ -471,7 +475,9 @@ def load_observation_table(path: Path) -> tuple[list, list] | None:
     if suffix == ".csv":
         import csv
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            # utf-8-sig : un _Vu réenregistré par Excel commence par un BOM
+            # (sinon la 1re colonne devient « \ufeffnom du fichier »).
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             return None
         lines = text.splitlines()
