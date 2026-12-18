@@ -64,7 +64,14 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
             pass
 
 from campaign_log import log_to_campaign
-from chiro_core import _dir_has_wavs, _find_raw_wav_subdir, parse_summary_txt
+from chiro_core import (
+    TE10_IN_PROGRESS,
+    _dir_has_wavs,
+    _find_raw_wav_subdir,
+    parse_summary_txt,
+    te10_interrupted,
+    wav_dir_looks_time_expanded,
+)
 from manifest import Manifest, ManifestUnreadableError
 from naming import SessionMeta, canonical_session_dirname
 from verify import verify_cleanup, verify_rename, verify_te10
@@ -828,6 +835,38 @@ class PipelineResult:
         }
 
 
+TE10_INTERRUPTED_UPLOAD_MSG = (
+    "TE×10 interrompu : l'expansion de cette nuit a été coupée (ChiroTool "
+    "fermé ou PC éteint), Data_k est incomplet. Rien n'est envoyé. Relancer "
+    "▶ Préparer, qui reprend l'expansion, puis l'Upload."
+)
+
+
+def _drop_te10_marker(m: Manifest) -> None:
+    """Retire la marque « en cours » de l'expansion qui se termine.
+
+    C'est la dernière action te10 « en cours » : le statut final est
+    enregistré à sa place. Une marque plus ancienne vient d'une expansion
+    coupée puis reprise : elle devient une erreur, l'historique garde la
+    coupure.
+    """
+    idx = None
+    for i in range(len(m.actions) - 1, -1, -1):
+        a = m.actions[i]
+        if a.type == "te10" and a.status == TE10_IN_PROGRESS:
+            idx = i
+            break
+    if idx is None:
+        return
+    del m.actions[idx]
+    for a in m.actions:
+        if a.type == "te10" and a.status == TE10_IN_PROGRESS:
+            a.status = "error"
+            a.notes = a.notes or (
+                "expansion interrompue (ChiroTool fermé ou PC éteint), "
+                "reprise ensuite par Préparer")
+
+
 def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
                     force: bool, progress=None) -> dict:
     """Phase 1 : renommage + TE×10 + update Suivi local.
@@ -844,13 +883,28 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
 
     # Déjà renommée et déjà expansée : ne pas reparcourir les WAV.
     # Une nuit seulement renommée continue vers TE×10 (reprise normale).
+    # Une expansion coupée (marque « en cours ») se reprend toujours.
     if not force:
         done = Manifest.load(session)
-        if done is not None and done.is_done("rename") and done.is_done("te10"):
+        if (done is not None and done.is_done("rename") and done.is_done("te10")
+                and not te10_interrupted(done)):
             print("  déjà préparée : renommage et expansion sont faits.")
             out["skipped"] = "déjà préparée"
             out["already_done"] = True
             return out
+
+    # WAV déjà en expansion de temps (fréquence déjà divisée par 10) : même
+    # règle que le scan. Les réexpanser donnait des tranches à 3 840 Hz
+    # nommées …_000_000.wav. Rien n'est renommé ni écrit.
+    src_dir = session if _dir_has_wavs(session) else _find_raw_wav_subdir(session)
+    if src_dir is not None and wav_dir_looks_time_expanded(src_dir):
+        out["error"] = (
+            "ces WAV semblent déjà en TE×10 (fréquence d'échantillonnage "
+            "déjà divisée par 10) : ChiroTool ne les réexpanse pas. Rien "
+            "n'a été renommé ni écrit dans Data_k."
+        )
+        out["already_time_expanded"] = True
+        return out
 
     # 1.a : renommage
     if progress is not None:
@@ -877,6 +931,23 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
         return out
     te_out = final / "Data_k"
     te_jobs = max(1, (os.cpu_count() or 2) - 1)
+    # Marque « expansion en cours », écrite AVANT d'expanser. Si le PC
+    # s'éteint ou si ChiroTool est fermé, elle reste : la nuit est « TE×10
+    # interrompu », Upload est refusé et Préparer reprend l'expansion.
+    if not dry_run:
+        try:
+            m_start = Manifest.load_or_create(final)
+        except ManifestUnreadableError as e:
+            out["error"] = str(e)
+            out["final_session_path"] = str(final)
+            return out
+        m_start.record_action(
+            "te10", status=TE10_IN_PROGRESS,
+            params={"factor": 10, "segment_s": 5.0},
+            tool_version=TOOL_VERSION,
+        )
+        m_start.flags["te10_done"] = False
+        m_start.save(final)
     te_r = process_folder(wav_dir, te_out, factor=10, segment_s=5.0,
                           jobs=te_jobs, dry_run=dry_run, overwrite=False,
                           progress=progress)
@@ -949,6 +1020,8 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
                 "Data_k ne contient aucun WAV. La préparation n'est pas un succès."
             )
             te_notes = f"{te_notes}; {empty_note}" if te_notes else empty_note
+        # Le statut final remplace la marque « en cours » de cette expansion.
+        _drop_te10_marker(m)
         m.record_action(
             "te10", status=te_status, notes=te_notes,
             params={"factor": 10, "segment_s": 5.0},
@@ -965,6 +1038,21 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
                                "written": te_r.get("written", 0)},
                         notes=te_notes,
                         tool_version=TOOL_VERSION)
+    elif not dry_run:
+        # Moteur en échec (aucun WAV lisible, dossier refusé…) : ce n'est
+        # pas une coupure. La marque « en cours » devient une erreur.
+        try:
+            m = Manifest.load_or_create(final)
+            _drop_te10_marker(m)
+            m.record_action(
+                "te10", status="error", notes=str(te_r.get("error")),
+                params={"factor": 10, "segment_s": 5.0},
+                tool_version=TOOL_VERSION,
+            )
+            m.save(final)
+        except (ManifestUnreadableError, OSError) as e:
+            out.setdefault("warnings", []).append(
+                f"manifest non mis à jour après l'échec de l'expansion : {e}")
 
     if te_r.get("error"):
         out["error"] = (
@@ -1088,6 +1176,13 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
         if not dry_run:
             _send_pending_point(m, session, token, out)
         return out
+
+    # Préparer coupé pendant l'expansion : Data_k est partiel. L'envoyer
+    # marquerait la nuit envoyée, et les tranches manquantes ne partiraient
+    # jamais. Rien n'est demandé au portail.
+    if te10_interrupted(m):
+        return {"phase": "upload", "error": TE10_INTERRUPTED_UPLOAD_MSG,
+                "te10_interrupted": True}
 
     # Avant toute création de participation. Un dossier Data_k vide ne doit
     # pas être lu comme « tout est déjà sur le serveur » (pastille analysée

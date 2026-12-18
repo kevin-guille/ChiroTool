@@ -176,6 +176,27 @@ def _session_status_glyph(s: SessionState) -> tuple[str, str]:
     return "●", "#d29922"              # jaune : en cours
 
 
+def _session_flag_parts(state) -> list[str]:
+    """Étapes affichées sous le nom de la nuit, dans la liste."""
+    parts = []
+    if state.flag_renamed:
+        parts.append("renommé")
+    if state.flag_te10_done:
+        parts.append("TE×10")
+    elif getattr(state, "flag_te10_interrupted", False):
+        # Marque « en cours » restée dans le manifest : Préparer reprend.
+        parts.append("TE×10 interrompu")
+    elif getattr(state, "has_data_k_mirror", False):
+        parts.append("Data_k incomplet")
+    if state.flag_analyzed:
+        parts.append("analysé")
+    if state.flag_cleaned:
+        parts.append("nettoyé")
+    if getattr(state, "flag_pending_fetch", False):
+        parts.append("⏳ à reprendre")
+    return parts
+
+
 # ---------------------------------------------------------------------------
 # SessionCard : une ligne cliquable dans la liste
 # ---------------------------------------------------------------------------
@@ -213,16 +234,7 @@ class SessionCard(ctk.CTkFrame):
                                       anchor="w", justify="left")
         self.name_lbl.grid(row=0, column=2, sticky="ew", padx=(0, 8))
 
-        flags_parts = []
-        if state.flag_renamed: flags_parts.append("renommé")
-        if state.flag_te10_done:
-            flags_parts.append("TE×10")
-        elif getattr(state, "has_data_k_mirror", False):
-            flags_parts.append("Data_k incomplet")
-        if state.flag_analyzed: flags_parts.append("analysé")
-        if state.flag_cleaned: flags_parts.append("nettoyé")
-        if getattr(state, "flag_pending_fetch", False):
-            flags_parts.append("⏳ à reprendre")
+        flags_parts = _session_flag_parts(state)
         flags_s = " · ".join(flags_parts) if flags_parts else "brut"
         size_s = _fmt_size(state.total_bytes)
         meta = f"{state.n_wav} wav · {size_s} · {flags_s}"
@@ -2035,9 +2047,11 @@ class ChiroToolApp(ctk.CTk):
                       anchor="w").grid(row=0, column=0, sticky="ew",
                                         padx=12, pady=(10, 6))
 
+        te10_cut = bool(getattr(s, "flag_te10_interrupted", False))
         steps = [
             ("Renommage Vigie-Chiro", s.flag_renamed),
-            ("TE×10 (Kaleidoscope-like)", s.flag_te10_done),
+            ("TE×10 interrompu : relancer ▶ Préparer, qui reprend l'expansion"
+             if te10_cut else "TE×10 (Kaleidoscope-like)", s.flag_te10_done),
             ("Upload + Tadarida", s.flag_analyzed),
             ("Nettoyage (cleanup)", s.flag_cleaned),
         ]
@@ -2145,6 +2159,10 @@ class ChiroToolApp(ctk.CTk):
         # afficherait une erreur déroutante pour un non-tech). Les étapes
         # déjà faites restent cliquables (re-run possible).
         can_upload = bool(s.flag_renamed and s.flag_te10_done)
+        # TE×10 interrompu : le bouton reste cliquable pour dire pourquoi
+        # l'envoi est refusé et quoi faire (_run_upload).
+        if te10_cut and s.flag_renamed:
+            can_upload = True
         can_cleanup = bool(s.flag_analyzed)
 
         def _btn(label, cmd, tip, *, is_primary=False, enabled=True, accent=None):
@@ -2171,6 +2189,8 @@ class ChiroToolApp(ctk.CTk):
              "Renommage des WAV au format Vigie-Chiro + expansion temporelle ×10",
              is_primary=(next_step == "prep"))
         _btn("☁ Upload", lambda: self._run_upload(s),
+             "TE×10 interrompu : relancer ▶ Préparer avant l'envoi."
+             if te10_cut else
              "Envoi vers Vigie-Chiro + lancement de l'analyse Tadarida",
              is_primary=(next_step == "upload"), enabled=can_upload)
 
@@ -2521,10 +2541,13 @@ class ChiroToolApp(ctk.CTk):
                                        data_k_first=False):
             return
         try:
+            from chiro_core import te10_interrupted
             from manifest import Manifest as _Mf
             done = _Mf.load(s.path)
+            # Expansion coupée : Préparer la reprend, jamais « déjà faite ».
             already = bool(done and done.is_done("rename")
-                           and done.is_done("te10"))
+                           and done.is_done("te10")
+                           and not te10_interrupted(done))
         except Exception:
             already = False
         if already:
@@ -2970,6 +2993,22 @@ class ChiroToolApp(ctk.CTk):
         if self._refuse_if_this_night_is_running(s):
             return
         if self._reveal_run_dialog(key):
+            return
+        # Préparer coupé pendant l'expansion : Data_k est partiel. Lu dans
+        # le manifest (marque « en cours »), pas en comptant des tranches.
+        try:
+            from chiro_core import te10_interrupted
+            from manifest import Manifest as _Mi
+            cut = te10_interrupted(_Mi.load(s.path))
+        except Exception:
+            cut = False
+        if cut:
+            messagebox.showwarning(
+                "TE×10 interrompu",
+                f"Session : {s.name}\n\n"
+                "L'expansion de cette nuit a été coupée (ChiroTool fermé ou "
+                "PC éteint) : Data_k est incomplet. Rien n'est envoyé.\n\n"
+                "Relancer ▶ Préparer, qui reprend l'expansion, puis l'Upload.")
             return
         token = load_token()
         if not token:
@@ -3736,7 +3775,9 @@ class ChiroToolApp(ctk.CTk):
 
         _section("Flags")
         _kv("renamed", "✓ oui" if s.flag_renamed else "non")
-        _kv("TE×10 fait", "✓ oui" if s.flag_te10_done else "non")
+        _kv("TE×10 fait", "✓ oui" if s.flag_te10_done else
+            "interrompu (relancer Préparer)"
+            if getattr(s, "flag_te10_interrupted", False) else "non")
         _kv("analysé (xlsx)", "✓ oui" if s.flag_analyzed else "non")
         _kv("nettoyé", "✓ oui" if s.flag_cleaned else "non")
 

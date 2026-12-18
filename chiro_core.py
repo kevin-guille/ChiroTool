@@ -1363,6 +1363,10 @@ class SessionState:
     # interrompu. Dans les deux cas, l'utilisateur peut relancer "Upload +
     # Tadarida" pour reprendre. Affiché en sidebar via un glyph dédié.
     flag_pending_fetch: bool = False
+    # Préparer coupé pendant l'expansion (PC éteint, ChiroTool fermé) : la
+    # dernière action te10 du manifest est restée « en cours ». Data_k est
+    # alors partiel : étape suivante Préparer, Upload refusé.
+    flag_te10_interrupted: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -1385,6 +1389,26 @@ class SessionState:
                 "n_fs_files_total": self.summary.n_fs_files_total,
             }
         return d
+
+
+# Statut de l'action te10 écrite dans le manifest juste avant l'expansion,
+# remplacé par le statut final à la fin. Resté tel quel : expansion coupée.
+TE10_IN_PROGRESS = "in_progress"
+
+
+def te10_interrupted(manifest) -> bool:
+    """Vrai si la DERNIÈRE action te10 du manifest est restée « en cours ».
+
+    Aucun comptage de tranches : une nuit sans cette marque (préparée par
+    une version précédente, ou expansée hors de ChiroTool) n'est jamais
+    déclarée interrompue.
+    """
+    if manifest is None:
+        return False
+    for a in reversed(getattr(manifest, "actions", None) or []):
+        if getattr(a, "type", None) == "te10":
+            return getattr(a, "status", None) == TE10_IN_PROGRESS
+    return False
 
 
 # Noms de sous-dossiers où les WAV bruts peuvent être logés
@@ -1676,9 +1700,50 @@ def _scan_wavs(wav_dir: Path, state: SessionState, sample_wav_for_sr: int = 3) -
         if info:
             state.sr_samples.append(info.sample_rate)
     if state.sr_samples:
-        te_hits = sum(1 for sr in state.sr_samples if sr <= 60_000)
-        state.looks_time_expanded = te_hits > len(state.sr_samples) / 2
+        state.looks_time_expanded = rates_look_time_expanded(state.sr_samples)
     return sized
+
+
+def rates_look_time_expanded(rates) -> bool | None:
+    """Règle du scan : la majorité des fréquences lues est ≤ 60 kHz.
+
+    None sans fréquence lue. Préparer s'en sert aussi pour ne pas
+    réexpanser des WAV déjà en TE×10 : un seul seuil pour les deux.
+    """
+    rates = list(rates or [])
+    if not rates:
+        return None
+    te_hits = sum(1 for sr in rates if sr <= 60_000)
+    return te_hits > len(rates) / 2
+
+
+def wav_dir_looks_time_expanded(wav_dir: Path,
+                                sample_wav_for_sr: int = 3) -> bool | None:
+    """Même lecture que le scan : les premiers WAV du dossier, pas tous.
+
+    Le nom d'abord (``.wav``), le disque ensuite : seuls les
+    ``sample_wav_for_sr`` premiers WAV sont ouverts.
+    """
+    rates: list[int] = []
+    try:
+        with os.scandir(wav_dir) as it:
+            for entry in it:
+                if not entry.name.lower().endswith(".wav"):
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                info = read_wav_info(Path(entry.path))
+                if info:
+                    rates.append(info.sample_rate)
+                sample_wav_for_sr -= 1
+                if sample_wav_for_sr <= 0:
+                    break
+    except (OSError, PermissionError):
+        return None
+    return rates_look_time_expanded(rates)
 
 
 def analyze_session(folder: Path, sample_wav_for_sr: int = 3) -> SessionState:
@@ -1757,6 +1822,11 @@ def analyze_session(folder: Path, sample_wav_for_sr: int = 3) -> SessionState:
         # vérification indépendante en échec. Sans manifest, le fichier suffit.
         if m is not None and m.flags.get("cleaned") is False:
             s.flag_cleaned = False
+        # Expansion coupée : le Data_k partiel ne vaut pas « TE×10 fait ».
+        # Seule la marque du manifest compte, jamais le nombre de tranches.
+        if te10_interrupted(m):
+            s.flag_te10_interrupted = True
+            s.flag_te10_done = False
     except Exception:
         pass
 
