@@ -448,3 +448,26 @@ class TestLienExeCommit:
              f"& {{{cmd}}} '{ROOT / 'build_exe.ps1'}'"],
             capture_output=True, text=True, timeout=120)
         assert out.stdout.strip() == "0", out.stdout + out.stderr
+
+
+# ---------------------------------------------------------------------------
+# B5 : CI
+# ---------------------------------------------------------------------------
+
+def test_ci_lecture_seule_windows_et_rust():
+    yaml = pytest.importorskip("yaml")
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml")
+                        .read_text(encoding="utf-8"))
+    assert wf["permissions"] == {"contents": "read"}
+    jobs = wf["jobs"]
+    win = next(j for j in jobs.values() if j["runs-on"] == "windows-latest")
+    steps = win["steps"]
+    assert any(s.get("with", {}).get("python-version") == "3.13" for s in steps)
+    assert any("pip install -r requirements.txt" in s.get("run", "")
+               for s in steps)
+    assert any(s.get("run") == "python -m pytest tests/ -q -rs" for s in steps)
+    ubuntu = jobs["pytest"]
+    assert ubuntu["runs-on"] == "ubuntu-latest"
+    assert any(s.get("run") == "cargo test"
+               and s.get("working-directory") == "rust_ext"
+               for s in ubuntu["steps"])

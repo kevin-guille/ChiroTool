@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Lecture seule : les tests n'écrivent rien sur le dépôt.
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
@@ -28,3 +32,27 @@ jobs:
 
       - name: Run tests
         run: xvfb-run -a python -m pytest tests/ -q
+
+      # Tests de l'extension Rust (cargo est préinstallé sur l'image).
+      - name: Run Rust tests
+        working-directory: rust_ext
+        run: cargo test
+
+  # Windows et Python 3.13 : la cible réelle de l'exe.
+  pytest-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Run tests
+        run: python -m pytest tests/ -q -rs
