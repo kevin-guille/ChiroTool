@@ -93,8 +93,15 @@ def launch_chirosurf(exe: str | None, target: Path, *, parent=None) -> bool:
             parent=parent,
         ):
             if parent is not None:
+                # Le lien <<OpenPreferences>> est posé sur la fenêtre
+                # principale. Une fenêtre secondaire (Valider, CSV nuits)
+                # ne le reçoit pas : l'événement part vers la principale.
                 try:
-                    parent.event_generate("<<OpenPreferences>>")
+                    root = parent._root()
+                except Exception:
+                    root = parent
+                try:
+                    root.event_generate("<<OpenPreferences>>")
                 except Exception:
                     pass
         return False

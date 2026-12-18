@@ -30,6 +30,38 @@ from materiels import (
 PORTAIL_URL = "https://vigiechiro.herokuapp.com/"
 
 
+def materiel_rows_problem(rows) -> str | None:
+    """Première ligne de « Mes matériels » qui ne peut pas être enregistrée.
+
+    Un N° qui n'est pas un nombre entier faisait disparaître la ligne sans
+    rien dire ; deux lignes au même N° se confondaient. None si tout va bien.
+    """
+    seen: dict[int, int] = {}
+    for i, row in enumerate(rows, start=1):
+        raw = str(row["id_var"].get() or "").strip()
+        label = ""
+        for key in ("modele_var", "marque_var", "serie_var"):
+            try:
+                val = str(row[key].get() or "").strip()
+            except (KeyError, AttributeError):
+                val = ""
+            if val:
+                label = f" ({val})"
+                break
+        try:
+            mid = int(raw)
+        except ValueError:
+            shown = f"« {raw} »" if raw else "vide"
+            return (f"Mes matériels, ligne {i}{label} : le N° {shown} "
+                    "n'est pas un nombre entier.")
+        if mid in seen:
+            return (f"Mes matériels : la ligne {seen[mid]} et la ligne {i} "
+                    f"portent le même N° {mid}. Chaque enregistreur a son "
+                    "propre N°.")
+        seen[mid] = i
+    return None
+
+
 class PreferencesDialog(ctk.CTkToplevel):
     """Fenêtre modale de préférences."""
 
@@ -1180,6 +1212,15 @@ class PreferencesDialog(ctk.CTkToplevel):
             messagebox.showerror(
                 "Jeton Vigie-Chiro",
                 f"{TOKEN_FORMAT_MESSAGE}\n\nRien n'a été enregistré.",
+                parent=self,
+            )
+            return
+        problem = materiel_rows_problem(getattr(self, "_materiel_rows", []))
+        if problem:
+            messagebox.showerror(
+                "Mes matériels",
+                f"{problem}\n\nRien n'a été enregistré. Corrige le N° de "
+                "cette ligne, ou supprime-la.",
                 parent=self,
             )
             return

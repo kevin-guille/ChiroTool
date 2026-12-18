@@ -1833,6 +1833,26 @@ def analyze_session(folder: Path, sample_wav_for_sr: int = 3) -> SessionState:
     return s
 
 
+def _ghosts_without_wavs(folder: Path) -> bool:
+    """Vrai si aucun sous-dossier de ``folder`` ne porte de WAV.
+
+    Mêmes contrôles que le scan pour reconnaître une nuit (WAV directs,
+    Data/, Data_k/), un niveau sous ``folder`` : c'est là que les versions
+    précédentes écrivaient. Le dossier lui-même a déjà été lu par le scan.
+    """
+    try:
+        with os.scandir(folder) as it:
+            children = [Path(e.path) for e in it if e.is_dir()]
+    except (OSError, PermissionError):
+        return False
+    for child in children:
+        if (_dir_has_wavs(child)
+                or _find_raw_wav_subdir(child) is not None
+                or _find_data_k_subdir(child) is not None):
+            return False
+    return True
+
+
 def walk_sessions(root: Path, max_depth: int = 4) -> list[Path]:
     """
     Retourne la liste des dossiers candidats 'session' sous `root`.
@@ -1845,6 +1865,8 @@ def walk_sessions(root: Path, max_depth: int = 4) -> list[Path]:
         S'il contient des WAV, le parent est la session (export USB Data_k-only).
       - On ignore les dossiers sous un parent Data_k/ (layout sibling campagne).
       - On ignore les dossiers techniques (commencent par . ou _).
+      - On ignore ``Ghosts/`` à la racine s'il ne porte aucun WAV (tableurs
+        des nuits du portail rangés là par les versions précédentes).
       - On ne descend pas dans un dossier déjà identifié comme session.
     """
     root = root.resolve()
@@ -1887,6 +1909,12 @@ def walk_sessions(root: Path, max_depth: int = 4) -> list[Path]:
                 or _find_data_k_subdir(d) is not None
                 or _has_session_markers(d)):
             _add(d)
+            return
+
+        # Les versions précédentes rangeaient le tableur d'une nuit du
+        # portail dans <espace de travail>/Ghosts/<nuit>/ : ce n'est pas
+        # une nuit. Ignoré seulement à la racine et sans aucun WAV.
+        if depth == 1 and d.name.lower() == "ghosts" and _ghosts_without_wavs(d):
             return
 
         try:

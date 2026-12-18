@@ -759,3 +759,163 @@ class TestJeton:
         _bind(gui_onboarding.OnboardingWizard, fake, "_save_token_step")
         gui_onboarding.OnboardingWizard._on_next(fake)
         assert saved == [GOOD] and rendered == [1]
+
+
+# ---------------------------------------------------------------------------
+# G12 : Mes matériels
+# ---------------------------------------------------------------------------
+
+def _mat_row(mid, modele=""):
+    keys = ("marque_var", "modele_var", "serie_var", "notes_var",
+            "mic_mod_var", "mic_serie_var", "hauteur_var", "mic2_mod_var",
+            "mic2_serie_var")
+    row = {k: _Var("") for k in keys}
+    row["id_var"] = _Var(mid)
+    row["modele_var"] = _Var(modele)
+    row["stereo_var"] = _Var(False)
+    return row
+
+
+class TestMateriels:
+
+    def _save(self, monkeypatch, rows):
+        import gui_preferences
+        fake, saved, errors, destroyed = TestJeton()._prefs(
+            monkeypatch, "", rows=rows)
+        gui_preferences.PreferencesDialog._on_save(fake)
+        return saved, errors, destroyed
+
+    def test_numero_non_entier_refuse(self, monkeypatch):
+        saved, errors, destroyed = self._save(
+            monkeypatch, [_mat_row("1"), _mat_row("2b", "SM4BAT")])
+        assert saved["materiels"] == [] and saved["settings"] == []
+        assert errors and "ligne 2" in errors[0] and "2b" in errors[0]
+        assert destroyed == []
+
+    def test_numero_en_double_refuse(self, monkeypatch):
+        saved, errors, destroyed = self._save(
+            monkeypatch, [_mat_row("3"), _mat_row("4"), _mat_row(" 3 ")])
+        assert saved["materiels"] == []
+        assert errors and "3" in errors[0] and "ligne 1" in errors[0] \
+            and "ligne 3" in errors[0]
+
+    def test_parc_valide_enregistre(self, monkeypatch):
+        saved, errors, destroyed = self._save(
+            monkeypatch, [_mat_row("1"), _mat_row("2")])
+        assert [m.id for m in saved["materiels"][0]] == [1, 2]
+        assert errors == [] and destroyed == [1]
+
+
+# ---------------------------------------------------------------------------
+# D10 : « Ouvrir les préférences ? » depuis une fenêtre secondaire
+# ---------------------------------------------------------------------------
+
+def test_ouvrir_les_preferences_vise_la_fenetre_principale(tmp_path,
+                                                          monkeypatch):
+    import gui_validation
+    wav = _real_wav(tmp_path / "a.wav")
+    sent = []
+    root = SimpleNamespace(
+        event_generate=lambda ev: sent.append(("principale", ev)))
+    parent = SimpleNamespace(
+        event_generate=lambda ev: sent.append(("secondaire", ev)),
+        _root=lambda: root)
+    monkeypatch.setattr(gui_validation.messagebox, "askyesno",
+                        lambda *a, **k: True)
+    assert gui_validation.launch_chirosurf(None, wav, parent=parent) is False
+    assert sent == [("principale", "<<OpenPreferences>>")]
+
+
+# ---------------------------------------------------------------------------
+# G10 : Retirer du registre
+# ---------------------------------------------------------------------------
+
+class TestRetirerDuRegistre:
+
+    def _panel(self, monkeypatch, yesno=True, yesnocancel=True):
+        import gui_registry
+        calls, asked = [], []
+        reg = SimpleNamespace(
+            delete_session=lambda sid: calls.append(("delete", sid)),
+            archive_session=lambda sid: calls.append(("archive", sid)))
+        monkeypatch.setattr(
+            gui_registry.messagebox, "askyesno",
+            lambda title, msg, **k: asked.append(msg) or yesno)
+        monkeypatch.setattr(
+            gui_registry.messagebox, "askyesnocancel",
+            lambda title, msg, **k: asked.append(msg) or yesnocancel)
+        panel = SimpleNamespace(registry=reg,
+                                _apply_filters=lambda: calls.append("refresh"))
+        return panel, calls, asked
+
+    @pytest.mark.parametrize("extra", [
+        {"commentaires": "batterie faible"},
+        {"vigiechiro_participation_id": "P1"},
+        {"source": "server"},
+        {"custom_fields": '{"Client": "ASF"}'},
+    ])
+    def test_ligne_precieuse_propose_d_archiver(self, monkeypatch, extra):
+        import gui_registry
+        panel, calls, asked = self._panel(monkeypatch, yesnocancel=True)
+        gui_registry.RegistryPanel._remove_entry(panel, {"id": "N1", **extra})
+        assert ("archive", "N1") in calls
+        assert ("delete", "N1") not in calls
+        assert "Archiver" in asked[0] and "Sync" in asked[0]
+
+    def test_ligne_precieuse_retirer_quand_meme(self, monkeypatch):
+        import gui_registry
+        panel, calls, asked = self._panel(monkeypatch, yesnocancel=False)
+        gui_registry.RegistryPanel._remove_entry(
+            panel, {"id": "N1", "commentaires": "x"})
+        assert ("delete", "N1") in calls
+        assert "commentaire" in asked[0]
+
+    def test_ligne_precieuse_annuler(self, monkeypatch):
+        import gui_registry
+        panel, calls, asked = self._panel(monkeypatch, yesnocancel=None)
+        gui_registry.RegistryPanel._remove_entry(
+            panel, {"id": "N1", "commentaires": "x"})
+        assert calls == []
+
+    def test_ligne_vide_inchangee(self, monkeypatch):
+        import gui_registry
+        panel, calls, asked = self._panel(monkeypatch, yesno=True)
+        gui_registry.RegistryPanel._remove_entry(
+            panel, {"id": "N1", "commentaires": "", "custom_fields": "{}"})
+        assert calls == [("delete", "N1"), "refresh"]
+
+
+# ---------------------------------------------------------------------------
+# Dossier Ghosts/ des anciennes versions
+# ---------------------------------------------------------------------------
+
+class TestGhosts:
+
+    def _ghost(self, ws: Path) -> Path:
+        d = ws / "Ghosts" / "130286_Z5_2026-06-24"
+        d.mkdir(parents=True)
+        (d / "participation-P1-observations.xlsx").write_bytes(b"x")
+        return d
+
+    def test_tableurs_des_nuits_du_portail_ignores(self, tmp_path):
+        from chiro_core import walk_sessions
+        ws = tmp_path / "ws"
+        self._ghost(ws)
+        night = ws / "Contrat" / "nuit"
+        _real_wav(night / "a.wav")
+        assert walk_sessions(ws) == [night.resolve()]
+
+    def test_ghosts_avec_des_wav_reste_scanne(self, tmp_path):
+        from chiro_core import walk_sessions
+        ws = tmp_path / "ws"
+        ghost = self._ghost(ws)
+        night = ws / "Ghosts" / "nuit"
+        _real_wav(night / "Data" / "a.wav")
+        found = walk_sessions(ws)
+        assert night.resolve() in found and ghost.resolve() in found
+
+    def test_ghosts_hors_racine_inchange(self, tmp_path):
+        from chiro_core import walk_sessions
+        ws = tmp_path / "ws"
+        ghost = self._ghost(ws / "Contrat")
+        assert walk_sessions(ws) == [ghost.resolve()]

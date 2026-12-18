@@ -400,6 +400,26 @@ class _TextEditDialog(ctk.CTkToplevel):
         self.destroy()
 
 
+def _removal_losses(s: dict) -> list[str]:
+    """Ce que « Retirer du registre » ferait perdre sur cette ligne."""
+    from registry import load_custom_fields
+    out = []
+    if s.get("vigiechiro_participation_id") or s.get("source") == "server":
+        out.append("une participation Vigie-Chiro")
+    if (s.get("commentaires") or "").strip():
+        out.append("un commentaire")
+    if any(v not in (None, "") for v in
+           load_custom_fields(s.get("custom_fields")).values()):
+        out.append("des colonnes personnalisées")
+    return out
+
+
+def _join_fr(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " et " + items[-1]
+
+
 class RegistryPanel(ctk.CTkFrame):
     """Panneau Registre (onglet principal)."""
 
@@ -1251,6 +1271,31 @@ class RegistryPanel(ctk.CTkFrame):
             self._apply_filters()
 
     def _remove_entry(self, s: dict):
+        # Ligne liée au portail, commentée ou avec colonne personnalisée :
+        # la retirer perd ce qui n'existe que dans le registre. On le dit,
+        # et on propose d'archiver (la ligne reste, masquée).
+        losses = _removal_losses(s)
+        if losses:
+            ans = messagebox.askyesnocancel(
+                "Retirer du registre ?",
+                f"« {s['id']} » porte {_join_fr(losses)}.\n\n"
+                "La retirer efface son commentaire et ses colonnes "
+                "personnalisées. Si la nuit est encore sur le disque ou "
+                "sur le portail, elle reviendra au prochain scan ou à la "
+                "prochaine Sync API, comme une ligne vide.\n\n"
+                "Archiver plutôt ? La ligne est masquée mais garde tout "
+                "(📂 Désarchiver la ramène).\n\n"
+                "Oui : Archiver   ·   Non : retirer quand même   ·   "
+                "Annuler : ne rien faire",
+                icon=messagebox.WARNING)
+            if ans is None:
+                return
+            if ans:
+                self.registry.archive_session(s["id"])
+            else:
+                self.registry.delete_session(s["id"])
+            self._apply_filters()
+            return
         if messagebox.askyesno(
             "Retirer du registre ?",
             f"Retirer '{s['id']}' du registre local ?\n\n"
