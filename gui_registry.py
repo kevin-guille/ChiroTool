@@ -1274,13 +1274,29 @@ class RegistryPanel(ctk.CTkFrame):
         # Dossier cible : <workspace>/_Nuits_du_portail/<numero>_<point>_<date>/
         # Préfixe « _ » : le scan ignore ce dossier. Sous « Ghosts/ », le
         # tableur faisait prendre le dossier pour une nuit.
-        numero = s.get("n_site_tadarida") or "unknown"
-        point = s.get("n_point_fixe") or "unknown"
-        date = (s.get("date_debut") or "unknown")[:10]
-        dest_dir = (self.registry.workspace / "_Nuits_du_portail"
-                    / f"{numero}_{point}_{date}")
+        # Valeurs lues dans le registre (peut-être importé d'un autre
+        # poste) : chaque morceau passe par _safe_name, comme à l'export,
+        # pour qu'un « .. » ou un « C:\ » ne mène pas hors du dossier.
+        from export_sessions import _safe_name
+        numero = _safe_name(str(s.get("n_site_tadarida") or "unknown"))
+        point = _safe_name(str(s.get("n_point_fixe") or "unknown"))
+        date = _safe_name(str(s.get("date_debut") or "unknown")[:10])
+        base = self.registry.workspace / "_Nuits_du_portail"
+        dest_dir = base / f"{numero}_{point}_{date}"
+        dest = dest_dir / (
+            f"participation-{_safe_name(str(pid))}-observations.xlsx")
+        try:
+            inside = (dest.resolve().parent == dest_dir.resolve()
+                      and dest_dir.resolve().parent == base.resolve())
+        except (OSError, ValueError):
+            inside = False
+        if not inside:
+            messagebox.showerror(
+                "Erreur",
+                "Nom de dossier refusé pour cette nuit du portail :\n"
+                f"{dest_dir}")
+            return
         dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / f"participation-{pid}-observations.xlsx"
 
         def _worker():
             try:

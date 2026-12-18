@@ -708,3 +708,68 @@ class TestTelechargementFantome:
         rel = written[0].relative_to(ws)
         assert rel.parts[0].startswith("_")
         assert walk_sessions(ws) == []
+
+    @pytest.mark.parametrize("field,value", [
+        ("n_site_tadarida", "..\\x"),
+        ("n_site_tadarida", "C:\\x"),
+        ("n_point_fixe", "..\\..\\..\\x"),
+        ("date_debut", "../../x"),
+        ("vigiechiro_participation_id", "..\\..\\..\\..\\x"),
+    ])
+    def test_valeurs_du_registre_ne_sortent_pas_du_dossier(
+            self, tmp_path, monkeypatch, field, value):
+        """Registre importé d'un autre poste : ses valeurs ne choisissent
+        pas l'emplacement du dossier."""
+        import gui_registry
+
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        base = os.path.abspath(ws / "_Nuits_du_portail")
+        real_mkdir = Path.mkdir
+
+        def _guarded_mkdir(self, *a, **k):
+            # Filet du test : rien n'est créé hors du dossier prévu, même
+            # sur un code qui laisserait passer « .. » ou « C:\ ».
+            assert os.path.abspath(self).startswith(base), (
+                f"dossier créé hors de l'espace de travail : {self}")
+            return real_mkdir(self, *a, **k)
+        monkeypatch.setattr(Path, "mkdir", _guarded_mkdir)
+
+        written: list[Path] = []
+
+        class _Client:
+            def __init__(self, token, source="foreground"):
+                pass
+
+            def download_observations_as_xlsx(self, pid, dest):
+                written.append(Path(dest))
+
+        class _Thread:
+            def __init__(self, target=None, daemon=None):
+                self._target = target
+
+            def start(self):
+                self._target()
+
+        monkeypatch.setattr("credentials.load_token", lambda: "T" * 32)
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", _Client)
+        monkeypatch.setattr(gui_registry.threading, "Thread", _Thread)
+        monkeypatch.setattr(gui_registry.messagebox, "showinfo",
+                            lambda *a, **k: None)
+        monkeypatch.setattr(gui_registry.messagebox, "showerror",
+                            lambda *a, **k: None)
+        fake = types.SimpleNamespace(
+            registry=types.SimpleNamespace(workspace=ws),
+            after=lambda _ms, fn: fn())
+        s = {"vigiechiro_participation_id": "P1",
+             "n_site_tadarida": "130286", "n_point_fixe": "Z5",
+             "date_debut": "2026-06-24"}
+        s[field] = value
+        gui_registry.RegistryPanel._ghost_download_obs(fake, s)
+
+        assert len(written) == 1
+        dest = Path(os.path.abspath(written[0]))
+        # <workspace>/_Nuits_du_portail/<un dossier>/<le tableur>
+        assert str(dest.parent.parent) == base
+        assert dest.name.startswith("participation-")
+        assert dest.name.endswith("-observations.xlsx")
