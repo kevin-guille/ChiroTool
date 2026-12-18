@@ -186,6 +186,8 @@ class SyncPreviewDialog(ctk.CTkToplevel):
                 ch = u.get("changes", {})
                 ch_str = ", ".join(f"{k}={v}" for k, v in ch.items()
                                     if k not in ("last_api_sync_at", "api_etat"))
+                # Seul l'état du portail change (EN_COURS → ERREUR).
+                ch_str = ch_str or "nouvel état"
                 self._append(f"  ✓ {u['label']}  → {ch_str}  (API état: {u['api_etat']})")
             if n_upd > 30:
                 self._append(f"  ... +{n_upd - 30} autres")
@@ -210,7 +212,17 @@ class SyncPreviewDialog(ctk.CTkToplevel):
                 self._append(f"  ✗ {e}")
             self._append("")
 
-        if n_upd == 0 and n_ghost == 0:
+        if n_err and total == 0 and n_upd == 0 and n_ghost == 0:
+            # Jeton refusé, réseau coupé : rien n'a été lu, ce n'est pas
+            # « déjà aligné ».
+            self.header_lbl.configure(
+                text="✗  Synchronisation impossible")
+            self._append("✗ Synchronisation impossible : aucune participation "
+                         "lue sur le portail. Vérifie le jeton (Préférences) "
+                         "et la connexion, puis relance.")
+            self.status_lbl.configure(text="✗ échec",
+                                         text_color=("#cf222e", "#f85149"))
+        elif n_upd == 0 and n_ghost == 0:
             self._append("✓ Tout est déjà aligné. Rien à synchroniser.")
             self.status_lbl.configure(text="✓ Déjà à jour",
                                          text_color=("#2ea043", "#3fb950"))
@@ -1254,11 +1266,14 @@ class RegistryPanel(ctk.CTkFrame):
         if not token:
             return
 
-        # Dossier cible : <workspace>/Ghosts/<numero>_<point>_<date>/
+        # Dossier cible : <workspace>/_Nuits_du_portail/<numero>_<point>_<date>/
+        # Préfixe « _ » : le scan ignore ce dossier. Sous « Ghosts/ », le
+        # tableur faisait prendre le dossier pour une nuit.
         numero = s.get("n_site_tadarida") or "unknown"
         point = s.get("n_point_fixe") or "unknown"
         date = (s.get("date_debut") or "unknown")[:10]
-        dest_dir = self.registry.workspace / "Ghosts" / f"{numero}_{point}_{date}"
+        dest_dir = (self.registry.workspace / "_Nuits_du_portail"
+                    / f"{numero}_{point}_{date}")
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"participation-{pid}-observations.xlsx"
 

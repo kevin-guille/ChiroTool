@@ -1502,26 +1502,37 @@ class ValidationView(ctk.CTkToplevel):
 
     def _update_registry_rollup(self):
         """Best-effort : reporte X/Y (envoyées / envoyables) dans le registre
-        central pour la vue transverse « Registre ». Localise ``registry.db`` en
-        remontant depuis la session. Totalement silencieux en cas d'échec (le
-        registre peut être absent, verrouillé, ou la session non référencée)."""
+        central pour la vue transverse « Registre ». Localise le registre en
+        remontant depuis la session : ``<workspace>/_chirotool/registry.db``
+        (ou ``registry.db`` à la racine, avant migration). Deux tests de
+        fichier par dossier parent, pas d'appel réseau. Échec (registre
+        absent, verrouillé, session non référencée) : rien d'affiché, une
+        ligne dans le journal."""
         try:
             total = len(self.rows)
             sendable = [i for i in range(total) if self._is_sendable(i)]
             n_synced = sum(1 for i in sendable if self._row_state(i) == SYNC_SYNCED)
+            from registry import INTERNAL_DIR_NAME, REGISTRY_FILENAME, Registry
             workspace = None
             for anc in [self.session_path, *self.session_path.parents]:
-                if (anc / "registry.db").is_file():
+                if ((anc / INTERNAL_DIR_NAME / REGISTRY_FILENAME).is_file()
+                        or (anc / REGISTRY_FILENAME).is_file()):
                     workspace = anc
                     break
             if workspace is None:
                 return
-            from registry import Registry
-            Registry(workspace).update_fields(
-                self.session_path.name,
-                {"ident_pushed": n_synced, "ident_total": len(sendable)})
+            reg = Registry(workspace)
+            try:
+                reg.update_fields(
+                    self.session_path.name,
+                    {"ident_pushed": n_synced, "ident_total": len(sendable)})
+            finally:
+                reg.close()
         except Exception:
-            pass
+            import logging
+            logging.getLogger("chirotool.validation").warning(
+                "compteur d'identifications non écrit dans le registre",
+                exc_info=True)
 
     # -- Sauvegarde ---------------------------------------------------------
 

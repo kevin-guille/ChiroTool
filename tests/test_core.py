@@ -1284,29 +1284,33 @@ class TestRegistry:
             r.close()
 
     def test_sync_cancel_stops_before_the_end(self, tmp_path, monkeypatch):
+        """Vrai ``fetch_all_pages`` (seul chemin de la Sync), portail
+        simulé à 500 nuits : l'annulation arrête la lecture après la
+        première page et rien n'est écrit."""
         import threading
         from registry import Registry
         import vigiechiro_api
 
-        class _Client:
-            def __init__(self, token, source="foreground"):
-                pass
+        pages: list[int] = []
 
-            def iter_participations(self, mine_only=True, page_size=50,
-                                    params=None):
-                for i in range(500):
-                    yield {
-                        "_id": f"p{i}",
-                        "site": {},
-                        "point": "",
-                        "date_debut": "",
-                        "traitement": {},
-                    }
+        class _Client(vigiechiro_api.VigieChiroClient):
+            def _request(self, method, path, params=None, **kw):
+                assert path == "/moi/participations"
+                n = params["page"]
+                pages.append(n)
+                size = params["max_results"]
+                start = (n - 1) * size
+                items = [{"_id": f"p{i}", "site": {}, "point": "",
+                          "date_debut": "", "traitement": {}}
+                         for i in range(start, min(start + size, 500))]
+                return {"_items": items, "_meta": {"total": 500}}
 
         monkeypatch.setattr(vigiechiro_api, "VigieChiroClient", _Client)
         cancel = threading.Event()
+        seen: list[int] = []
 
         def on_progress(n, _total):
+            seen.append(n)
             if n >= 30:
                 cancel.set()
 
@@ -1316,8 +1320,11 @@ class TestRegistry:
                 "x" * 32, on_progress=on_progress,
                 apply_changes=False, cancel=cancel,
             )
-            assert result["total_fetched"] == 30
             assert result["errors"] == ["synchronisation annulée"]
+            assert result["total_fetched"] == 0
+            assert result["updates"] == [] and result["ghosts"] == []
+            assert pages == [1]              # pages 2 à 6 jamais demandées
+            assert seen == [99]
             assert r.all_sessions(include_archived=True) == []
         finally:
             r.close()
@@ -1326,9 +1333,9 @@ class TestRegistry:
         from registry import Registry
         r = Registry(tmp_path)
         try:
-            sessions = list(r.list_sessions()) if hasattr(r, "list_sessions") \
-                else []
-            assert len(sessions) == 0
+            assert r.list_sessions() == []
+            assert r.all_sessions(include_archived=True) == []
+            assert r.stats()["total"] == 0
         finally:
             r.close()
 

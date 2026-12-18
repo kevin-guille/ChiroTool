@@ -10,7 +10,7 @@ Fonctionnalités :
   - Colonnes custom utilisateur (ajout/suppression dynamique)
   - Import depuis Suivi xlsx
   - Export vers Suivi xlsx
-  - Fusion de registres (merge .db ↔ .db avec last-write-wins)
+  - Fusion de registres (merge .db ↔ .db : complète les champs vides)
   - Log de fusion (merge_log)
   - Calcul d'état global (pastilles couleur)
 """
@@ -168,6 +168,20 @@ _IDENTITY_KEYS = (
     "nom_contrat", "date_debut", "date_fin", "n_site_tadarida",
     "n_point_fixe", "n_passage", "n_enregistreur", "n_serie", "n_micro",
     "cp", "emplacement", "meteo_vent", "meteo_couverture",
+)
+
+# États du portail où le traitement est lancé ou fini : les fichiers sont
+# arrivés. Même liste que ``repair._ETAT_NO_RETRIGGER``. Un état vide
+# (lancement jamais parti) ou ERREUR (que Réparer relance, parfois faute
+# de fichiers) ne dit pas que la nuit est envoyée.
+_ETATS_LANCES = frozenset({"PLANIFIE", "EN_COURS", "RETRY", "TERMINE", "FINI"})
+
+# Fusion d'un registre et dédoublonnage : champs repris seulement s'ils
+# manquent à la ligne gardée.
+_FILL_KEYS = _IDENTITY_KEYS + (
+    "temperature_debut", "temperature_fin",
+    "vigiechiro_participation_id", "vigiechiro_site_id",
+    "api_etat", "last_api_sync_at",
 )
 
 
@@ -809,11 +823,13 @@ class Registry:
         Pour chaque groupe :
           - Sélectionne la "meilleure" entrée via ``_score_session``
           - Fusionne les flags des autres dans la winner (max booléen)
-          - Préserve participation_id, vigiechiro_site_id, commentaires non vides
-            si la winner ne les a pas
+          - Reprend dans la winner tous les champs qu'elle n'a pas
+            (``_FILL_KEYS`` : participation, état du portail, CP, météo,
+            matériel…), ses commentaires et colonnes personnalisées
           - Supprime les autres entrées
 
         Nettoie aussi les entrées orphelines (sans site/point/date).
+        Hors simulation : copie de registry.db avant toute écriture.
 
         Retourne ``{groups, merged, deleted_orphans, dry_run}``.
         """
@@ -821,6 +837,8 @@ class Registry:
                   "kept_orphans": 0, "archived_orphans": 0,
                   "moved_orphans": 0, "archived_ids": [], "conflicts": [],
                   "dry_run": dry_run, "details": []}
+        if not dry_run:
+            report["backup"] = str(self._backup_db("dedoublonnage"))
 
         # 1. Doublons fonctionnels
         groups = self.find_duplicates()
@@ -859,18 +877,30 @@ class Registry:
                         cur = cur or bool(l.get(f))
                     if cur and not winner.get(f):
                         merged_fields[f] = 1
-                # participation_id : prend le 1er non-null si winner manquant
-                if not winner.get("vigiechiro_participation_id"):
+                # Champs vides de la gagnante (participation, état du
+                # portail, CP, emplacement, météo, matériel…) : la première
+                # ligne retirée qui les connaît les donne.
+                for k in _FILL_KEYS:
+                    if winner.get(k) not in (None, ""):
+                        continue
                     for l in losers:
-                        if l.get("vigiechiro_participation_id"):
-                            merged_fields["vigiechiro_participation_id"] = \
-                                l["vigiechiro_participation_id"]
+                        if l.get(k) not in (None, ""):
+                            merged_fields[k] = l[k]
                             break
-                if not winner.get("vigiechiro_site_id"):
+                # Source : liée au portail par une ligne retirée → synced.
+                w_src = winner.get("source") or ""
+                l_srcs = [l.get("source") for l in losers if l.get("source")]
+                if w_src in ("", "local") and any(
+                        s in ("synced", "server") for s in l_srcs):
+                    merged_fields["source"] = "synced"
+                elif not w_src and l_srcs:
+                    merged_fields["source"] = l_srcs[0]
+                if not winner.get("ident_total"):
                     for l in losers:
-                        if l.get("vigiechiro_site_id"):
-                            merged_fields["vigiechiro_site_id"] = \
-                                l["vigiechiro_site_id"]
+                        if l.get("ident_total"):
+                            merged_fields["ident_pushed"] = \
+                                l.get("ident_pushed") or 0
+                            merged_fields["ident_total"] = l["ident_total"]
                             break
                 # Commentaires : concat non-vides en évitant doublons
                 comments = [winner.get("commentaires") or ""]
@@ -1025,17 +1055,59 @@ class Registry:
 
     # -- Merge (fusion de registres) ---------------------------------------
 
+    def _backup_db(self, reason: str) -> Path:
+        """Copie horodatée de registry.db dans ``_chirotool/backups/``.
+
+        Faite avant une opération qui réécrit ou retire des lignes (fusion,
+        dédoublonnage), comme le promet le README du dossier interne. Copie
+        par l'API de sauvegarde SQLite (écritures du -wal comprises), en un
+        seul fichier. Copie impossible : l'opération n'a pas lieu.
+        """
+        backups = self._internal_dir / INTERNAL_BACKUPS_SUBDIR
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        try:
+            with self._lock:
+                backups.mkdir(parents=True, exist_ok=True)
+                dest = backups / f"{REGISTRY_FILENAME}.backup_{stamp}_{reason}"
+                n = 1
+                while dest.exists():
+                    n += 1
+                    dest = backups / (
+                        f"{REGISTRY_FILENAME}.backup_{stamp}_{reason}_{n}")
+                copy = sqlite3.connect(str(dest))
+                try:
+                    self._get_conn().backup(copy)
+                    copy.execute("PRAGMA journal_mode=DELETE")
+                finally:
+                    copy.close()
+        except (OSError, sqlite3.Error) as e:
+            raise RuntimeError(
+                f"copie de sauvegarde du registre impossible ({e}). "
+                "Rien n'a été modifié.") from e
+        return dest
+
     def merge_from_db(self, source_path: Path) -> dict:
         """Fusionne un autre registry.db dans celui-ci.
 
-        Retourne {added, updated, conflicts, details: [...]}.
+        Nuit absente : ajoutée telle quelle. Nuit connue : ``_merge_updates``
+        complète les champs vides, monte les drapeaux vers « fait », ajoute
+        le commentaire à la suite et ne touche ni au chemin ni à l'archivage.
+        Deux participations différentes : comptées dans ``conflicts``, la
+        nôtre reste. Copie de registry.db avant la première écriture.
+
+        Retourne {added, updated, conflicts, details: [...], backup}.
         """
         source = sqlite3.connect(str(source_path), timeout=10)
-        source.row_factory = sqlite3.Row
-        result = {"added": 0, "updated": 0, "conflicts": 0, "details": []}
+        try:
+            source.row_factory = sqlite3.Row
+            src_rows = [dict(r) for r in
+                        source.execute("SELECT * FROM sessions").fetchall()]
+        finally:
+            source.close()
+        result = {"added": 0, "updated": 0, "conflicts": 0, "details": [],
+                  "backup": str(self._backup_db("fusion"))}
 
-        for row in source.execute("SELECT * FROM sessions").fetchall():
-            src = dict(row)
+        for src in src_rows:
             sid = src["id"]
             existing = self.get_session(sid)
 
@@ -1043,29 +1115,19 @@ class Registry:
                 self.upsert_session(src)
                 result["added"] += 1
                 result["details"].append(("add", sid, None))
-            else:
-                src_ts = src.get("last_updated_at") or ""
-                dst_ts = existing.get("last_updated_at") or ""
-                if src_ts > dst_ts:
-                    # Source plus récente → update
-                    # Merge commentaires et custom_fields
-                    merged_cf = load_custom_fields(existing.get("custom_fields"))
-                    src_cf = load_custom_fields(src.get("custom_fields"))
-                    for k, v in src_cf.items():
-                        if v:
-                            merged_cf[k] = v
-                    src["custom_fields"] = merged_cf
-                    if not src.get("commentaires") and existing.get("commentaires"):
-                        src["commentaires"] = existing["commentaires"]
-                    self.upsert_session(src)
-                    result["updated"] += 1
-                    result["details"].append(("update", sid,
-                                               f"{dst_ts} → {src_ts}"))
-                else:
-                    # Cible plus récente → rien à faire
-                    pass
-
-        source.close()
+                continue
+            ours = existing.get("vigiechiro_participation_id") or ""
+            theirs = src.get("vigiechiro_participation_id") or ""
+            if ours and theirs and ours != theirs:
+                result["conflicts"] += 1
+                result["details"].append((
+                    "conflict", sid,
+                    f"participation {theirs} ignorée, {ours} gardée"))
+            upd = _merge_updates(existing, src)
+            if upd:
+                self.update_fields(sid, upd)
+                result["updated"] += 1
+                result["details"].append(("update", sid, sorted(upd)))
 
         # Log
         now = datetime.now().isoformat(timespec="seconds")
@@ -1366,40 +1428,22 @@ class Registry:
             return result
 
         # Récupération (avec progression). max_results doit rester < 101
-        # (plafond du portail). Le compteur est notifié par paquets : l'appelant
-        # rafraîchit l'interface sur son propre thread, pas à chaque nuit.
-        participations = []
-        fetch_all = getattr(client, "fetch_all_pages", None)
-        if callable(fetch_all):
-            # Pages lues 4 à la fois : 1 500 nuits en 4 vagues au lieu de
-            # 16 pages l'une après l'autre. Progression et annulation gardées.
-            from vigiechiro_api import FetchCancelled
+        # (plafond du portail). Pages lues 4 à la fois : 1 500 nuits en
+        # 4 vagues au lieu de 16 pages l'une après l'autre. Le compteur est
+        # notifié par page : l'appelant rafraîchit l'interface sur son
+        # propre thread, pas à chaque nuit.
+        from vigiechiro_api import FetchCancelled
 
-            def _progress(n, total):
-                if on_progress is not None:
-                    on_progress(n, None)
-            try:
-                participations = fetch_all(
-                    "/moi/participations", page_size=99, workers=4,
-                    on_progress=_progress, cancel=cancel)
-            except FetchCancelled:
-                result["errors"].append("synchronisation annulée")
-                return result
-            except Exception as e:
-                result["errors"].append(f"pull API : {e}")
-                return result
+        def _progress(n, total):
+            if on_progress is not None:
+                on_progress(n, None)
         try:
-            iterator = [] if callable(fetch_all) else \
-                client.iter_participations(mine_only=True, page_size=99)
-            for p in iterator:
-                if cancel is not None and getattr(cancel, "is_set", lambda: False)():
-                    result["errors"].append("synchronisation annulée")
-                    result["total_fetched"] = len(participations)
-                    return result
-                participations.append(p)
-                n = len(participations)
-                if on_progress is not None and (n == 1 or n % 10 == 0):
-                    on_progress(n, None)
+            participations = client.fetch_all_pages(
+                "/moi/participations", page_size=99, workers=4,
+                on_progress=_progress, cancel=cancel)
+        except FetchCancelled:
+            result["errors"].append("synchronisation annulée")
+            return result
         except Exception as e:
             result["errors"].append(f"pull API : {e}")
             return result
@@ -1415,7 +1459,14 @@ class Registry:
         for s in local_sessions:
             pid = s.get("vigiechiro_participation_id")
             if pid:
-                by_pid[pid] = s
+                # Fantôme et nuit locale de la même participation (registre
+                # doublé par une version précédente) : la nuit locale est la
+                # ligne à jour.
+                if pid not in by_pid or by_pid[pid].get("source") == "server":
+                    by_pid[pid] = s
+                # Déjà liée : jamais reprise par l'appariement flou, qui
+                # écrasait l'état d'une autre participation.
+                continue
             site = s.get("n_site_tadarida") or ""
             point = s.get("n_point_fixe") or ""
             date = (s.get("date_debut") or "")[:10]  # YYYY-MM-DD seulement
@@ -1445,9 +1496,11 @@ class Registry:
 
                 # Essai 1 : match par participation_id (lien direct)
                 local = by_pid.get(p_id) if p_id else None
-                # Essai 2 : match fuzzy
+                # Essai 2 : match fuzzy, nuits sans participation seulement.
+                # Une nuit ne sert qu'une fois : une 2e participation du
+                # même carré, point et jour apparaît en fantôme.
                 if local is None and numero and point and date_debut:
-                    local = by_fuzzy.get((numero, point, date_debut))
+                    local = by_fuzzy.pop((numero, point, date_debut), None)
 
                 if local is None:
                     # Ghost : participation serveur sans équivalent local
@@ -1463,22 +1516,27 @@ class Registry:
 
                 # Match trouvé → calcul des changements
                 changes: dict[str, Any] = {}
+                etat_norm = str(etat).strip().upper()
                 # upgrade flags (jamais downgrade)
                 if p_id and not local.get("vigiechiro_participation_id"):
                     changes["vigiechiro_participation_id"] = p_id
                 if site_id_api and not local.get("vigiechiro_site_id"):
                     changes["vigiechiro_site_id"] = site_id_api
-                if not local.get("uploaded"):
+                if etat_norm in _ETATS_LANCES and not local.get("uploaded"):
                     changes["uploaded"] = 1
-                if etat in ("TERMINE", "FINI") and not local.get("analyzed"):
+                if etat_norm in ("TERMINE", "FINI") and not local.get("analyzed"):
                     changes["analyzed"] = 1
-                changes["api_etat"] = etat
-                changes["last_api_sync_at"] = datetime.now().isoformat(timespec="seconds")
+                # Un nouvel état seul (EN_COURS → ERREUR) est un changement.
+                # Un état vide n'efface jamais celui qu'on connaît.
+                if etat and etat != (local.get("api_etat") or ""):
+                    changes["api_etat"] = etat
                 # Source
                 if local.get("source") == "local":
                     changes["source"] = "synced"
 
-                if len(changes) > 2:   # plus que juste api_etat + timestamp
+                if changes:
+                    changes["last_api_sync_at"] = datetime.now().isoformat(
+                        timespec="seconds")
                     result["updates"].append({
                         "id": local["id"],
                         "label": f"{local.get('nom_contrat', '?')} / "
@@ -1548,6 +1606,7 @@ class Registry:
         p_id = ghost["participation_id"]
         sid = f"ghost_{p_id}"
         now = datetime.now().isoformat(timespec="seconds")
+        etat = str(ghost.get("etat") or "").strip().upper()
         # Upsert + override source='server' dans la même transaction
         # pour éviter la fenêtre de crash où un ghost resterait source='local'.
         self._upsert_session_locked({
@@ -1558,8 +1617,8 @@ class Registry:
             "n_site_tadarida": ghost.get("site_numero") or "",
             "n_point_fixe": ghost.get("point") or "",
             "date_debut": ghost.get("date_debut") or "",
-            "uploaded": 1,
-            "analyzed": 1 if ghost.get("etat") in ("TERMINE", "FINI") else 0,
+            "uploaded": 1 if etat in _ETATS_LANCES else 0,
+            "analyzed": 1 if etat in ("TERMINE", "FINI") else 0,
             "vigiechiro_participation_id": p_id,
             "vigiechiro_site_id": ghost.get("site_id"),
             "api_etat": ghost.get("etat"),
@@ -1675,6 +1734,24 @@ class Registry:
                 cands.append(d)
         return cands[0] if len(cands) == 1 else None
 
+    @staticmethod
+    def _ghost_row_locked(conn, data: dict) -> dict | None:
+        """Fantôme du portail de la participation inscrite dans le manifest.
+
+        Sync faite disque débranché, puis scan : la nuit reprend la ligne
+        du fantôme au lieu d'en créer une seconde (le dédoublonnage ne les
+        rapproche pas, le fantôme n'a pas de passage). Archivé : il
+        cacherait la nuit revenue.
+        """
+        pid = data.get("vigiechiro_participation_id") or ""
+        if not pid:
+            return None
+        rows = conn.execute(
+            "SELECT * FROM sessions WHERE vigiechiro_participation_id=? "
+            "AND source='server' AND archived=0 AND id<>?",
+            (pid, data["id"])).fetchall()
+        return dict(rows[0]) if len(rows) == 1 else None
+
     def feed_from_scan(self, states: list) -> dict:
         """Alimenté depuis le résultat de chiro_core.walk_sessions + analyze.
 
@@ -1684,7 +1761,7 @@ class Registry:
         ~N fsync sur WAL). Sur 200 sessions / HDD, passe de ~2 s à ~100 ms.
         Rollback automatique si exception en cours de boucle.
         """
-        result = {"inserted": 0, "updated": 0, "moved": 0}
+        result = {"inserted": 0, "updated": 0, "moved": 0, "from_ghost": 0}
         with self._lock:
             conn = self._get_conn()
             try:
@@ -1749,6 +1826,18 @@ class Registry:
                                 "SELECT * FROM sessions WHERE id=?",
                                 (sid,)).fetchone()
                             result["moved"] += 1
+                    if row is None:
+                        # Nuit vue d'abord sur le portail : sa ligne (id,
+                        # commentaires, colonnes, état) devient la nuit locale.
+                        ghost = self._ghost_row_locked(conn, data)
+                        if ghost is not None:
+                            conn.execute(
+                                "UPDATE sessions SET id=?, source='synced' "
+                                "WHERE id=?", (sid, ghost["id"]))
+                            row = conn.execute(
+                                "SELECT * FROM sessions WHERE id=?",
+                                (sid,)).fetchone()
+                            result["from_ghost"] += 1
                     if row is None:
                         action = self._upsert_session_locked(data, _commit=False)
                     else:
@@ -1817,5 +1906,37 @@ def _import_updates(existing: dict, data: dict) -> dict:
             upd[flag] = 1
     if data.get("commentaires") and not (existing.get("commentaires") or "").strip():
         upd["commentaires"] = data["commentaires"]
+    return upd
+
+
+def _merge_updates(existing: dict, src: dict) -> dict:
+    """Champs qu'une fusion de registre écrit sur une nuit déjà connue.
+
+    Comme l'import du Suivi : complète les vides, drapeaux vers « fait »
+    seulement. En plus : participation, état du portail, températures,
+    campagne ; commentaire de l'autre registre ajouté à la suite (aucun
+    perdu) ; colonnes personnalisées manquantes ; compteur d'identifications
+    s'il n'y en a pas. Jamais : chemin, archivage, nombre de WAV.
+    """
+    upd = _import_updates(existing, src)
+    for key in _FILL_KEYS + ("campaign",):
+        v = src.get(key)
+        if v not in (None, "") and existing.get(key) in (None, ""):
+            upd[key] = v
+    mine = (existing.get("commentaires") or "").strip()
+    theirs = (src.get("commentaires") or "").strip()
+    if mine and theirs and theirs not in mine:
+        upd["commentaires"] = f"{mine}\n---\n{theirs}"
+    cf = load_custom_fields(existing.get("custom_fields"))
+    changed = False
+    for k, v in load_custom_fields(src.get("custom_fields")).items():
+        if v not in (None, "") and cf.get(k) in (None, ""):
+            cf[k] = v
+            changed = True
+    if changed:
+        upd["custom_fields"] = json.dumps(cf, ensure_ascii=False)
+    if not existing.get("ident_total") and src.get("ident_total"):
+        upd["ident_pushed"] = src.get("ident_pushed") or 0
+        upd["ident_total"] = src["ident_total"]
     return upd
 
