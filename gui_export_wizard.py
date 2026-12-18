@@ -680,12 +680,52 @@ class ExportSessionsWizard(ctk.CTkToplevel):
                 except Exception:
                     pass
 
-        RunDialog(
+        dlg = RunDialog(
             self.master,
             title="Export sessions",
             worker=worker,
             on_done=_done,
         )
+        # Connu des autres traitements comme Préparer ou Upload : fermer
+        # ChiroTool prévient, un second export ou un Nettoyer de ces nuits
+        # est refusé.
+        specs = (self.result or {}).get("specs") or []
+        register_export_dialog(
+            self.master, dlg, plan.dest_root,
+            [sp.session_path for sp in specs])
+
+
+def _alive(dlg) -> bool:
+    try:
+        return bool(dlg.winfo_exists() and not getattr(dlg, "_done", False))
+    except Exception:
+        return False
+
+
+def running_export_dialog(app):
+    """Fenêtre d'un export encore en cours dans ``app``, ou None."""
+    for key, dlg in list((getattr(app, "_run_dialogs", None) or {}).items()):
+        if str(key).startswith("export:") and _alive(dlg):
+            return dlg
+    return None
+
+
+def register_export_dialog(app, dlg, dest_root, night_paths) -> None:
+    """Range la fenêtre d'export dans ``app._run_dialogs``.
+
+    Clé ``export:<destination>``, puis le chemin de chaque nuit exportée,
+    comme le lot. Une nuit déjà dans un traitement en cours garde le sien.
+    """
+    reg = getattr(app, "_run_dialogs", None)
+    if not isinstance(reg, dict):
+        return
+    reg[f"export:{dest_root}"] = dlg
+    for p in night_paths:
+        key = str(p)
+        other = reg.get(key)
+        if other is not None and other is not dlg and _alive(other):
+            continue
+        reg[key] = dlg
 
 
 def open_export_sessions_wizard(
@@ -694,8 +734,21 @@ def open_export_sessions_wizard(
     registry,
     workspace: Path | None = None,
     on_export_done=None,
-) -> ExportSessionsWizard:
-    """Ouvre le wizard (non bloquant ; l'export se lance depuis le wizard)."""
+) -> ExportSessionsWizard | None:
+    """Ouvre le wizard (non bloquant ; l'export se lance depuis le wizard).
+
+    Un export déjà en cours : sa fenêtre revient devant, pas de second.
+    """
+    running = running_export_dialog(master)
+    if running is not None:
+        if getattr(running, "_backgrounded", False) and hasattr(running, "reveal"):
+            running.reveal()
+        messagebox.showinfo(
+            "Export déjà en cours",
+            "Un export de nuits est déjà en cours. Attends sa fin avant "
+            "d'en lancer un autre.",
+        )
+        return None
     return ExportSessionsWizard(
         master,
         registry=registry,

@@ -1804,7 +1804,31 @@ class ChiroToolApp(ctk.CTk):
         except Exception:
             pass
 
+    def _close_validation_views(self) -> bool:
+        """Ferme chaque vue Valider ouverte, avec sa question « Enregistrer ? ».
+
+        False si l'une reste ouverte : l'utilisateur a annulé, ou un envoi
+        d'identifications est en cours. La fermeture de ChiroTool s'arrête.
+        """
+        for w in list(self.winfo_children()):
+            if not isinstance(w, ValidationView):
+                continue
+            try:
+                if not w.winfo_exists():
+                    continue
+                w._on_close()
+                if w.winfo_exists():
+                    return False
+            except Exception:
+                _log.exception("fermeture d'une vue Valider")
+                return False
+        return True
+
     def _on_close(self):
+        # D'abord les vues Valider : des saisies non enregistrées ne
+        # partent pas sans question.
+        if not self._close_validation_views():
+            return
         busy = self._busy_run_dialogs()
         if busy:
             names = []
@@ -3509,6 +3533,11 @@ class ChiroToolApp(ctk.CTk):
     def _edit_meta(self, s: SessionState):
         """Ouvre le wizard pour éditer les metadata d'une session.
         Persiste dans le manifest si validé."""
+        # Pendant un traitement de la même nuit, la fin de l'upload réécrit
+        # le manifest chargé au départ (correction perdue), et Préparer peut
+        # renommer le dossier (l'enregistrement recréerait l'ancien).
+        if self._refuse_if_this_night_is_running(s):
+            return
         prefill = None
         from manifest import Manifest
         m = Manifest.load(s.path)

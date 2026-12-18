@@ -440,3 +440,153 @@ class TestFenetreDeSuivi:
         assert made and callable(made[0].get("on_error"))
         made[0]["on_error"]("RuntimeError: boom")
         assert refreshed == [{}]
+
+
+# ---------------------------------------------------------------------------
+# G3 : fermer ChiroTool avec une vue Valider ouverte
+# ---------------------------------------------------------------------------
+
+class TestFermetureAvecValider:
+
+    class _View:
+        def __init__(self, accept):
+            self.accept = accept
+            self.alive = True
+            self.asked = 0
+
+        def winfo_exists(self):
+            return self.alive
+
+        def _on_close(self):
+            self.asked += 1
+            if self.accept:
+                self.alive = False
+
+    def _app(self, monkeypatch, views):
+        import gui_app
+        monkeypatch.setattr(gui_app, "ValidationView", self._View)
+        saved, destroyed = [], []
+        monkeypatch.setattr(gui_app, "save_settings", saved.append)
+        fake = SimpleNamespace(
+            settings=object(), winfo_children=lambda: list(views),
+            _busy_run_dialogs=lambda: [],
+            destroy=lambda: destroyed.append(1))
+        _bind(gui_app.ChiroToolApp, fake, "_close_validation_views")
+        return fake, saved, destroyed
+
+    def test_annuler_garde_l_application_ouverte(self, monkeypatch):
+        import gui_app
+        view = self._View(accept=False)
+        fake, saved, destroyed = self._app(monkeypatch, [view])
+        gui_app.ChiroToolApp._on_close(fake)
+        assert view.asked == 1
+        assert destroyed == [] and saved == []
+
+    def test_vue_fermee_puis_application(self, monkeypatch):
+        import gui_app
+        view = self._View(accept=True)
+        fake, saved, destroyed = self._app(monkeypatch, [view])
+        gui_app.ChiroToolApp._on_close(fake)
+        assert view.asked == 1
+        assert destroyed == [1]
+
+
+# ---------------------------------------------------------------------------
+# G4 : export de nuits connu des autres traitements
+# ---------------------------------------------------------------------------
+
+class TestExportReserve:
+
+    def test_export_enregistre_sa_fenetre(self, tmp_path, monkeypatch):
+        import gui_export_wizard
+        import gui_runner
+        from export_sessions import ExportPlan, ExportSessionSpec
+        made = []
+
+        class _Dlg:
+            def __init__(self, *a, **k):
+                made.append(self)
+
+        monkeypatch.setattr(gui_runner, "RunDialog", _Dlg)
+        app = SimpleNamespace(_run_dialogs={})
+        n1, n2 = tmp_path / "n1", tmp_path / "n2"
+        wiz = SimpleNamespace(
+            master=app, withdraw=lambda: None,
+            result={"specs": [ExportSessionSpec(session_path=n1),
+                              ExportSessionSpec(session_path=n2)]})
+        plan = ExportPlan(dest_root=str(tmp_path / "usb"))
+        gui_export_wizard.ExportSessionsWizard._launch_export(wiz, plan)
+        dlg = made[0]
+        keys = {k for k, v in app._run_dialogs.items() if v is dlg}
+        assert str(n1) in keys and str(n2) in keys
+        assert any(k.startswith("export:") for k in keys)
+
+    def test_export_n_ecrase_pas_un_traitement_en_cours(
+            self, tmp_path, monkeypatch):
+        import gui_export_wizard
+        import gui_runner
+        from export_sessions import ExportPlan, ExportSessionSpec
+        monkeypatch.setattr(gui_runner, "RunDialog",
+                            lambda *a, **k: SimpleNamespace())
+        upload = SimpleNamespace(_done=False, winfo_exists=lambda: True)
+        n1 = tmp_path / "n1"
+        app = SimpleNamespace(_run_dialogs={str(n1): upload})
+        wiz = SimpleNamespace(
+            master=app, withdraw=lambda: None,
+            result={"specs": [ExportSessionSpec(session_path=n1)]})
+        gui_export_wizard.ExportSessionsWizard._launch_export(
+            wiz, ExportPlan(dest_root=str(tmp_path / "usb")))
+        assert app._run_dialogs[str(n1)] is upload
+
+    def test_deuxieme_export_refuse(self, monkeypatch):
+        import gui_export_wizard
+        shown = []
+        running = SimpleNamespace(
+            _done=False, _backgrounded=True, winfo_exists=lambda: True,
+            reveal=lambda: shown.append("reveal"))
+        app = SimpleNamespace(_run_dialogs={"export:D:/usb": running})
+
+        def _no_wizard(*a, **k):
+            raise AssertionError("pas de second assistant")
+
+        monkeypatch.setattr(gui_export_wizard, "ExportSessionsWizard",
+                            _no_wizard)
+        monkeypatch.setattr(gui_export_wizard.messagebox, "showinfo",
+                            lambda *a, **k: shown.append("info"))
+        out = gui_export_wizard.open_export_sessions_wizard(
+            app, registry=None)
+        assert out is None
+        assert shown
+
+    def test_nettoyer_refuse_pendant_l_export(self, tmp_path, monkeypatch):
+        import gui_app
+        n1 = tmp_path / "n1"
+        export = SimpleNamespace(_done=False, _backgrounded=False,
+                                 winfo_exists=lambda: True)
+        fake = SimpleNamespace(
+            _run_dialogs={"export:x": export, str(n1): export},
+            _NIGHT_KEY_PREFIXES=gui_app.ChiroToolApp._NIGHT_KEY_PREFIXES)
+        _bind(gui_app.ChiroToolApp, fake, "_running_dialog_for",
+              "_dialog_alive")
+        monkeypatch.setattr(gui_app.messagebox, "showinfo",
+                            lambda *a, **k: None)
+        s = gui_app.SessionState(path=n1, name="n1", campaign="c")
+        assert gui_app.ChiroToolApp._refuse_if_this_night_is_running(
+            fake, s) is True
+        assert export in gui_app.ChiroToolApp._busy_run_dialogs(fake)
+
+
+# ---------------------------------------------------------------------------
+# G6 : Métadonnées pendant un traitement de la même nuit
+# ---------------------------------------------------------------------------
+
+def test_metadonnees_refusees_pendant_un_traitement(tmp_path, monkeypatch):
+    import gui_app
+
+    def _no_wizard(*a, **k):
+        raise AssertionError("le formulaire ne doit pas s'ouvrir")
+
+    monkeypatch.setattr(gui_app, "open_wizard", _no_wizard)
+    fake = SimpleNamespace(_refuse_if_this_night_is_running=lambda s: True)
+    gui_app.ChiroToolApp._edit_meta(fake, gui_app.SessionState(
+        path=tmp_path, name="nuit", campaign="c"))
