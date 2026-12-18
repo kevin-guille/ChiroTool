@@ -1035,15 +1035,6 @@ class Registry:
             )
             conn.commit()
 
-    def toggle_custom_column(self, name: str, active: bool) -> None:
-        with self._lock:
-            conn = self._get_conn()
-            conn.execute(
-                "UPDATE custom_columns SET active=? WHERE name=?",
-                (int(active), name),
-            )
-            conn.commit()
-
     # -- Vues sauvegardées -------------------------------------------------
 
     def saved_views(self) -> list[dict]:
@@ -1617,18 +1608,11 @@ class Registry:
                 raise
         return result
 
-    def _add_ghost_session(self, ghost: dict) -> None:
-        """Ajoute une participation serveur sans équivalent local au registre.
-
-        L'ID du ghost est préfixé 'ghost_' pour ne pas risquer de collision
-        avec les ids canoniques de sessions locales.
-        """
-        with self._lock:
-            self._add_ghost_session_locked(ghost, commit=True)
-
     def _add_ghost_session_locked(self, ghost: dict, *,
                                     commit: bool = True) -> None:
-        """Variante interne (lock déjà détenu). commit=False pour batcher."""
+        """Ajoute une participation serveur sans équivalent local (verrou
+        déjà détenu ; commit=False pour grouper). L'identifiant est préfixé
+        ``ghost_`` : aucune collision avec une nuit locale."""
         p_id = ghost["participation_id"]
         sid = f"ghost_{p_id}"
         now = datetime.now().isoformat(timespec="seconds")
@@ -1654,17 +1638,6 @@ class Registry:
         conn.execute("UPDATE sessions SET source='server' WHERE id=?", (sid,))
         if commit:
             conn.commit()
-
-    def last_sync_info(self) -> dict | None:
-        """Dernière sync API pour affichage dans le footer."""
-        with self._lock:
-            row = self._get_conn().execute(
-                "SELECT MAX(last_api_sync_at) AS ts FROM sessions "
-                "WHERE last_api_sync_at IS NOT NULL"
-            ).fetchone()
-        if not row or not row[0]:
-            return None
-        return {"last_sync": row[0]}
 
     # -- Alimentation depuis scan ------------------------------------------
 
