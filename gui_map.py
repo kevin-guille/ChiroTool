@@ -754,11 +754,17 @@ def _geo_commune_results(items) -> list[dict]:
     return out
 
 
-def commune_search(query: str, *, limit: int = 7) -> list[dict]:
+def commune_search(query: str, *, limit: int = 7,
+                   fallback: bool = True) -> list[dict]:
     """Communes par nom ou code postal ; Nominatim si rien ou en panne.
 
     Même format de résultat que ``nominatim_search``. Exceptions réseau
     propagées seulement si les deux services échouent.
+
+    ``fallback=False`` (saisie en cours) : geo.api.gouv.fr seul. La
+    politique d'usage de Nominatim interdit l'autocomplétion, et tous les
+    postes partagent le même User-Agent : un blocage les toucherait tous.
+    Nominatim ne sert qu'à une recherche explicite (Entrée, Rechercher).
     """
     q = str(query or "").strip()
     if not q:
@@ -781,6 +787,8 @@ def commune_search(query: str, *, limit: int = 7) -> list[dict]:
     except Exception:
         results = []
     if not results:
+        if not fallback:
+            return []
         return nominatim_search(q, limit=limit)
     if len(_nominatim_cache) >= _nominatim_cache_max:
         try:
@@ -1023,13 +1031,14 @@ class MapPanel(ctk.CTkFrame):
         self.search_var = ctk.StringVar()
         self.search_entry = ctk.CTkEntry(
             ctrl, textvariable=self.search_var, height=28,
-            placeholder_text="🔍  Rechercher une commune, une adresse… "
-                               "(autocomplétion après 3 lettres)",
+            placeholder_text="🔍  Commune (suggestions après 3 lettres), "
+                               "adresse ou lieu-dit : Entrée",
         )
         self.search_entry.grid(row=1, column=0, columnspan=4,
                                  sticky="ew", padx=(0, 8), pady=(4, 0))
         self.search_entry.bind("<Return>", lambda e: self._on_search())
-        # Autocomplétion : déclenche après saisie (debounce 400 ms)
+        # Autocomplétion des communes (geo.api.gouv.fr seul) : déclenche
+        # après saisie (debounce 250 ms). Nominatim : Entrée ou Rechercher.
         self.search_var.trace_add("write", self._on_search_type)
         self._autocomplete_after = None
         self._last_query = ""
@@ -2482,7 +2491,8 @@ class MapPanel(ctk.CTkFrame):
 
         def _worker(q):
             try:
-                data = commune_search(q, limit=7)
+                # Pendant la frappe : jamais Nominatim (voir commune_search).
+                data = commune_search(q, limit=7, fallback=False)
             except Exception:
                 data = []
             # Retour UI sur le thread principal
@@ -2811,6 +2821,11 @@ class MapPanel(ctk.CTkFrame):
 
     def _on_map_click_add_point(self, coords):
         """Callback de clic en mode ajout. ``coords`` = (lat, lon)."""
+        # Une résolution est déjà en cours (anti double-clic) : ne rien
+        # bouger, sinon le marqueur part en B alors que le formulaire
+        # s'ouvre avec les coordonnées du premier clic.
+        if getattr(self, "_carre_resolving", False):
+            return
         try:
             lat, lon = float(coords[0]), float(coords[1])
         except Exception:
@@ -2833,8 +2848,6 @@ class MapPanel(ctk.CTkFrame):
         # Résolution asynchrone du carré (cellule grille STOC) AVANT d'ouvrir le
         # wizard : trouve le carré quel qu'en soit le propriétaire, ou détecte
         # qu'il faut le créer.
-        if getattr(self, "_carre_resolving", False):
-            return          # une résolution est déjà en cours (anti double-clic)
         self._carre_resolving = True
         self.status_lbl.configure(
             text="⏳ Résolution du carré (grille STOC)…",

@@ -49,6 +49,20 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * R * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+def _add_point_error_text(exc: BaseException) -> str:
+    """Texte affiché quand l'ajout du point échoue.
+
+    Un 403 du portail sur ``PUT /sites/<id>/localites`` : carré verrouillé
+    (même pour son propriétaire), ou compte non validé sur le protocole
+    pour le carré d'un autre observateur. Le message HTTP brut n'aide pas.
+    """
+    from vigiechiro_api import ForbiddenError
+    if isinstance(exc, ForbiddenError):
+        return ("carré verrouillé, ou droits insuffisants sur ce carré : "
+                "s'adresser au MNHN / Vigie-Chiro")
+    return str(exc)
+
+
 class AddPointWizard(ctk.CTkToplevel):
     """Wizard modal pour l'ajout d'un point."""
 
@@ -122,7 +136,22 @@ class AddPointWizard(ctk.CTkToplevel):
 
         self._build_ui()
 
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.protocol("WM_DELETE_WINDOW", self._on_close_request)
+
+    def _on_close_request(self):
+        """Croix de la fenêtre : ignorée pendant la création sur le portail.
+
+        Fermer pendant l'appel laissait le point créé sur le portail sans
+        que la carte le retienne (point actif, carré d'un autre observateur,
+        mode choix), puis « le point existe déjà » à l'essai suivant.
+        """
+        if getattr(self, "_creating", False):
+            try:
+                self.bell()
+            except Exception:
+                pass
+            return
+        self.destroy()
 
     def _on_site_change(self):
         """Mis à jour quand l'utilisateur change de site cible."""
@@ -572,7 +601,8 @@ class AddPointWizard(ctk.CTkToplevel):
             self.err_lbl.configure(text="coordonnées invalides")
             return
 
-        # Appel API en arrière-plan
+        # Appel API en arrière-plan. La croix est ignorée jusqu'à la réponse.
+        self._creating = True
         self.validate_btn.configure(state="disabled", text="Création…")
         self.cancel_btn.configure(state="disabled")
         self.status_lbl.configure(
@@ -583,6 +613,8 @@ class AddPointWizard(ctk.CTkToplevel):
         site_id = site["id"]
         site_numero = site.get("numero")
         site_is_mine = site.get("is_mine")
+        # Lu ici, sur le fil de l'interface : le fil de travail n'appelle pas Tk.
+        representatif = bool(self.repr_var.get())
 
         def _worker():
             try:
@@ -593,13 +625,13 @@ class AddPointWizard(ctk.CTkToplevel):
                 client = VigieChiroClient(token)
                 client.add_localite(
                     site_id, name, lat, lon,
-                    representatif=self.repr_var.get(),
+                    representatif=representatif,
                 )
             except Exception as e:
                 # « e » est effacé à la fin du bloc : sans cette copie, le
                 # message était perdu et les boutons restaient sur
                 # « Création… ».
-                msg = str(e)
+                msg = _add_point_error_text(e)
                 logging.getLogger("chirotool.map").exception("ajout de point")
                 self.after(0, lambda m=msg: self._on_error(m))
                 return
@@ -611,6 +643,7 @@ class AddPointWizard(ctk.CTkToplevel):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_error(self, msg: str):
+        self._creating = False
         self.validate_btn.configure(state="normal", text="Créer le point")
         self.cancel_btn.configure(state="normal")
         self.err_lbl.configure(text=f"✗  {msg}")
@@ -637,5 +670,7 @@ class AddPointWizard(ctk.CTkToplevel):
                 pass
         except Exception:
             pass
+        # Le point est retenu par la carte : la croix ferme de nouveau.
+        self._creating = False
         # Fermeture après court délai pour que l'utilisateur voie le succès
         self.after(800, self.destroy)

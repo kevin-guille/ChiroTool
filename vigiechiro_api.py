@@ -18,7 +18,7 @@ Lecture :
 Écriture :
   - create_participation
   - upload_wav (single + multipart S3), trigger_compute, wait_for_completion
-  - add_localite / update_site_localites (PUT avec ETag), POST /sites (carré STOC)
+  - add_localite / update_site_localites (PUT puis relecture), POST /sites (carré STOC)
   - push_observation : renvoie l'identification observateur (PATCH d'une donnée)
 
 Robustesse :
@@ -1718,10 +1718,14 @@ class VigieChiroClient:
                  ]
              },
              "representatif": false,
-             "habitat_maille": ...,     # optionnel
-             "habitats": [...]}         # optionnel
+             "habitats": [...]}         # optionnel, dates en RFC 1123
 
-        Si ``etag`` est fourni, envoyé en ``If-Match`` (évite les conflits).
+        Un champ hors du schéma serveur (``sites.py``) est refusé (422).
+
+        Si ``etag`` est fourni, il part en ``If-Match``, mais le serveur
+        l'ignore sur cette route (``set_localite`` ne le lit pas) : ce n'est
+        pas une protection contre deux écritures simultanées. Le dernier
+        qui écrit gagne. ``add_localite`` relit donc le site après le PUT.
         """
         headers = {}
         if etag:
@@ -1731,6 +1735,44 @@ class VigieChiroClient:
             json={"localites": localites},
             headers=headers or None,
         )
+
+    @staticmethod
+    def _localites_for_put(localites: list[dict]) -> list[dict]:
+        """Localités relues par GET, prêtes à repartir dans le PUT.
+
+        Le GET renvoie ``habitats[].date`` en ISO 8601 (encodeur JSON du
+        serveur), mais le PUT revalide chaque localité et n'accepte une date
+        qu'en RFC 1123 (``DATE_FORMAT`` du serveur) : sans conversion, un
+        carré dont un point a des habitats refusait tout nouveau point (422).
+
+        Seule cette date change, en UTC et en anglais quelle que soit la
+        locale du poste. Rien n'est retiré : le serveur ôte à la lecture
+        tout champ hors schéma, le GET ne renvoie donc aucun champ que le
+        PUT refuserait comme inconnu. La liste lue n'est pas modifiée.
+        """
+        from datetime import timezone
+
+        def _rfc1123(value: str) -> str:
+            try:
+                dt = datetime.fromisoformat(value)
+            except ValueError:
+                return value        # déjà en RFC 1123, ou inconnu : inchangé
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+            return _to_rfc1123(dt)
+
+        out: list[dict] = []
+        for loc in localites:
+            if not isinstance(loc, dict) or not isinstance(loc.get("habitats"), list):
+                out.append(loc)
+                continue
+            habitats = []
+            for hab in loc["habitats"]:
+                if isinstance(hab, dict) and isinstance(hab.get("date"), str):
+                    hab = {**hab, "date": _rfc1123(hab["date"])}
+                habitats.append(hab)
+            out.append({**loc, "habitats": habitats})
+        return out
 
     def add_localite(
         self,
@@ -1744,8 +1786,15 @@ class VigieChiroClient:
         """
         Ajoute une nouvelle localité au site.
 
-        Récupère les localités existantes, ajoute la nouvelle, et fait
-        un PUT avec la liste complète (contrat de l'endpoint).
+        Relit les localités existantes juste avant l'écriture, ajoute la
+        nouvelle, et fait un PUT avec la liste complète (contrat de
+        l'endpoint).
+
+        Le serveur ignore ``If-Match`` sur cette route : deux ajouts
+        simultanés sur le même carré font perdre un point, sans erreur.
+        Après le PUT, le site est donc relu : le nouveau point (nom et
+        coordonnées) et tous les points lus avant doivent y être, sinon
+        ``ApiError``.
 
         Lève ``ValueError`` si ``nom`` existe déjà dans le site.
         """
@@ -1768,9 +1817,53 @@ class VigieChiroClient:
             },
             "representatif": bool(representatif),
         }
-        existing.append(new_loc)
         etag = site.get("_etag")
-        return self.update_site_localites(site_id, existing, etag=etag)
+        result = self.update_site_localites(
+            site_id, self._localites_for_put(existing) + [new_loc], etag=etag)
+
+        # Relecture : un autre poste a pu écrire entre notre lecture et
+        # notre PUT, ou juste après (le dernier qui écrit gagne).
+        try:
+            after = self._request("GET", f"/sites/{site_id}")
+        except ApiError as e:
+            raise ApiError(
+                f"point {nom} envoyé, mais le carré n'a pas pu être relu "
+                f"({e}) : vérifier les points du carré avant de recommencer"
+            ) from e
+
+        def _key(loc) -> str:
+            return (str(loc.get("nom") or "").strip().upper()
+                    if isinstance(loc, dict) else "")
+
+        def _at_sent_place(loc: dict) -> bool:
+            geoms = loc.get("geometries")
+            points = geoms.get("geometries") if isinstance(geoms, dict) else None
+            for g in points or []:
+                c = g.get("coordinates") if isinstance(g, dict) else None
+                try:
+                    return (abs(float(c[0]) - float(lat)) < 1e-7
+                            and abs(float(c[1]) - float(lon)) < 1e-7)
+                except (TypeError, ValueError, IndexError):
+                    return False
+            return False
+
+        found = {_key(loc): loc for loc in (after.get("localites") or [])
+                 if _key(loc)}
+        lost = [str(loc.get("nom")).strip() for loc in existing
+                if _key(loc) and _key(loc) not in found]
+        mine = found.get(nom.strip().upper())
+        problems = []
+        if mine is None:
+            problems.append(f"point {nom} absent")
+        elif not _at_sent_place(mine):
+            problems.append(f"point {nom} à d'autres coordonnées")
+        if lost:
+            problems.append("points disparus : " + ", ".join(lost))
+        if problems:
+            raise ApiError(
+                "un autre ajout a eu lieu en même temps sur ce carré : "
+                "vérifier les points du carré (" + " ; ".join(problems) + ")")
+        return result
 
     def create_pointfixe_site(self, grille_id: str,
                               *, commentaire: str | None = None) -> dict:
