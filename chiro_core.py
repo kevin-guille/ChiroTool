@@ -1670,6 +1670,12 @@ def analyze_session(folder: Path, sample_wav_for_sr: int = 3) -> SessionState:
                 and m.meta.get("vigiechiro_participation_id")
                 and not s.flag_analyzed):
             s.flag_pending_fetch = True
+        # Un manifest qui dit « pas nettoyé » l'emporte sur le
+        # _stats_before_cleanup.json : nettoyage bloqué par la garde (les
+        # versions précédentes écrivaient ce fichier avant elle) ou
+        # vérification indépendante en échec. Sans manifest, le fichier suffit.
+        if m is not None and m.flags.get("cleaned") is False:
+            s.flag_cleaned = False
     except Exception:
         pass
 

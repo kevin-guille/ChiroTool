@@ -26,7 +26,7 @@ from typing import Literal
 
 from chiro_core import (
     RAW_RE, VIGIECHIRO_RE, _dir_has_wavs, _find_raw_wav_subdir,
-    classify_wav_name,
+    _top_wav_names, classify_wav_name,
 )
 
 
@@ -268,7 +268,7 @@ def verify_te10(session: Path, expected_factor: int = 10,
 # Cleanup
 # ---------------------------------------------------------------------------
 
-def verify_cleanup(session: Path) -> VerifyResult:
+def verify_cleanup(session: Path, wav_dir: Path | None = None) -> VerifyResult:
     """
     Invariants après ``cleanup`` :
       1. Un ``*_cleanup.xlsx`` a été produit
@@ -278,10 +278,16 @@ def verify_cleanup(session: Path) -> VerifyResult:
            (ou si présents, aucun autre contact ne le "sauvait")
          - tous les ``kept`` ont leur WAV sur disque
       4. L'original xlsx est intact (non écrasé)
+
+    ``wav_dir`` : dossier réellement nettoyé. Par défaut, la même recherche
+    que le nettoyage (miroir TE×10 d'abord). Noms comparés sans tenir compte
+    de la casse, comme le nettoyage (``_norm_stem``).
     """
     import warnings
     warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
     import openpyxl
+
+    from cleanup import _norm_stem, _wav_dir_to_clean
 
     r = VerifyResult(verdict="PASS", phase="cleanup")
 
@@ -320,8 +326,11 @@ def verify_cleanup(session: Path) -> VerifyResult:
     # Check 3 : cohérence xlsx ↔ disque
     try:
         wb = openpyxl.load_workbook(cleanup_xlsx, read_only=True, data_only=True)
-        ws = wb.active
-        rows = list(ws.iter_rows(values_only=True))
+        try:
+            ws = wb.active
+            rows = list(ws.iter_rows(values_only=True))
+        finally:
+            wb.close()     # lecture seule : sinon le fichier reste ouvert
     except Exception as e:
         r.add(False, f"lecture xlsx impossible : {e}")
         r.verdict = "FAIL"
@@ -346,7 +355,7 @@ def verify_cleanup(session: Path) -> VerifyResult:
     for row in rows[1:]:
         if not row or row[i_name] is None:
             continue
-        stem = Path(str(row[i_name])).stem
+        stem = _norm_stem(str(row[i_name]))
         decision = str(row[i_decision] or "").strip()
         by_file.setdefault(stem, []).append(decision)
 
@@ -360,12 +369,11 @@ def verify_cleanup(session: Path) -> VerifyResult:
         elif decisions and all(d.startswith("deleted_") for d in decisions):
             deleted_expected.add(stem)
 
-    # Confronter au disque
-    data_k = session / "Data_k"
+    # Confronter au disque (dossier réellement nettoyé)
+    data_k = Path(wav_dir) if wav_dir is not None else _wav_dir_to_clean(session)
     physical: set[str] = set()
-    if data_k.is_dir():
-        physical = {p.stem for p in data_k.iterdir()
-                    if p.is_file() and p.suffix.lower() == ".wav"}
+    if data_k is not None and data_k.is_dir():
+        physical = {_norm_stem(n) for n in _top_wav_names(data_k)}
 
     kept_missing_on_disk = kept_expected - physical
     deleted_still_on_disk = deleted_expected & physical

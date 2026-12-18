@@ -1204,30 +1204,51 @@ class TestEmptyDataKIsNotUploaded:
 # =========================================================================
 
 class TestCleanupFileDecision:
-    """La règle OR : un WAV est gardé dès qu'UN contact est kept."""
+    """La règle OR : un WAV est gardé dès qu'UN contact est kept.
 
-    def test_or_rule_keeps_file_with_one_chiro(self):
-        """Un WAV avec 1 chiro kept + 10 noise → gardé."""
-        # Simule les contacts d'un même WAV
-        from cleanup import decide_contact
-        thresholds = {"chiros": 0.5, "orthos": 0.5,
-                       "micromam": 0.5, "oiseaux": 0.5}
-        # Contact 1 : chiro valide
-        _, d1, _ = decide_contact("Pippip", 0.9, thresholds, set())
-        # Contacts 2..11 : noise
-        decisions = [d1] + ["deleted_noise"] * 10
-        # Règle OR : au moins un kept → fichier gardé
-        any_kept = any(d == "kept" for d in decisions)
-        assert any_kept is True
+    Sur un vrai ``cleanup_session`` : WAV factices dans ``Data_k`` et tableur
+    d'observations (la règle n'est pas recodée dans le test)."""
 
-    def test_or_rule_deletes_file_with_only_noise(self):
-        from cleanup import decide_contact
-        thresholds = {"chiros": 0.5, "orthos": 0.5,
-                       "micromam": 0.5, "oiseaux": 0.5}
-        _, d, _ = decide_contact("noise", 0.9, thresholds, set())
-        decisions = [d] * 5
-        any_kept = any(dd == "kept" for dd in decisions)
-        assert any_kept is False
+    _HEADERS = ["nom du fichier", "temps_debut", "temps_fin", "frequence_mediane",
+                "tadarida_taxon", "tadarida_probabilite", "tadarida_taxon_autre",
+                "observateur_taxon", "observateur_probabilite",
+                "validateur_taxon", "validateur_probabilite"]
+    _MIXED = "Car212097-2025-Pass2-Z3-SMU03126_20250903_220000_000.wav"
+    _NOISE = "Car212097-2025-Pass2-Z3-SMU03126_20250903_220100_000.wav"
+
+    def _clean(self, tmp_path):
+        import openpyxl
+        from cleanup import cleanup_session
+        session = tmp_path / "20250903_site212097_Z3_Pass2_enr07"
+        data_k = session / "Data_k"
+        data_k.mkdir(parents=True)
+        for fn in (self._MIXED, self._NOISE):
+            (data_k / fn).write_bytes(b"RIFFxxxxWAVE")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(self._HEADERS)
+        contacts = ([(self._MIXED, "Pippip", 0.9)]
+                    + [(self._MIXED, "noise", 0.9)] * 3
+                    + [(self._NOISE, "noise", 0.9)] * 3)
+        for fn, taxon, proba in contacts:
+            ws.append([fn, 1.0, 2.0, 45.0, taxon, proba, "", "", "", "", ""])
+        wb.save(session / "participation-abc-observations.xlsx")
+        out = cleanup_session(
+            session, thresholds={"chiros": 0.5, "orthos": 0.5,
+                                 "micromam": 0.5, "oiseaux": 0.5},
+            disabled=set(), silent_policy="delete", dry_run=False)
+        assert not out["errors"], out["errors"]
+        return out, data_k
+
+    def test_or_rule_keeps_file_with_one_chiro(self, tmp_path):
+        """Un WAV avec 1 Pippip à 0,9 et 3 noise → gardé."""
+        out, data_k = self._clean(tmp_path)
+        assert (data_k / self._MIXED).is_file()
+
+    def test_or_rule_deletes_file_with_only_noise(self, tmp_path):
+        out, data_k = self._clean(tmp_path)
+        assert not (data_k / self._NOISE).exists()
+        assert out["n_deleted"] == 1
 
 
 # =========================================================================
@@ -3604,8 +3625,8 @@ class TestCleanupMassDeleteGuard:
         out = cleanup_session(session, thresholds=self._THR, disabled=set(),
                               silent_policy="delete", dry_run=False,
                               allow_mass_delete=True)   # override explicite
-        assert out.get("n_deleted", 0) >= 1
-        assert len(list(data_k.glob("*.wav"))) < 6
+        assert out.get("n_deleted") == 6
+        assert len(list(data_k.glob("*.wav"))) == 0
 
 
 class TestFilterItems:

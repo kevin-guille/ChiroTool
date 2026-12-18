@@ -2988,6 +2988,10 @@ class ChiroToolApp(ctk.CTk):
         files = (stats or {}).get("files", {}) if isinstance(stats, dict) else {}
         n_tot = files.get("total_wav_on_disk", 0) or 0
         n_del = files.get("planned_deleted", 0) or 0
+        # Dossier visé et WAV retrouvés dans le tableur : un tableur qui ne
+        # porte pas les noms de ce dossier se voit avant toute suppression.
+        wav_dir = (stats or {}).get("wav_dir") if isinstance(stats, dict) else None
+        n_match = files.get("on_disk_in_xlsx")
         go = (files.get("bytes_to_delete", 0) or 0) / (1024 ** 3)
         pct = (n_del / n_tot * 100) if n_tot else 0.0
         t = self.settings
@@ -2996,7 +3000,10 @@ class ChiroToolApp(ctk.CTk):
                 "seuils dans Préférences.") if mass else ""
         if not messagebox.askyesno(
             "Confirmer la suppression",
-            f"Session : {s.name}\n\n"
+            f"Session : {s.name}\n"
+            f"Dossier nettoyé : {wav_dir or '?'}\n"
+            f"WAV retrouvés dans le tableur : "
+            f"{'?' if n_match is None else n_match} sur {n_tot}\n\n"
             f"Sur {n_tot} fichiers WAV :\n"
             f"  • {n_del} seront SUPPRIMÉS définitivement  (~{go:.2f} Go)\n"
             f"  • {n_tot - n_del} seront conservés\n\n"

@@ -1778,10 +1778,17 @@ def run_phase_cleanup(
         progress=progress,
     )
 
-    # Vérification indépendante (non-dry-run uniquement)
-    if not dry_run and not res.get("errors"):
+    # Le nettoyage a-t-il vraiment eu lieu ? Pas en simulation, pas sur un
+    # refus (garde), pas sur « déjà nettoyé » (aucune suppression lancée).
+    ran = not dry_run and not res.get("errors") and "n_deleted" in res
+
+    # Vérification indépendante, sur le dossier réellement nettoyé
+    cleanup_status = "ok"
+    if ran:
         try:
-            vc = verify_cleanup(session)
+            wav_dir = res.get("wav_dir")
+            vc = verify_cleanup(session,
+                                wav_dir=Path(wav_dir) if wav_dir else None)
             cleanup_status = "ok" if vc.ok else "verify_failed"
             cleanup_notes = vc.short() if not vc.ok else None
         except Exception as e:
@@ -1796,14 +1803,32 @@ def run_phase_cleanup(
                 if cleanup_notes:
                     a.notes = cleanup_notes
                 break
+        if cleanup_status != "ok":
+            # Vérification en échec : la nuit n'est pas « nettoyée », la
+            # relance reste possible (sinon refusée comme « déjà nettoyé »).
+            m.flags["cleaned"] = False
         m.save(session)
         if cleanup_status != "ok":
             res.setdefault("warnings", []).append(
                 f"Vérification indépendante cleanup : {cleanup_status} "
                 f"({cleanup_notes})")
 
+    stats = res.get("stats", {})
+    files = stats.get("files", {})
+    mb = files.get("bytes_to_delete", 0) / (1024 * 1024)
+    disabled_txt = (" disabled=" + ",".join(sorted(disabled))) if disabled else ""
+    comment = (
+        f"[{datetime.now():%Y-%m-%d}] Cleanup "
+        f"chiros≥{thresholds['chiros']} ortho≥{thresholds['orthos']} "
+        f"mam≥{thresholds['micromam']} oisx≥{thresholds['oiseaux']}"
+        f"{disabled_txt} silent={silent_policy} "
+        f"→ {files.get('planned_kept', 0)} gardés, "
+        f"{files.get('planned_deleted', 0)} supprimés "
+        f"({mb:.0f} MB libérés)"
+    ) if ran else ""
+
     # 5.b : écriture dans le Suivi du récap cleanup (visibilité contrat)
-    if not dry_run and meta and not res.get("errors"):
+    if ran and meta:
         try:
             from suivi import _default_path
             from suivi_write import SuiviWriter, RowKey, SuiviFileLockedError
@@ -1818,37 +1843,31 @@ def run_phase_cleanup(
                     n_passage=meta.n_passage,
                     n_enregistreur=meta.n_enregistreur,
                 )
-                stats = res.get("stats", {})
-                files = stats.get("files", {})
-                mb = files.get("bytes_to_delete", 0) / (1024 * 1024)
-                disabled_txt = (" disabled=" + ",".join(sorted(disabled))) if disabled else ""
-                comment = (
-                    f"[{datetime.now():%Y-%m-%d}] Cleanup "
-                    f"chiros≥{thresholds['chiros']} ortho≥{thresholds['orthos']} "
-                    f"mam≥{thresholds['micromam']} oisx≥{thresholds['oiseaux']}"
-                    f"{disabled_txt} silent={silent_policy} "
-                    f"→ {files.get('planned_kept', 0)} gardés, "
-                    f"{files.get('planned_deleted', 0)} supprimés "
-                    f"({mb:.0f} MB libérés)"
-                )
                 w.set_state(key, etat="nettoyé", commentaire=comment,
                             create_if_missing=True)
                 res["suivi_updated"] = True
-                # Journal campagne
-                log_to_campaign(session, phase="cleanup", action="cleanup",
-                                stats={
-                                    "thresholds": thresholds,
-                                    "disabled": sorted(disabled),
-                                    "kept": files.get("planned_kept", 0),
-                                    "deleted": files.get("planned_deleted", 0),
-                                    "bytes_freed": files.get("bytes_to_delete", 0),
-                                },
-                                notes=comment,
-                                tool_version=TOOL_VERSION)
         except SuiviFileLockedError as e:
             res.setdefault("warnings", []).append(f"Suivi verrouillé : {e}")
         except Exception as e:
             res.setdefault("warnings", []).append(f"Suivi non mis à jour : {e}")
+
+    # Journal campagne : avec ou sans Suivi
+    if ran:
+        try:
+            log_to_campaign(session, phase="cleanup", action="cleanup",
+                            status=cleanup_status,
+                            stats={
+                                "thresholds": thresholds,
+                                "disabled": sorted(disabled),
+                                "kept": files.get("planned_kept", 0),
+                                "deleted": files.get("planned_deleted", 0),
+                                "bytes_freed": files.get("bytes_to_delete", 0),
+                            },
+                            notes=comment,
+                            tool_version=TOOL_VERSION)
+        except Exception as e:
+            res.setdefault("warnings", []).append(
+                f"Journal de campagne non mis à jour : {e}")
 
     return {"phase": "cleanup", **res}
 

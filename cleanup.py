@@ -11,10 +11,14 @@ taxonomique**, et :
         - ``cleanup_decision``    : 'kept'|'deleted_noise'|'deleted_low_confidence'|
                                     'deleted_group_disabled'|'deleted_no_contact'
         - ``cleanup_reason``      : texte court lisible
-  2. écrit ``_stats_before_cleanup.json`` (distribution, comptages)
-  3. supprime les WAV dans ``Data_k/`` (ou dossier équivalent) qui ne sont
-     gardés par aucun contact
+  2. supprime les WAV du miroir TE×10 (``Data_k/`` ou dossier équivalent,
+     même recherche que le scan) qui ne sont gardés par aucun contact
+  3. écrit ``_stats_before_cleanup.json`` (distribution, comptages), seulement
+     si la suppression a eu lieu : sa présence vaut « nuit nettoyée » au scan
   4. enregistre l'action ``cleanup`` dans le manifest
+
+Refus si aucun WAV du dossier visé n'apparaît dans le tableur (miroir
+introuvable, tableur d'une autre nuit) : rien n'est écrit ni supprimé.
 
 Règle de décision par WAV (demande utilisateur) :
   → un WAV est CONSERVÉ dès lors qu'**au moins un** de ses contacts est conservé.
@@ -72,7 +76,10 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
 import openpyxl
 from openpyxl.styles import PatternFill
 
-from chiro_core import _dir_has_wavs, _find_raw_wav_subdir, classify_wav_name
+from chiro_core import (
+    _dir_has_wavs, _find_data_k_subdir, _find_raw_wav_subdir,
+    _select_te10_mirror, classify_wav_name,
+)
 from manifest import Manifest
 from taxons import GROUPS, classify_taxon
 
@@ -134,13 +141,18 @@ def _read_observations(path: Path) -> tuple[list[str], list[list]]:
         return rows[0], rows[1:]
 
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    ws = wb.active
-    rows_iter = ws.iter_rows(values_only=True)
     try:
-        headers = list(next(rows_iter))
-    except StopIteration:
-        return [], []
-    data = [list(r) for r in rows_iter if any(c is not None for c in r)]
+        ws = wb.active
+        rows_iter = ws.iter_rows(values_only=True)
+        try:
+            headers = list(next(rows_iter))
+        except StopIteration:
+            return [], []
+        data = [list(r) for r in rows_iter if any(c is not None for c in r)]
+    finally:
+        # Lecture seule : le fichier reste ouvert tant que le classeur
+        # n'est pas fermé (renommage du dossier refusé sous Windows).
+        wb.close()
     return [str(h) if h is not None else "" for h in headers], data
 
 
@@ -217,6 +229,27 @@ def _norm_stem(name: str) -> str:
     return stem.lower()
 
 
+def _wav_dir_to_clean(session: Path) -> Path | None:
+    """Dossier des WAV que le nettoyage balaie.
+
+    D'abord le miroir TE×10, cherché comme au scan : ``_select_te10_mirror``
+    (``<campagne>/Data_k/<nuit>``, ``<nuit>/Data_k``, ``<nuit>/1-K``), puis
+    les autres miroirs locaux de ``MIRROR_PARENT_NAMES`` (``1k``,
+    ``data_te``, ``te10``). À défaut, le dossier des WAV de la nuit
+    (``Data/`` ou la racine) : il n'est nettoyé que si le tableur porte les
+    noms de ses fichiers (contrôle dans ``cleanup_session``).
+    """
+    mirror, _names = _select_te10_mirror(session)
+    if mirror is None:
+        mirror = _find_data_k_subdir(session)
+    if mirror is not None:
+        return mirror
+    sub = _find_raw_wav_subdir(session)
+    if sub is not None:
+        return sub
+    return session if _dir_has_wavs(session) else None
+
+
 def _to_float(v) -> float | None:
     if v is None or v == "":
         return None
@@ -246,8 +279,10 @@ def cleanup_session(
         = 80 % des WAV.
       - ``allow_mass_delete`` : si False (défaut), le cleanup refuse
         d'exécuter la suppression si elle dépasse ``mass_delete_ratio``. Le
-        xlsx annoté + stats sont quand même écrits pour que l'utilisateur
-        puisse inspecter la décision avant de relancer avec le flag ``True``.
+        xlsx annoté est quand même écrit pour que l'utilisateur puisse
+        inspecter la décision avant de relancer avec le flag ``True``.
+      - Aucun WAV du dossier visé dans le tableur : refus, même avec
+        ``allow_mass_delete=True`` (et en simulation).
     """
     session = session.resolve()
     out: dict = {
@@ -272,13 +307,8 @@ def cleanup_session(
         return out
     out["observations_input"] = str(obs_path)
 
-    # --- repérage du dossier WAV à nettoyer (priorité : Data_k/)
-    candidates = [session / "Data_k", session / "1-K"]
-    data_k = next((p for p in candidates if p.is_dir() and _dir_has_wavs(p)), None)
-    if data_k is None:
-        # fallback : sous-dossier Data/ (cas d'un upload pré-TE) ou la session elle-même
-        sub = _find_raw_wav_subdir(session)
-        data_k = sub if sub is not None else (session if _dir_has_wavs(session) else None)
+    # --- repérage du dossier WAV à nettoyer (priorité : miroir TE×10)
+    data_k = _wav_dir_to_clean(session)
 
     if data_k is None:
         out["errors"].append("aucun dossier WAV trouvé dans la session")
@@ -382,6 +412,8 @@ def cleanup_session(
                 to_delete.append(w)
         else:
             silent_files.append(w)
+    # WAV du dossier retrouvés dans le tableur (avant la politique silencieux)
+    n_on_disk_in_xlsx = len(kept_files) + len(to_delete)
 
     if silent_policy == "delete":
         to_delete.extend(silent_files)
@@ -420,6 +452,7 @@ def cleanup_session(
         "disabled_groups": sorted(disabled),
         "silent_policy": silent_policy,
         "unknown_action": unknown_action,
+        "wav_dir": str(data_k),
         "contacts": {
             "total": len(rows),
             "by_decision": dict(stats_contact),
@@ -429,6 +462,7 @@ def cleanup_session(
         "files": {
             "total_wav_on_disk": total_wav,
             "in_xlsx": len(contacts_by_file),
+            "on_disk_in_xlsx": n_on_disk_in_xlsx,
             "silent_on_disk": len(silent_files),
             "planned_kept": len(kept_files),
             "planned_deleted": len(to_delete),
@@ -437,6 +471,19 @@ def cleanup_session(
         },
     }
     out["stats"] = stats
+
+    # GARDE-FOU : aucun WAV du dossier visé n'apparaît dans le tableur. Les
+    # noms ne correspondent pas (miroir TE×10 introuvable : on balaierait les
+    # bruts ; tableur d'une autre nuit) : tout serait « silencieux ». Refus,
+    # même avec allow_mass_delete, et rien n'est écrit.
+    if total_wav and not n_on_disk_in_xlsx:
+        out["errors"].append(
+            f"Nettoyage refusé : aucun des {total_wav} WAV de {data_k} "
+            f"n'apparaît dans {obs_path.name}. Le tableur ne correspond pas "
+            f"à ce dossier (miroir TE×10 introuvable, ou tableur d'une autre "
+            f"nuit). Rien n'a été supprimé."
+        )
+        return out
 
     # --- écriture de l'xlsx enrichi
     new_headers = list(headers) + ["cleanup_group", "cleanup_decision", "cleanup_reason"]
@@ -462,17 +509,10 @@ def cleanup_session(
                     c.fill = fill_keep
         wb.save(out_xlsx)
 
-        # stats json — écrit AVANT la suppression pour garder une trace même
-        # si la suppression est bloquée par le garde-fou mass-delete.
-        stats_path = session / "_stats_before_cleanup.json"
-        with stats_path.open("w", encoding="utf-8") as f:
-            json.dump(stats, f, indent=2, ensure_ascii=False)
-        out["stats_file"] = str(stats_path)
-
         # GARDE-FOU : si on s'apprête à supprimer > ``mass_delete_ratio`` des
         # WAV, on bloque sauf si ``allow_mass_delete=True``. Protège contre un
         # seuil mal configuré (ex: --threshold-chiros=0.99) qui détruirait
-        # la nuit entière. L'xlsx annoté + stats sont déjà écrits pour revue.
+        # la nuit entière. L'xlsx annoté est déjà écrit pour revue.
         ratio = (len(to_delete) / total_wav) if total_wav else 0.0
         if ratio > mass_delete_ratio and not allow_mass_delete:
             out["errors"].append(
@@ -502,6 +542,14 @@ def cleanup_session(
                 except Exception:
                     pass
         out["n_deleted"] = len(to_delete) - errors
+
+        # stats json : APRÈS la suppression. Le scan lit sa présence comme
+        # « nuit nettoyée » ; écrit avant la garde, une nuit bloquée
+        # s'affichait nettoyée.
+        stats_path = session / "_stats_before_cleanup.json"
+        with stats_path.open("w", encoding="utf-8") as f:
+            json.dump(stats, f, indent=2, ensure_ascii=False)
+        out["stats_file"] = str(stats_path)
 
         # manifest — status=ok par défaut, patché en verify_failed par
         # pipeline.run_phase_cleanup si la vérification indépendante échoue.
