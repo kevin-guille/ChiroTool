@@ -670,3 +670,166 @@ class TestResumeListingNetworkError:
         assert portal.triggered == []
         assert res.get("error")
         assert not Manifest.load(sess).is_done("upload")
+
+
+# ---------------------------------------------------------------------------
+# S1 (#29) : finalisation relancée après une réponse perdue
+# ---------------------------------------------------------------------------
+
+_ALREADY_DONE = '{"_errors":"upload is already done"}'
+
+
+class _Resp:
+    """Réponse HTTP minimale pour ``VigieChiroClient._request``."""
+
+    def __init__(self, status, body=None, headers=None):
+        self.status_code = status
+        self.headers = {"Content-Type": "application/json", **(headers or {})}
+        self.text = json.dumps(body) if isinstance(body, dict) else (body or "")
+        self.content = self.text.encode()
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class TestFinalisationAlreadyDone:
+    """Le serveur répond 409 « upload is already done » à une finalisation
+    d'une fiche déjà ``disponible`` (fichiers.py:386-387) : la première
+    finalisation est passée, seule sa réponse s'est perdue."""
+
+    def _wav(self, tmp_path, size=8):
+        wav = tmp_path / "Car130286-2026-Pass2-Z5-2MU08016_20260624_210000_000.wav"
+        wav.write_bytes(b"RIFF" + b"\0" * (size - 4))
+        return wav
+
+    def test_single_part_lost_response_then_409_is_a_success(
+            self, tmp_path, monkeypatch):
+        import requests
+        from vigiechiro_api import VigieChiroClient
+        monkeypatch.setattr("vigiechiro_api.time.sleep", lambda s: None)
+        calls = []
+        finalise = iter([requests.ReadTimeout("réponse perdue"),
+                         _Resp(409, _ALREADY_DONE)])
+
+        def fake(method, url, **kw):
+            path = url.split("/api/v1", 1)[-1]
+            calls.append((method, path))
+            if method == "POST" and path == "/fichiers":
+                return _Resp(201, {"_id": "F1", "s3_signed_url": "https://s3/u"})
+            if method == "POST" and path == "/fichiers/F1":
+                step = next(finalise)
+                if isinstance(step, Exception):
+                    raise step
+                return step
+            raise AssertionError(f"requête inattendue {method} {path}")
+
+        c = VigieChiroClient("A" * 32)
+        c.session.request = fake
+        monkeypatch.setattr(c, "_put_single_s3", lambda *a, **k: None)
+        r = c.upload_wav("P1", self._wav(tmp_path))
+        assert r["_id"] == "F1"
+        assert calls.count(("POST", "/fichiers/F1")) == 2
+
+    def test_multipart_409_is_a_success_and_nothing_is_deleted(
+            self, tmp_path, monkeypatch):
+        import vigiechiro_api
+        from vigiechiro_api import ApiError, VigieChiroClient
+        calls = []
+
+        def fake_request(method, path, **kw):
+            calls.append((method, path))
+            if method == "POST" and path == "/fichiers":
+                return {"_id": "F2"}
+            if method == "PUT" and path == "/fichiers/F2/multipart":
+                return {"s3_signed_url": "https://s3/part"}
+            if method == "POST" and path == "/fichiers/F2":
+                raise ApiError(f"HTTP 409 sur POST /fichiers/F2 : {_ALREADY_DONE}")
+            raise AssertionError(f"requête inattendue {method} {path}")
+
+        monkeypatch.setattr(
+            vigiechiro_api.requests, "put",
+            lambda *a, **k: SimpleNamespace(status_code=200,
+                                            headers={"ETag": '"e1"'}))
+        c = VigieChiroClient("A" * 32)
+        c._request = fake_request
+        r = c.upload_wav("P1", self._wav(tmp_path, size=32),
+                         multipart_threshold=16)
+        assert r["_id"] == "F2"
+        assert ("DELETE", "/fichiers/F2") not in calls
+
+    def test_other_finalisation_errors_still_raise(self, tmp_path, monkeypatch):
+        from vigiechiro_api import ApiError, VigieChiroClient
+
+        def fake_request(method, path, **kw):
+            if path == "/fichiers":
+                return {"_id": "F3", "s3_signed_url": "https://s3/u"}
+            raise ApiError("HTTP 422 sur POST /fichiers/F3 : invalid")
+
+        c = VigieChiroClient("A" * 32)
+        c._request = fake_request
+        monkeypatch.setattr(c, "_put_single_s3", lambda *a, **k: None)
+        with pytest.raises(ApiError):
+            c.upload_wav("P1", self._wav(tmp_path))
+
+
+# ---------------------------------------------------------------------------
+# S2 (#40) : le carré retenu est celui du protocole Point Fixe
+# ---------------------------------------------------------------------------
+
+class TestSiteSearchIsPointFixeOnly:
+    """Le titre d'un site CARRE ou POINT_FIXE vaut « <protocole>-<numéro> »
+    (sites.py:210-217) : un même n° existe dans chaque protocole."""
+
+    PROTOCOLES = [
+        {"_id": "PROTO_CARRE", "type_site": "CARRE",
+         "titre": "Vigiechiro - Pedestre"},
+        {"_id": "PROTO_PF", "type_site": "POINT_FIXE",
+         "titre": "Vigiechiro - Point Fixe"},
+    ]
+    CARRE = {"_id": "S_CARRE", "titre": "Vigiechiro - Pedestre-130286",
+             "protocole": "PROTO_CARRE"}
+    PF = {"_id": "S_PF", "titre": "Vigiechiro - Point Fixe-130286",
+          "protocole": "PROTO_PF"}
+
+    def _client(self, *, mine, everyone, server_filters=True):
+        from vigiechiro_api import VigieChiroClient
+        calls = []
+
+        def fake_request(method, path, params=None, **kw):
+            params = dict(params or {})
+            calls.append((method, path, params))
+            if path == "/protocoles":
+                return {"_items": self.PROTOCOLES}
+            if path in ("/moi/sites", "/sites"):
+                items = mine if path == "/moi/sites" else everyone
+                if server_filters and "protocole" in params:
+                    items = [s for s in items
+                             if s["protocole"] == params["protocole"]]
+                return {"_items": items, "_meta": {"total": len(items)}}
+            raise AssertionError(f"requête inattendue {method} {path}")
+
+        c = VigieChiroClient("A" * 32)
+        c._request = fake_request
+        return c, calls
+
+    def test_own_square_of_another_protocol_is_not_taken(self):
+        c, calls = self._client(mine=[self.CARRE],
+                                everyone=[self.CARRE, self.PF])
+        site = c.find_site_by_numero("130286")
+        assert site is not None and site.id == "S_PF"
+        listings = [p for _m, path, p in calls
+                    if path in ("/moi/sites", "/sites")]
+        assert listings and all(p.get("protocole") == "PROTO_PF"
+                                for p in listings)
+
+    def test_server_ignoring_the_filter_is_checked_client_side(self):
+        c, _calls = self._client(mine=[self.CARRE],
+                                 everyone=[self.CARRE, self.PF],
+                                 server_filters=False)
+        site = c.find_site_by_numero("130286")
+        assert site is not None and site.id == "S_PF"
+
+    def test_no_point_fixe_square_gives_none(self):
+        c, _calls = self._client(mine=[self.CARRE], everyone=[self.CARRE],
+                                 server_filters=False)
+        assert c.find_site_by_numero("130286") is None

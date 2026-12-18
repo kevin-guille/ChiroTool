@@ -218,8 +218,12 @@ def is_upload_already_done_error(exc: BaseException) -> bool:
     Message Eve observé (nuit RN88 430776, 2026-09) :
     ``HTTP 409 ... {"_errors":"upload is already done"}``.
 
-    Ce n'est **pas** un échec d'envoi à reprendre : la fiche fichier existe.
-    L'audio S3 peut malgré tout être vide si le PUT a été coupé après le POST.
+    Ce n'est **pas** un échec d'envoi à reprendre : la fiche fichier existe
+    et elle est finalisée (``disponible``). Le serveur ne répond 409 que dans
+    ce cas, sur ``POST /fichiers`` comme sur la finalisation
+    ``POST /fichiers/<id>``. Si le PUT S3 a été coupé après le POST, la fiche
+    n'est pas finalisée : le serveur renvoie la même fiche (201) avec une
+    nouvelle URL signée, et l'envoi reprend.
     """
     text = str(exc or "").lower()
     if "already done" in text:
@@ -1008,18 +1012,25 @@ class VigieChiroClient:
         limiter à ``mine_only``. Stratégie :
           1. d'abord mes sites (rapide, cas courant) ;
           2. sinon recherche texte globale ``/sites?q=<numero>``.
+        Le titre d'un carré vaut « <titre du protocole>-<numéro> » : le même
+        n° existe dans chaque protocole. Les deux recherches sont filtrées
+        sur le protocole Point Fixe, et un site d'un autre protocole n'est
+        jamais retenu.
         Retourne un ``Site`` ou ``None``.
         """
         target = str(numero).strip().zfill(6)
+        pf = self.point_fixe_protocole_id()
 
         def _match(raw):
             site = Site.from_api(raw)
+            if site.protocole_id != pf:
+                return None
             if site.numero and site.numero.zfill(6) == target:
                 return site
             return None
 
         # 1. mes sites (rapide)
-        for s in self.iter_sites(mine_only=True):
+        for s in self.iter_sites(mine_only=True, params={"protocole": pf}):
             hit = _match(s)
             if hit:
                 return hit
@@ -1027,6 +1038,7 @@ class VigieChiroClient:
         try:
             data = self._request("GET", "/sites",
                                   params={"q": str(numero).strip(),
+                                          "protocole": pf,
                                           "max_results": 40})
         except ApiError:
             return None
@@ -1911,7 +1923,7 @@ class VigieChiroClient:
                 raise ApiError(f"s3_signed_url manquante dans réponse : {meta}")
             self._put_single_s3(url, path, on_progress=on_progress)
             # 3. finalisation
-            self._request("POST", f"/fichiers/{file_id}", json={})
+            self._finalise_upload(file_id, {})
         else:
             # Multipart : on découpe en chunks de multipart_threshold
             self._upload_multipart(file_id, path, chunk_size=multipart_threshold,
@@ -1919,6 +1931,19 @@ class VigieChiroClient:
 
         return {"_id": file_id, "titre": path.name, "size": size,
                 "multipart": use_multipart}
+
+    def _finalise_upload(self, file_id: str, body: dict) -> None:
+        """``POST /fichiers/<id>`` : la fiche devient ``disponible``.
+
+        Relancée après une réponse perdue, la finalisation reçoit 409
+        « upload is already done » : la première est passée, la fiche est
+        finalisée. C'est un succès, pas un fichier à renvoyer.
+        """
+        try:
+            self._request("POST", f"/fichiers/{file_id}", json=body)
+        except ApiError as e:
+            if not is_upload_already_done_error(e):
+                raise
 
     def probe_titre_registered(self, participation_id: str, titre: str) -> str:
         """Sonde si un nom WAV est déjà enregistré sur la participation.
@@ -2065,7 +2090,7 @@ class VigieChiroClient:
                         on_progress(uploaded, size)
                     part_number += 1
             # Finalisation
-            self._request("POST", f"/fichiers/{file_id}", json={"parts": parts})
+            self._finalise_upload(file_id, {"parts": parts})
         except Exception:
             # Abandon de l'upload multipart pour ne pas laisser de parts
             # orphelines côté serveur (best-effort, ne masque pas l'erreur).
