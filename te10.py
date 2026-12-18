@@ -294,8 +294,9 @@ def process_folder(
     """Traite un dossier entier.
 
     Si l'extension Rust ``chirotool_fast`` est installée et que ``force_python``
-    est False, on utilise le backend Rust (~12× plus rapide). Sinon, fallback
-    pur Python (fonctionne partout sans compilation).
+    est False, on utilise le backend Rust (environ 2 fois plus rapide sur
+    disque NVMe local, sans gain sur disque USB). Sinon, fallback pur Python
+    (fonctionne partout sans compilation).
 
     ``progress`` : callback ``(done, total, label)`` appelé à chaque segment
     traité. Le backend Rust n'expose pas (encore) de hook par segment, donc
