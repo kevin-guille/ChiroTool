@@ -1276,21 +1276,19 @@ class RegistryPanel(ctk.CTkFrame):
         # et on propose d'archiver (la ligne reste, masquée).
         losses = _removal_losses(s)
         if losses:
-            ans = messagebox.askyesnocancel(
-                "Retirer du registre ?",
-                f"« {s['id']} » porte {_join_fr(losses)}.\n\n"
-                "La retirer efface son commentaire et ses colonnes "
-                "personnalisées. Si la nuit est encore sur le disque ou "
-                "sur le portail, elle reviendra au prochain scan ou à la "
-                "prochaine Sync API, comme une ligne vide.\n\n"
-                "Archiver plutôt ? La ligne est masquée mais garde tout "
-                "(📂 Désarchiver la ramène).\n\n"
-                "Oui : Archiver   ·   Non : retirer quand même   ·   "
-                "Annuler : ne rien faire",
-                icon=messagebox.WARNING)
-            if ans is None:
+            # Boutons nommés, pas Oui / Non (même choix que l'export).
+            choice = _ask_format(
+                self, title="Retirer du registre ?",
+                prompt=(f"« {s['id']} » porte {_join_fr(losses)}. Retirée, "
+                        "la ligne perd son commentaire et ses colonnes "
+                        "personnalisées. Archivée, elle est masquée et "
+                        "garde tout."),
+                options=[("Archiver", "archive", "📦"),
+                         ("Retirer quand même", "delete", "🗑")],
+            )
+            if choice is None:
                 return
-            if ans:
+            if choice == "archive":
                 self.registry.archive_session(s["id"])
             else:
                 self.registry.delete_session(s["id"])

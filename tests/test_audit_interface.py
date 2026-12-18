@@ -832,7 +832,7 @@ def test_ouvrir_les_preferences_vise_la_fenetre_principale(tmp_path,
 
 class TestRetirerDuRegistre:
 
-    def _panel(self, monkeypatch, yesno=True, yesnocancel=True):
+    def _panel(self, monkeypatch, yesno=True, choice="archive"):
         import gui_registry
         calls, asked = [], []
         reg = SimpleNamespace(
@@ -841,9 +841,17 @@ class TestRetirerDuRegistre:
         monkeypatch.setattr(
             gui_registry.messagebox, "askyesno",
             lambda title, msg, **k: asked.append(msg) or yesno)
+        # Oui / Non posés sur Archiver / Retirer : refusé, et aucune
+        # vraie boîte de dialogue ne doit s'ouvrir pendant les tests.
         monkeypatch.setattr(
             gui_registry.messagebox, "askyesnocancel",
-            lambda title, msg, **k: asked.append(msg) or yesnocancel)
+            lambda *a, **k: pytest.fail("question Oui / Non ambiguë"))
+
+        def _ask(master, *, title, prompt, options):
+            asked.append(prompt)
+            asked.append([label for label, _v, _i in options])
+            return choice
+        monkeypatch.setattr(gui_registry, "_ask_format", _ask)
         panel = SimpleNamespace(registry=reg,
                                 _apply_filters=lambda: calls.append("refresh"))
         return panel, calls, asked
@@ -856,15 +864,16 @@ class TestRetirerDuRegistre:
     ])
     def test_ligne_precieuse_propose_d_archiver(self, monkeypatch, extra):
         import gui_registry
-        panel, calls, asked = self._panel(monkeypatch, yesnocancel=True)
+        panel, calls, asked = self._panel(monkeypatch, choice="archive")
         gui_registry.RegistryPanel._remove_entry(panel, {"id": "N1", **extra})
         assert ("archive", "N1") in calls
         assert ("delete", "N1") not in calls
-        assert "Archiver" in asked[0] and "Sync" in asked[0]
+        assert "Archivée" in asked[0]
+        assert asked[1] == ["Archiver", "Retirer quand même"]
 
     def test_ligne_precieuse_retirer_quand_meme(self, monkeypatch):
         import gui_registry
-        panel, calls, asked = self._panel(monkeypatch, yesnocancel=False)
+        panel, calls, asked = self._panel(monkeypatch, choice="delete")
         gui_registry.RegistryPanel._remove_entry(
             panel, {"id": "N1", "commentaires": "x"})
         assert ("delete", "N1") in calls
@@ -872,7 +881,7 @@ class TestRetirerDuRegistre:
 
     def test_ligne_precieuse_annuler(self, monkeypatch):
         import gui_registry
-        panel, calls, asked = self._panel(monkeypatch, yesnocancel=None)
+        panel, calls, asked = self._panel(monkeypatch, choice=None)
         gui_registry.RegistryPanel._remove_entry(
             panel, {"id": "N1", "commentaires": "x"})
         assert calls == []
