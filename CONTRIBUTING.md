@@ -107,20 +107,11 @@ Vigie-Chiro) ; CSV pour ouvrir une nuit dans le logiciel externe déjà en 0.7.1
 |----------|------|
 | [`docs/SPEC_v06_parcours.md`](docs/SPEC_v06_parcours.md) | **Source de vérité** (v0.8.6 Latest publiée, §0.11 à §0.19 ; v0.8.5 ancienne Latest, §0.8 à §0.10 ; pré-release 0.8.2 §0.7 ; v0.8.1 ancienne Latest ; les 0.8.3 et 0.8.4 ne sont pas publiées ; §0.1 #4 ; §0.2 #7 ; §0.3 #8 ; §0.4 #9/#10 ; §0.5 #11 ; §0.6 batch Préparer ; D14 une seule instance) |
 | [`CHANGELOG.md`](CHANGELOG.md) | Versions publiées + *Suite possible* |
-| [`docs/RELEASE_v0.6.0.md`](docs/RELEASE_v0.6.0.md) | Note de release GitHub v0.6 |
-| [`docs/RELEASE_v0.7.0.md`](docs/RELEASE_v0.7.0.md) | Note de release GitHub v0.7 |
-| [`docs/RELEASE_v0.7.1.md`](docs/RELEASE_v0.7.1.md) | Note de pre-release GitHub v0.7.1 (issue #7, remplacée) |
-| [`docs/RELEASE_v0.7.2.md`](docs/RELEASE_v0.7.2.md) | Note de release GitHub v0.7.2 (remplacée par 0.8.1) |
-| [`docs/RELEASE_v0.8.0.md`](docs/RELEASE_v0.8.0.md) | Note de pre-release GitHub v0.8.0 (2026-09-09, remplacée par 0.8.1) |
-| [`docs/RELEASE_v0.8.1.md`](docs/RELEASE_v0.8.1.md) | Note de release GitHub v0.8.1 (ancienne Latest, 2026-09-19, SHA exe) |
-| [`docs/RELEASE_v0.8.2.md`](docs/RELEASE_v0.8.2.md) | Note de pré-release GitHub v0.8.2 (2026-09-24, SHA exe) |
-| [`docs/RELEASE_v0.8.3.md`](docs/RELEASE_v0.8.3.md) | Note locale v0.8.3, non publiée (contenu repris en 0.8.4) |
-| [`docs/RELEASE_v0.8.4.md`](docs/RELEASE_v0.8.4.md) | Note locale v0.8.4, non publiée (contenu repris en 0.8.5) |
-| [`docs/RELEASE_v0.8.5.md`](docs/RELEASE_v0.8.5.md) | Note de release GitHub v0.8.5 (Latest, 2026-10-26, SHA exe) |
+| [`docs/RELEASE_v0.8.6.md`](docs/RELEASE_v0.8.6.md) | Note de release GitHub v0.8.6 (Latest). Les notes plus anciennes restent sur la page Releases de GitHub. |
 | [`docs/TUTORIEL.md`](docs/TUTORIEL.md) | Guide utilisateur (pick, Synthèse, CSV optionnel pour le logiciel externe, repair) |
 | [`docs/ChiroTool-Tutoriel.pdf`](docs/ChiroTool-Tutoriel.pdf) | PDF généré via `python docs/build_pdf.py` |
 | [`docs/sitemap.xml`](docs/sitemap.xml) | Dates (`lastmod`) de la page et du PDF publiés. À avancer quand l'un des deux change. |
-| [`samples/issue3_benjamin/`](samples/issue3_benjamin/) | Fixtures CSV multi-nuits + `_Vu` (issue #3) |
+| `samples/` | Échantillons fournis par des utilisateurs (CSV, WAV, journaux) : locaux, jamais publiés. Les tests qui les lisent se sautent sans eux. |
 | [`tests/fixtures/titley_log_overnight.csv`](tests/fixtures/titley_log_overnight.csv) | Log Titley de test (CI). Le log terrain `samples/issue4_mickael/` n'est pas versionné. |
 
 En cas de doute d’implémentation, la **SPEC prime**. Tout écart = amendement

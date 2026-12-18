@@ -19,10 +19,11 @@ rust_ext/target/
 rust_ext/*.so
 rust_ext/*.pyd
 
-# Jeux de test locaux (WAV Titley, manifests, packets Astra)
-samples/issue4_mickael/
-samples/issue8_mickael/
-samples/issue9_10/
+# Jeux de test locaux : données d'utilisateurs (WAV, CSV, journaux), jamais publiés
+samples/
+
+# Consignes internes des agents (locales, jamais publiées)
+AGENTS.md
 
 # Données utilisateur / test (jamais versionnées)
 test_output/

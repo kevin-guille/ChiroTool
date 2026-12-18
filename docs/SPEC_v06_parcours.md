@@ -798,7 +798,7 @@ Le tutoriel **ne décrit pas** les features non livrées comme déjà disponible
 - Issue [#8](https://github.com/kevin-guille/ChiroTool/issues/8) : participation Titley. Bilan 0.8.1 en §0.3.
 - Issues [#9](https://github.com/kevin-guille/ChiroTool/issues/9) / [#10](https://github.com/kevin-guille/ChiroTool/issues/10) : wizard upload et Activité. Bilan 0.8.1 en §0.4.
 - Batch Préparer (~15 nuits, dernières sans rename, bilan OK) : **interne**, §0.6. Pas d'issue GitHub.
-- Échantillons : `samples/issue3_benjamin/` (multi + Nuit_1/2 + `_Vu`). Log Titley de test : `tests/fixtures/titley_log_overnight.csv` (le log terrain `samples/issue4_mickael/` reste gitignoré).
+- Échantillons : `samples/issue3_benjamin/` (multi + Nuit_1/2 + `_Vu`), locaux, non publiés depuis le 2026-12-18. Log Titley de test : `tests/fixtures/titley_log_overnight.csv` (le log terrain `samples/issue4_mickael/` reste gitignoré).
 - Forum Vigie-Chiro :
   - [t483 — analyser plusieurs nuits consécutives](https://vigie-chiro.forumactif.com/t483-chiro-surf-analyser-plusieurs-nuits-consecutives) (Yann T., Yves Bas, LouSauvajon)
   - [t108 : logiciel externe téléchargement / `_Vu` même dossier](https://vigie-chiro.forumactif.com/t108-chirosurf-4-5-telechargement-audible-ultrasons-basses-frequences-09-07-26)
