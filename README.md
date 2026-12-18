@@ -141,16 +141,6 @@ Après un `_Vu`, « Identifications validées seulement » = contacts **écouté
 Tadarida), dans la Synthèse **et** l'onglet Activité. La validation
 Vigie-Chiro se fait dans le logiciel externe.
 
-Note : [`docs/RELEASE_v0.8.1.md`](docs/RELEASE_v0.8.1.md). Bilan des issues
-[#4](https://github.com/kevin-guille/ChiroTool/issues/4),
-[#7](https://github.com/kevin-guille/ChiroTool/issues/7),
-[#8](https://github.com/kevin-guille/ChiroTool/issues/8),
-[#9](https://github.com/kevin-guille/ChiroTool/issues/9) et
-[#10](https://github.com/kevin-guille/ChiroTool/issues/10) : SPEC
-[`§0.1`](docs/SPEC_v06_parcours.md) à [`§0.4`](docs/SPEC_v06_parcours.md)
-(ne pas relire le 1er message comme une todo). Relancer **Préparer** si un
-Historique 0.7.2 montre moins d'écrits que de segments.
-
 ### v0.7 (rappel)
 
 La **v0.7** sépare Synthèse et CSV nuits, lit les noms Titley, et reprend
@@ -179,7 +169,7 @@ Synthèse (plus de Nuit 1 / Nuit 2 à minuit). Note :
 Vérifier / Réparer, export USB, pick + FOCUS carte, CSV multi-nuits, synthèse `_Vu` / proba min, météo non bloquante : voir le
 [changelog](CHANGELOG.md).
 
-👉 Détail : [Changelog](CHANGELOG.md) · [Tutoriel](docs/TUTORIEL.md) · [SPEC](docs/SPEC_v06_parcours.md) · [Releases](https://github.com/kevin-guille/ChiroTool/releases)
+👉 Détail : [Changelog](CHANGELOG.md) · [Tutoriel](docs/TUTORIEL.md) · [Releases](https://github.com/kevin-guille/ChiroTool/releases)
 
 ---
 
@@ -371,7 +361,6 @@ python vigiechiro_api.py resolve-carre <lat> <lon>  # carré STOC (lecture)
 |----------|--------|
 | 📘 [**Tutoriel PDF**](docs/ChiroTool-Tutoriel.pdf) | Utilisateurs (version publiée) |
 | 📘 [**Tutoriel Markdown**](docs/TUTORIEL.md) | Utilisateurs (source du PDF) |
-| 🧭 [**SPEC parcours post-0.5**](docs/SPEC_v06_parcours.md) | Conception / dev (issue #3) |
 | 📝 [**Changelog**](CHANGELOG.md) | Versions & *Prévu* |
 | 🤝 [**Contribuer**](CONTRIBUTING.md) | Contributeurs |
 

@@ -846,8 +846,7 @@ Retours issues [#4](https://github.com/kevin-guille/ChiroTool/issues/4),
 
 ## [0.6.0] - 2026-08-07
 
-Issue [#3](https://github.com/kevin-guille/ChiroTool/issues/3) (retours terrain)
-+ SPEC [`docs/SPEC_v06_parcours.md`](docs/SPEC_v06_parcours.md).
+Issue [#3](https://github.com/kevin-guille/ChiroTool/issues/3) (retours terrain).
 
 ### Ajouté
 

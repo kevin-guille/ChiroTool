@@ -1446,7 +1446,7 @@ La **v0.6** (carte pick/FOCUS, Vérifier / Réparer, export USB, météo non
 bloquante, CSV par nuit) reste le socle : voir le
 [changelog](https://github.com/kevin-guille/ChiroTool/blob/main/CHANGELOG.md).
 
-Conception / dev : [`SPEC_v06_parcours.md`](SPEC_v06_parcours.md) · issues
+Retours terrain : issues
 [#3](https://github.com/kevin-guille/ChiroTool/issues/3),
 [#4](https://github.com/kevin-guille/ChiroTool/issues/4),
 [#5](https://github.com/kevin-guille/ChiroTool/issues/5),
