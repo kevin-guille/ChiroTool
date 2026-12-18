@@ -995,6 +995,11 @@ class TestEmptyDataKIsNotUploaded:
         def iter_participations(self, mine_only=True, page_size=50, params=None):
             return iter(())
 
+        def iter_site_participations(self, site_id, *args, **kwargs):
+            # Recherche d'une participation déjà créée avant d'en créer une :
+            # sans ce faux, le test interrogeait le vrai portail.
+            return iter(())
+
         def create_participation(self, site_id, **kwargs):
             if create is not None:
                 return create(site_id, **kwargs)
@@ -1014,6 +1019,8 @@ class TestEmptyDataKIsNotUploaded:
         monkeypatch.setattr(VigieChiroClient, "me", me)
         monkeypatch.setattr(VigieChiroClient, "get_participation", get_participation)
         monkeypatch.setattr(VigieChiroClient, "iter_participations", iter_participations)
+        monkeypatch.setattr(VigieChiroClient, "iter_site_participations",
+                            iter_site_participations)
         monkeypatch.setattr(VigieChiroClient, "create_participation", create_participation)
         monkeypatch.setattr(VigieChiroClient, "list_participation_files",
                             list_participation_files)
