@@ -180,6 +180,11 @@ class SyncPreviewDialog(ctk.CTkToplevel):
                  f"·   {n_same} déjà alignées")
 
         self._append("")
+        n_other = result.get("other_protocols") or 0
+        if n_other:
+            self._append(f"{n_other} participation(s) d'autres protocoles "
+                         "que Point Fixe (Carré, Routier…) ignorée(s).")
+            self._append("")
         if n_upd:
             self._append(f"═══ Sessions locales à mettre à jour ({n_upd}) ═══")
             for u in result["updates"][:30]:

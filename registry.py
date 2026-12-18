@@ -1419,6 +1419,7 @@ class Registry:
             "ghosts": [],
             "unchanged": [],
             "errors": [],
+            "other_protocols": 0,
         }
 
         try:
@@ -1432,7 +1433,7 @@ class Registry:
         # 4 vagues au lieu de 16 pages l'une après l'autre. Le compteur est
         # notifié par page : l'appelant rafraîchit l'interface sur son
         # propre thread, pas à chaque nuit.
-        from vigiechiro_api import FetchCancelled
+        from vigiechiro_api import FetchCancelled, _id_of
 
         def _progress(n, total):
             if on_progress is not None:
@@ -1451,6 +1452,24 @@ class Registry:
         result["total_fetched"] = len(participations)
         if on_progress is not None:
             on_progress(len(participations), len(participations))
+
+        # /moi/participations rend tous les protocoles (Carré, Routier…),
+        # sans filtre possible côté portail. Le site incorporé porte son
+        # protocole : autre que Point Fixe, la participation est écartée
+        # (ni fantôme, ni appariement flou). Site réduit à son identifiant
+        # (supprimé) ou sans protocole : inconnu, gardée. Une requête
+        # pour toute la Sync (identifiant en cache dans le client).
+        pf_id = client.point_fixe_protocole_id()
+        kept = []
+        for raw in participations:
+            site_obj = raw.get("site") if isinstance(raw, dict) else None
+            proto = (_id_of(site_obj.get("protocole"))
+                     if isinstance(site_obj, dict) else None)
+            if pf_id and proto and proto != pf_id:
+                result["other_protocols"] += 1
+                continue
+            kept.append(raw)
+        participations = kept
 
         # Index des sessions locales pour matching rapide
         local_sessions = self.all_sessions(include_archived=True)
@@ -1580,7 +1599,10 @@ class Registry:
                     (now, "api:vigiechiro",
                      len(result.get("ghosts") or []),
                      len(result.get("updates") or []),
-                     f"pull API ({result.get('total_fetched', 0)} participations)"),
+                     f"pull API ({result.get('total_fetched', 0)} participations"
+                     + (f", {result['other_protocols']} d'autres protocoles "
+                        "ignorées" if result.get("other_protocols") else "")
+                     + ")"),
                 )
                 conn.commit()
             except Exception:

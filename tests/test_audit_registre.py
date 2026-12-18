@@ -21,11 +21,17 @@ from registry import Registry
 # Outils
 # ---------------------------------------------------------------------------
 
-def _part(pid, numero="130286", point="Z5", date="2026-06-24", etat="FINI"):
-    """Participation telle que la renvoie /moi/participations."""
+PF = "PROTO_POINT_FIXE"
+
+
+def _part(pid, numero="130286", point="Z5", date="2026-06-24", etat="FINI",
+          protocole=PF):
+    """Participation telle que la renvoie /moi/participations : le site
+    est incorporé, avec l'identifiant de son protocole."""
     return {
         "_id": pid,
-        "site": {"_id": "S1", "titre": f"Vigiechiro - Point Fixe-{numero}"},
+        "site": {"_id": "S1", "titre": f"Vigiechiro - Point Fixe-{numero}",
+                 "protocole": protocole},
         "point": point,
         "date_debut": f"{date}T21:00:00Z",
         "traitement": {"etat": etat} if etat is not None else {},
@@ -33,7 +39,8 @@ def _part(pid, numero="130286", point="Z5", date="2026-06-24", etat="FINI"):
 
 
 def _fake_client(monkeypatch, participations):
-    """Client simulé : la Sync lit la liste par ``fetch_all_pages``."""
+    """Client simulé : la Sync lit la liste par ``fetch_all_pages`` et
+    l'identifiant du protocole Point Fixe par ``point_fixe_protocole_id``."""
     class _Client:
         def __init__(self, token, source="foreground"):
             pass
@@ -41,6 +48,9 @@ def _fake_client(monkeypatch, participations):
         def fetch_all_pages(self, path, **kw):
             assert path == "/moi/participations"
             return list(participations)
+
+        def point_fixe_protocole_id(self):
+            return PF
 
     monkeypatch.setattr("vigiechiro_api.VigieChiroClient", _Client)
 
@@ -127,6 +137,61 @@ class TestSyncAppariement:
             assert row["analyzed"] == 0
         finally:
             r.close()
+
+
+# ---------------------------------------------------------------------------
+# 40 (S2) : /moi/participations rend tous les protocoles
+# ---------------------------------------------------------------------------
+
+class TestAutresProtocoles:
+    def test_autres_protocoles_ignores_et_comptes(self, tmp_path,
+                                                  monkeypatch):
+        r = Registry(tmp_path / "ws")
+        try:
+            r.upsert_session({"id": "nuit", **NIGHT})
+            res = _sync(r, monkeypatch, [
+                # Carré au même n°, point et jour : pas un appariement flou.
+                _part("C1", protocole="PROTO_CARRE"),
+                # Identifiant incorporé en objet : lu aussi.
+                _part("R1", point="Z7", protocole={"_id": "PROTO_ROUTIER"}),
+                _part("P1", point="Z6")])
+            assert res["updates"] == []
+            assert [g["participation_id"] for g in res["ghosts"]] == ["P1"]
+            assert res["other_protocols"] == 2
+            assert res["total_fetched"] == 3
+            row = r.get_session("nuit")
+            assert not row["vigiechiro_participation_id"]
+            assert row["source"] == "local"
+            assert r.get_session("ghost_C1") is None
+            assert r.get_session("ghost_R1") is None
+        finally:
+            r.close()
+
+    def test_protocole_inconnu_garde(self, tmp_path, monkeypatch):
+        """Site supprimé (réduit à son identifiant) ou sans protocole :
+        on ne sait pas, on garde."""
+        r = Registry(tmp_path / "ws")
+        try:
+            deleted = _part("D1")
+            deleted["site"] = "5f0000000000000000000001"
+            unknown = _part("U1", point="Z6")
+            del unknown["site"]["protocole"]
+            res = _sync(r, monkeypatch, [deleted, unknown])
+            assert res["other_protocols"] == 0
+            assert sorted(g["participation_id"] for g in res["ghosts"]) == [
+                "D1", "U1"]
+        finally:
+            r.close()
+
+    def test_apercu_annonce_les_participations_ignorees(self):
+        from gui_registry import SyncPreviewDialog
+        dlg = _fake_dialog()
+        SyncPreviewDialog._show_preview(dlg, {
+            "total_fetched": 5, "updates": [], "ghosts": [],
+            "unchanged": ["a", "b", "c"], "errors": [],
+            "other_protocols": 2})
+        assert any("2 participation(s)" in line and "Point Fixe" in line
+                   for line in dlg.lines)
 
 
 # ---------------------------------------------------------------------------

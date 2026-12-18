@@ -8916,6 +8916,9 @@ class TestSmallGains:
                          "date_debut": "2026-06-24T21:00:00",
                          "traitement": {"etat": "FINI"}}]
 
+            def point_fixe_protocole_id(self):
+                return "PF"
+
             def iter_participations(self, **kw):
                 raise AssertionError("lecture page par page")
 
