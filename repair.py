@@ -156,24 +156,41 @@ def list_local_data_k_wavs(session: Path) -> list[str]:
     return sorted(names)
 
 
-def find_local_observations_xlsx(session: Path) -> Path | None:
-    """xlsx/csv d'observations à la racine (exclut ``_cleanup``)."""
+def find_local_observations_xlsx(session: Path,
+                                 participation_id: str | None = None,
+                                 *, exclude_ids=()) -> Path | None:
+    """xlsx/csv d'observations à la racine (exclut ``_cleanup``).
+
+    ``participation_id`` : seul un tableur de cette participation est
+    retenu. Celui d'une participation écartée (ancien carré, autre nuit)
+    ne vaut ni tableur présent ni identifiant. ``exclude_ids`` : jamais
+    retenus (participations écartées de la nuit).
+    """
     session = Path(session)
     if not session.is_dir():
         return None
+    want = str(participation_id).strip().lower() if participation_id else None
+    excluded = {str(x).strip().lower() for x in (exclude_ids or ()) if x}
     candidates: list[Path] = []
     try:
         for p in session.iterdir():
             n = p.name.lower()
             if not n.startswith("participation-"):
                 continue
-            if not p.is_file():
-                continue
             if "observations" not in n:
                 continue
             if not (n.endswith(".xlsx") or n.endswith(".csv")):
                 continue
             if "_cleanup" in n:
+                continue
+            if want is not None or excluded:
+                pid = (participation_id_from_observations_name(p.name)
+                       or "").lower()
+                if want is not None and pid != want:
+                    continue
+                if pid in excluded:
+                    continue
+            if not p.is_file():
                 continue
             candidates.append(p)
     except OSError:
@@ -441,13 +458,37 @@ def meta_confirm_groups(changes: list[str] | None) -> list[tuple[str, list[str],
     return out
 
 
+def discarded_participation_ids(m: Manifest | None) -> set[str]:
+    """Participations que ce manifest a portées puis écartées.
+
+    Notées à l'écart (alignement sur un autre carré, autre nuit, autre
+    compte), ou lues dans l'historique des actions pour un manifest
+    écarté par une version précédente : un identifiant d'action qui n'est
+    plus celui du manifest n'est plus celui de cette nuit.
+    """
+    if m is None:
+        return set()
+    meta = m.meta or {}
+    current = str(meta.get("vigiechiro_participation_id") or "")
+    ids = {str(x) for x in (meta.get("participations_ecartees") or []) if x}
+    for action in m.actions or []:
+        params = getattr(action, "params", None)
+        pid = params.get("participation_id") if isinstance(params, dict) else None
+        if pid and str(pid) != current:
+            ids.add(str(pid))
+    ids.discard(current)
+    return ids
+
+
 def participation_id_for_session(session: Path | str) -> str | None:
     """Identifiant de participation de la nuit, sans réseau.
 
-    Manifest d'abord, sinon nom du tableur d'observations. None : la nuit
-    n'a jamais été envoyée (seulement préparée).
+    Manifest d'abord, sinon nom du tableur d'observations. Le tableur
+    d'une participation écartée ne compte pas. None : la nuit n'a jamais
+    été envoyée (seulement préparée).
     """
     session = resolve_session_root(Path(session))
+    m = None
     try:
         m = Manifest.load(session)
         pid = (m.meta or {}).get("vigiechiro_participation_id") if m else None
@@ -455,7 +496,8 @@ def participation_id_for_session(session: Path | str) -> str | None:
             return str(pid)
     except Exception:
         pass
-    xlsx = find_local_observations_xlsx(session)
+    xlsx = find_local_observations_xlsx(
+        session, exclude_ids=discarded_participation_ids(m))
     if xlsx is not None:
         return participation_id_from_observations_name(xlsx.name)
     return None
@@ -723,7 +765,12 @@ def diagnose_and_repair_session(
     }
 
     # -- Tableur (pas d'appel réseau) ---------------------------------------
-    xlsx = find_local_observations_xlsx(session)
+    # Seul le tableur de la participation du manifest compte. Sans
+    # identifiant, un tableur d'une participation écartée n'est pas relu.
+    manifest_pid = (m.meta or {}).get("vigiechiro_participation_id")
+    xlsx = find_local_observations_xlsx(
+        session, participation_id=manifest_pid or None,
+        exclude_ids=discarded_participation_ids(m))
     report.has_xlsx = xlsx is not None
     report.xlsx_path = str(xlsx) if xlsx else None
     if report.has_xlsx:

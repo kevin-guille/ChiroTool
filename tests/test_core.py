@@ -917,6 +917,8 @@ class TestEmptyDataKIsNotUploaded:
         m = Manifest.load_or_create(session)
         m.set_meta(
             vigiechiro_site_id="site1",
+            # Identifiant résolu pour ce carré : l'Upload le reprend.
+            vigiechiro_site_numero="430658",
             vigiechiro_participation_id="part1",
             vigiechiro_participation_date="2022-07-21",
         )
@@ -8695,8 +8697,17 @@ class TestReview4:
         m = Manifest.load_or_create(sess)
         m.flags["uploaded"] = True
         m.save(sess)
+        import gui_participation_wizard
         checked = []
+        reached = []
         monkeypatch.setattr(gui_app, "load_token", lambda: "x" * 32)
+        monkeypatch.setattr(
+            gui_participation_wizard, "open_participation_wizard",
+            lambda *a, **k: reached.append("formulaire") or {})
+        # Non à la confirmation : rien n'est lancé, la méthode rend la main.
+        monkeypatch.setattr(
+            gui_app.messagebox, "askyesno",
+            lambda title, *a, **k: reached.append(title) or False)
         fake = SimpleNamespace(
             _run_dialogs={},
             _refuse_if_this_night_is_running=lambda s: False,
@@ -8705,14 +8716,12 @@ class TestReview4:
             _files_identity_ok=lambda *a, **k: checked.append(1) or False,
             _cached_participation_point=lambda s: None,
         )
-        # La suite (formulaire, fenêtre) n'existe pas sur ce faux objet :
-        # seule compte l'absence du contrôle méta / fichiers.
-        try:
-            gui_app.ChiroToolApp._run_upload(fake, gui_app.SessionState(
-                path=sess, name=sess.name, campaign="c"))
-        except Exception:
-            pass
+        gui_app.ChiroToolApp._run_upload(fake, gui_app.SessionState(
+            path=sess, name=sess.name, campaign="c"))
         assert checked == []
+        # La méthode est allée jusqu'à la confirmation d'une nuit déjà
+        # envoyée, sans passer par le contrôle méta / fichiers.
+        assert reached == ["formulaire", "Récupérer les résultats"]
 
     def test_square_listing_without_observer_scans_the_account(self):
         from pipeline import _find_existing_participation

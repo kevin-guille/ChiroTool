@@ -367,6 +367,11 @@ def collect_wizard_prefill(session: Path, *,
     juste pour ouvrir la fenêtre (issue #9). ``allow_wav_listing=False``
     saute aussi ce listing (envoi groupé). ``apply_cache=False`` laisse
     le log tel quel, sans les heures déjà saisies.
+
+    ``date_debut`` (date de la méta, écrite à la préparation depuis les
+    WAV) borne le Summary quand aucun WAV horodaté ne sert de référence :
+    un Summary cumulatif (carte SD non formatée) ne donne que les lignes
+    de cette nuit, sinon ni dates ni T°.
     """
     session = Path(session)
     pre: dict = {}
@@ -440,6 +445,24 @@ def collect_wizard_prefill(session: Path, *,
                 pre["temperature_fin"] = int(round(t1))
             elif not s:
                 pre.pop("temperature_fin", None)
+        anchor = _as_dt(date_debut)
+        if (s is not None and anchor is not None and wav_min is None
+                and should_prefer_wav_dates(s, anchor)):
+            # Pas de WAV horodaté pour juger (envoi groupé) : la date de la
+            # méta borne le Summary. Un Summary du 10 au 25 juin ne doit
+            # plus envoyer 10/06 19:00 pour des WAV du 24.
+            for key in ("date_debut", "date_fin",
+                        "temperature_debut", "temperature_fin"):
+                pre.pop(key, None)
+            n_start, n_end, n_t0, n_t1 = _summary_night_window(s, anchor)
+            if n_start is not None:
+                pre["date_debut"] = n_start
+                pre["date_fin"] = n_end
+            if n_t0 is not None:
+                pre["temperature_debut"] = int(round(n_t0))
+            if n_t1 is not None:
+                pre["temperature_fin"] = int(round(n_t1))
+            pre["_summary_night"] = _biological_night_day(anchor).isoformat()
         pre["_wav_listed"] = listed
     else:
         pre["_wav_listed"] = False
@@ -489,8 +512,49 @@ def collect_wizard_prefill(session: Path, *,
                 wav_day = pre["date_debut"].date().isoformat()
             except Exception:
                 wav_day = None
+        elif pre.get("_summary_night"):
+            # Même règle que pour les WAV : des dates en cache d'un autre
+            # jour ne reviennent pas, sauf heures saisies.
+            wav_day = pre["_summary_night"]
         overlay_participation_cache(pre, part_cached, wav_day=wav_day)
     return pre
+
+
+def _biological_night_day(anchor: datetime):
+    """Jour de la nuit (midi à midi suivant) qui contient ``anchor``.
+
+    Minuit pile : seule la date est connue (Suivi, saisie), c'est la nuit
+    de ce jour. Un premier WAV à 00:40 appartient à la nuit de la veille.
+    """
+    if (anchor.hour, anchor.minute, anchor.second, anchor.microsecond) == (
+            0, 0, 0, 0):
+        return anchor.date()
+    return (anchor - timedelta(hours=12)).date()
+
+
+def _summary_night_window(summary, anchor: datetime, *,
+                          max_span_hours: float = 18.0):
+    """``(début, fin, T° début, T° fin)`` du Summary pour la nuit d'``anchor``.
+
+    Seules les lignes de cette nuit (midi à midi) comptent. Moins de deux
+    lignes, ou plus de ``max_span_hours`` : quatre None, rien n'est inventé.
+    """
+    day = _biological_night_day(anchor)
+    lo = datetime(day.year, day.month, day.day, 12, 0)
+    hi = lo + timedelta(days=1)
+    rows = sorted(
+        ((dt, t) for dt, t in (getattr(summary, "samples", None) or [])
+         if dt is not None and lo <= dt < hi),
+        key=lambda row: row[0])
+    if len(rows) < 2:
+        return None, None, None, None
+    start, end = rows[0][0], rows[-1][0]
+    if end <= start or (end - start).total_seconds() / 3600.0 > max_span_hours:
+        return None, None, None, None
+    temps = [t for _dt, t in rows if t is not None]
+    if not temps:
+        return start, end, None, None
+    return start, end, temps[0], temps[-1]
 
 
 def find_titley_log(folder: Path) -> Path | None:
@@ -763,14 +827,31 @@ def recording_conditions_for_upload(session: Path, n_enregistreur=None) -> dict:
     """Conditions de cette session pour l'envoi groupé.
 
     Relit le manifest à chaque appel. Aucune valeur n'est gardée
-    d'une nuit sur l'autre.
+    d'une nuit sur l'autre. La date de la méta borne un Summary qui
+    couvre plusieurs nuits. Le n° de série de la méta part, comme dans
+    le formulaire et Vérifier / Réparer.
     """
+    try:
+        from manifest import Manifest
+        m = Manifest.load(Path(session))
+        meta = (m.meta if m else {}) or {}
+    except Exception:
+        meta = {}
     pre = collect_wizard_prefill(
         session,
         n_enregistreur=n_enregistreur,
+        date_debut=_as_dt(meta.get("date_debut")),
         allow_wav_listing=False,
     )
-    return coerce_participation_payload(pre)
+    out = coerce_participation_payload(pre)
+    serie = meta.get("n_serie")
+    cfg = out.get("configuration") if isinstance(
+        out.get("configuration"), dict) else {}
+    if serie and not cfg.get("detecteur_enregistreur_serie"):
+        cfg = dict(cfg)
+        cfg["detecteur_enregistreur_serie"] = str(serie)
+        out["configuration"] = cfg
+    return out
 
 
 def build_conditions_payload(

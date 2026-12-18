@@ -185,6 +185,27 @@ def upload_followup(result: dict | None) -> str:
     return "wait_fetch"
 
 
+def batch_needs_wait_fetch(row: dict) -> bool:
+    """Ligne d'un lot Upload à suivre en phase 2 (attente, téléchargement).
+
+    Envoi sans erreur : oui. Nuit ignorée parce que déjà envoyée, qui a
+    une participation mais pas son tableur : oui aussi (lot relancé).
+    Erreur ou nuit ignorée pour une autre raison : non.
+    """
+    if not isinstance(row, dict) or "error" in row:
+        return False
+    result = row.get("result")
+    if not isinstance(result, dict):
+        return True
+    if result.get("error"):
+        return False
+    if result.get("skipped"):
+        return bool(result.get("already_uploaded")
+                    and result.get("participation_id")
+                    and not result.get("has_xlsx"))
+    return True
+
+
 # ---------------------------------------------------------------------------
 # Résolution des métadonnées
 # ---------------------------------------------------------------------------
@@ -359,6 +380,104 @@ def _participation_window(date_debut, date_fin=None):
     return date_debut, date_fin
 
 
+def _sent_window_step(raw_debut, raw_fin, date_debut, date_fin, meteo) -> dict:
+    """Étape ``participation_window`` : ce qui part vraiment au portail.
+
+    ``raw_*`` : ce que la nuit connaît (formulaire, log, Summary, méta).
+    ``date_*`` : ce que ``_participation_window`` envoie. Un écart est une
+    heure par défaut.
+    """
+    meteo = meteo if isinstance(meteo, dict) else {}
+    return {
+        "step": "participation_window",
+        "date_debut": date_debut.isoformat() if date_debut else None,
+        "date_fin": date_fin.isoformat() if date_fin else None,
+        "default_start": bool(raw_debut is not None
+                              and date_debut != raw_debut),
+        "default_end": bool(raw_fin is None and date_fin is not None),
+        "temperature_debut": meteo.get("temperature_debut"),
+        "temperature_fin": meteo.get("temperature_fin"),
+    }
+
+
+def format_sent_window(step: dict) -> str:
+    """Ligne de journal de la fenêtre envoyée. Pas de tiret long."""
+    def _when(value):
+        try:
+            return f"{datetime.fromisoformat(value):%Y-%m-%d %H:%M}"
+        except (TypeError, ValueError):
+            return "inconnu"
+
+    def _temp(value):
+        return "non renseignée" if value is None else f"{value} °C"
+
+    text = (f"fenêtre envoyée : début {_when(step.get('date_debut'))}, "
+            f"fin {_when(step.get('date_fin'))}")
+    start, end = step.get("default_start"), step.get("default_end")
+    if start and end:
+        text += " (heures par défaut : aucune heure connue pour cette nuit)"
+    elif start:
+        text += " (heure de début par défaut : seule la date est connue)"
+    elif end:
+        text += " (heure de fin par défaut : aucune heure de fin connue)"
+    return (f"{text}, T° début {_temp(step.get('temperature_debut'))}, "
+            f"T° fin {_temp(step.get('temperature_fin'))}")
+
+
+def site_number_key(value) -> str:
+    """N° de carré sur 6 chiffres : ``12345`` et ``012345`` sont le même."""
+    text = str(value or "").strip()
+    return text.zfill(6) if text.isdigit() else text
+
+
+def _site_id_matches_square(manifest_meta, numero) -> bool:
+    """True si l'identifiant de carré mémorisé a été résolu pour ce n°.
+
+    Un identifiant sans n° mémorisé (manifest plus ancien, point de la
+    carte) n'est pas repris : il peut viser l'ancien carré d'une nuit
+    corrigée à la main.
+    """
+    if not isinstance(manifest_meta, dict) or not manifest_meta.get(
+            "vigiechiro_site_id"):
+        return False
+    stored = site_number_key(manifest_meta.get("vigiechiro_site_numero"))
+    return bool(stored) and stored == site_number_key(numero)
+
+
+def _resolve_site_id(client, m: Manifest, session: Path,
+                     numero) -> tuple[str | None, str | None]:
+    """Identifiant du carré n° ``numero``, mémorisé avec ce n°.
+
+    Résolution globale : le carré peut appartenir à un AUTRE observateur
+    (modèle v0.2, on dépose sa nuit sur le carré d'autrui). Retourne
+    ``(site_id, None)`` ou ``(None, message)``.
+    """
+    match = client.find_site_by_numero(numero)
+    if match is None:
+        return None, (f"aucun carré Vigie-Chiro ne correspond au "
+                      f"n° {numero} (ni dans vos sites, "
+                      f"ni chez un autre observateur). Créez-le via "
+                      f"l'onglet Carte si besoin.")
+    m.set_meta(vigiechiro_site_id=match.id,
+               vigiechiro_site_numero=site_number_key(numero))
+    m.save(session)
+    return match.id, None
+
+
+def _remember_discarded_participation(meta: dict, part_id) -> None:
+    """Note une participation écartée de cette nuit.
+
+    Vérifier / Réparer ne la relit plus depuis le nom d'un tableur resté
+    dans le dossier.
+    """
+    if not part_id or not isinstance(meta, dict):
+        return
+    ids = [str(x) for x in (meta.get("participations_ecartees") or []) if x]
+    if str(part_id) not in ids:
+        ids.append(str(part_id))
+    meta["participations_ecartees"] = ids
+
+
 def _resolve_upload_payload(participation_payload, manifest_meta) -> dict:
     """Wizard imbriqué, sinon cache manifest plat, toujours normalisé API."""
     from chiro_core import coerce_participation_payload
@@ -453,7 +572,12 @@ def align_manifest_on_files(manifest: Manifest, identity: dict) -> list[str]:
         # n'est pas un changement (rien à écarter).
         if old_site:
             meta.pop("vigiechiro_site_id", None)
-            if meta.pop("vigiechiro_participation_id", None):
+            meta.pop("vigiechiro_site_numero", None)
+            old_part = meta.pop("vigiechiro_participation_id", None)
+            if old_part:
+                # Son tableur peut rester dans le dossier : Réparer ne
+                # doit pas la rattacher de nouveau depuis ce nom.
+                _remember_discarded_participation(meta, old_part)
                 meta.pop("vigiechiro_participation_date", None)
                 meta.pop("participation_point_pending", None)
                 changed.append("participation de l'ancien carré écartée")
@@ -948,6 +1072,15 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
         return {"phase": "upload", "error": str(e)}
     if m.is_done("upload"):
         out["skipped"] = "déjà uploadé selon le manifest"
+        # Lot relancé : une nuit envoyée sans son tableur passe encore
+        # par l'attente et le téléchargement (batch_needs_wait_fetch).
+        out["already_uploaded"] = True
+        done_id = (m.meta or {}).get("vigiechiro_participation_id")
+        if done_id:
+            from repair import find_local_observations_xlsx
+            out["participation_id"] = done_id
+            out["has_xlsx"] = find_local_observations_xlsx(
+                session, participation_id=done_id) is not None
         if not dry_run:
             _send_pending_point(m, session, token, out)
         return out
@@ -1002,20 +1135,10 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                                  "dry_run": True,
                                  "note": f"devra chercher site n°{meta.n_site_tadarida} via API"})
             return out
-        client = VigieChiroClient(token)
-        # Résolution globale : le carré peut appartenir à un AUTRE observateur
-        # (modèle v0.2 — on dépose sa nuit sur le carré d'autrui). On ne se
-        # limite donc plus à mine_only.
-        match = client.find_site_by_numero(meta.n_site_tadarida)
-        if match is None:
-            return {"phase": "upload",
-                    "error": (f"aucun carré Vigie-Chiro ne correspond au "
-                              f"n° {meta.n_site_tadarida} (ni dans vos sites, "
-                              f"ni chez un autre observateur). Créez-le via "
-                              f"l'onglet Carte si besoin.")}
-        site_id = match.id
-        m.set_meta(vigiechiro_site_id=site_id)
-        m.save(session)
+        site_id, site_err = _resolve_site_id(
+            VigieChiroClient(token), m, session, meta.n_site_tadarida)
+        if site_err:
+            return {"phase": "upload", "error": site_err}
     out["steps"].append({"step": "resolve_site_id", "site_id": site_id})
 
     # create_participation
@@ -1032,6 +1155,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             ),
             "desired_day": _calendar_day(desired_debut),
         })
+        _remember_discarded_participation(m.meta, part_id)
         part_id = None
         # set_meta ignore les None : il faut retirer les clés.
         m.meta.pop("vigiechiro_participation_id", None)
@@ -1053,6 +1177,7 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                 "Une participation est créée pour cet envoi.",
                 flush=True,
             )
+            _remember_discarded_participation(m.meta, part_id)
             part_id = None
             m.meta.pop("vigiechiro_participation_id", None)
             m.meta.pop("vigiechiro_participation_date", None)
@@ -1071,6 +1196,24 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
         date_debut, date_fin = _participation_window(date_debut, pp.get("date_fin"))
 
         client = VigieChiroClient(token)
+
+        # L'identifiant de carré mémorisé (point de la carte, Upload
+        # précédent) n'est repris que s'il a été résolu pour CE n° de
+        # carré. Un carré corrigé à la main créait la participation sur
+        # l'ancien. Une seule requête, ici, au moment de créer.
+        if not _site_id_matches_square(m.meta, meta.n_site_tadarida):
+            old_site_id = site_id
+            site_id, site_err = _resolve_site_id(
+                client, m, session, meta.n_site_tadarida)
+            if site_err:
+                return {"phase": "upload", "error": site_err}
+            if site_id != old_site_id:
+                print(f"  identifiant du carré {meta.n_site_tadarida} relu "
+                      "sur le portail (celui enregistré visait un autre "
+                      "carré)", flush=True)
+            out["steps"].append({"step": "resolve_site_id",
+                                 "site_id": site_id,
+                                 "replaced": old_site_id})
 
         # --- Détection de doublon AVANT la création ---
         # Protection contre les double-cliques et reprises après crash : si
@@ -1122,6 +1265,13 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
                     "step": "sync_participation_fields", "warning": str(e),
                 })
         else:
+            # Ce qui part vraiment au portail, dans le journal : une heure
+            # par défaut (20:00, 06:00) ne doit plus passer inaperçue.
+            window = _sent_window_step(
+                desired_debut, pp.get("date_fin"), date_debut, date_fin,
+                pp.get("meteo"))
+            out["steps"].append(window)
+            print(f"  {format_sent_window(window)}", flush=True)
             try:
                 part = client.create_participation(
                     site_id,
@@ -1226,7 +1376,10 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
             etat_u = ""
         if etat_u in ("TERMINE", "FINI"):
             from repair import find_local_observations_xlsx
-            has_xlsx = find_local_observations_xlsx(session) is not None
+            # Seul le tableur de CETTE participation compte : celui d'une
+            # participation écartée ne doit pas sauter le téléchargement.
+            has_xlsx = find_local_observations_xlsx(
+                session, participation_id=part_id) is not None
             print(
                 "  nuit déjà analysée sur le portail "
                 f"({etat_u}) : pas de comparaison des WAV",
@@ -1657,8 +1810,10 @@ def run_phase_wait(session: Path, token: str | None, poll_interval: int = 60,
     client = VigieChiroClient(token)
 
     MAX_WAIT = 3 * 3600  # cf. wait_for_completion défaut
+    last_etat = {"etat": ""}
 
     def _report(etat, elapsed):
+        last_etat["etat"] = etat
         print(f"  [{elapsed:>5}s] état = {etat}", flush=True)
         if progress is not None:
             try:
@@ -1667,8 +1822,21 @@ def run_phase_wait(session: Path, token: str | None, poll_interval: int = 60,
             except Exception:
                 pass
 
-    etat = client.wait_for_completion(part_id, poll_interval=poll_interval,
-                                       max_wait=MAX_WAIT, on_poll=_report)
+    try:
+        etat = client.wait_for_completion(part_id, poll_interval=poll_interval,
+                                           max_wait=MAX_WAIT, on_poll=_report)
+    except TimeoutError as exc:
+        # Délai de 3 h dépassé : une erreur de la phase, avec son texte,
+        # pas une exception brute dans la fenêtre de la nuit.
+        etat = last_etat["etat"] or "?"
+        log_to_campaign(session, phase="wait", action="wait_for_completion",
+                        status="warning",
+                        stats={"final_state": etat, "timeout": True},
+                        tool_version=TOOL_VERSION)
+        return {"phase": "wait", "final_state": etat, "error": (
+            f"analyse Tadarida non terminée après 3 h d'attente ({exc}). "
+            "Téléchargement et nettoyage non lancés. Relance ☁ Upload "
+            "plus tard : la nuit déjà envoyée attend la fin de l'analyse.")}
     done = etat in ("TERMINE", "FINI")
     log_to_campaign(session, phase="wait", action="wait_for_completion",
                     status="ok" if done else "warning",
@@ -1708,15 +1876,12 @@ def run_phase_fetch(session: Path, token: str | None, force: bool = False,
             "aucune participation pour cette nuit : elle n'a pas encore "
             "été envoyée (☁ Upload)")}
 
-    # Si déjà un xlsx "participation-…-observations.xlsx", skip sauf --force
-    existing = [p for p in session.iterdir()
-                if p.name.lower().startswith("participation-")
-                and "observations" in p.name.lower()
-                and p.suffix.lower() in (".xlsx", ".csv")
-                and "_cleanup" not in p.name.lower()
-                and p.is_file()]
-    if existing and not force:
-        return {"phase": "fetch", "skipped": f"xlsx déjà présent : {existing[0].name}"}
+    # Tableur de CETTE participation déjà là : skip sauf --force. Celui
+    # d'une participation écartée (ancien carré, autre nuit) ne compte pas.
+    from repair import find_local_observations_xlsx
+    existing = find_local_observations_xlsx(session, participation_id=part_id)
+    if existing is not None and not force:
+        return {"phase": "fetch", "skipped": f"xlsx déjà présent : {existing.name}"}
 
     from vigiechiro_api import VigieChiroClient
     client = VigieChiroClient(token)

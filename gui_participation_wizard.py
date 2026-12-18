@@ -333,11 +333,15 @@ class ParticipationWizard(ctk.CTkToplevel):
         # Mémoriser la liste des micros pour re-use sur le micro droit stéréo
         self._mic_values = mic_values
 
+        # Vide au départ : une hauteur non saisie n'est pas envoyée (le
+        # champ « configuration » est libre côté portail). Avant, « 2 »
+        # partait sans que personne ne l'ait tapé.
         self._label(form, row, "Hauteur micro gauche (m)",
-                      help="Négatif si détecteur en gîte ; bornes : -50 à +100")
-        self.mic0_h_var = ctk.StringVar(value="2")
+                      help="Négatif si détecteur en gîte ; bornes : -50 à +100"
+                           " · optionnel")
+        self.mic0_h_var = ctk.StringVar(value="")
         ctk.CTkEntry(form, textvariable=self.mic0_h_var, width=100,
-                       placeholder_text="2").grid(
+                       placeholder_text="ex: 2").grid(
             row=row, column=1, sticky="w", padx=8, pady=4)
         row += 1
 
@@ -370,9 +374,9 @@ class ParticipationWizard(ctk.CTkToplevel):
         self._mic1h_label = ctk.CTkLabel(form, text="Hauteur micro droit (m)",
                                            anchor="w", width=140,
                                            font=ctk.CTkFont(size=12, weight="bold"))
-        self.mic1_h_var = ctk.StringVar(value="2")
+        self.mic1_h_var = ctk.StringVar(value="")
         self._mic1h_entry = ctk.CTkEntry(form, textvariable=self.mic1_h_var,
-                                           width=100, placeholder_text="2")
+                                           width=100, placeholder_text="ex: 2")
 
         # --- Section commentaire ---
         row = self._section(form, row + 2, "Commentaire")
@@ -723,8 +727,11 @@ class ParticipationWizard(ctk.CTkToplevel):
         elif not detecteur or detecteur == _UNSET:
             errs.append("modèle de détecteur manquant (choisis dans la liste)")
 
-        # Hauteur bornes : négatif possible (gîte) mais pas absurde
+        # Hauteur bornes : négatif possible (gîte) mais pas absurde.
+        # Champ vide = non renseignée : rien n'est envoyé.
         def _parse_hauteur(raw: str, label: str):
+            if not (raw or "").strip():
+                return None
             try:
                 v = float(raw.replace(",", ".").strip())
             except ValueError:

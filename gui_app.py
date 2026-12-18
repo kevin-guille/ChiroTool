@@ -1089,14 +1089,10 @@ class ChiroToolApp(ctk.CTk):
 
             # === Phase 2 : wait + fetch en PARALLÈLE (uniquement pour upload) ===
             if phase == "upload":
-                pending = [
-                    r for r in results
-                    if "error" not in r
-                    and not (isinstance(r.get("result"), dict)
-                             and r["result"].get("error"))
-                    and not (isinstance(r.get("result"), dict)
-                             and r["result"].get("skipped"))
-                ]
+                # Lot relancé : une nuit déjà envoyée sans son tableur est
+                # aussi attendue puis téléchargée.
+                from pipeline import batch_needs_wait_fetch
+                pending = [r for r in results if batch_needs_wait_fetch(r)]
                 if pending:
                     log("")
                     log(f"=== Phase 2 : Wait Tadarida + Fetch xlsx ({len(pending)} sessions, en parallèle) ===")
@@ -3427,7 +3423,13 @@ class ChiroToolApp(ctk.CTk):
         if ps is None:
             return
         try:
-            m.set_meta(**ps.to_manifest_meta())
+            fields = ps.to_manifest_meta()
+            if fields.get("vigiechiro_site_id"):
+                # L'Upload ne reprend cet identifiant que pour ce n° de
+                # carré : corrigé ensuite à la main, il est relu.
+                from pipeline import site_number_key
+                fields["vigiechiro_site_numero"] = site_number_key(site)
+            m.set_meta(**fields)
         except Exception:
             pass
 
