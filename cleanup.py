@@ -81,7 +81,7 @@ from chiro_core import (
     _dir_has_wavs, _find_data_k_subdir, _find_raw_wav_subdir,
     _select_te10_mirror, classify_wav_name,
 )
-from manifest import Manifest
+from manifest import Manifest, ManifestUnreadableError
 from taxons import GROUPS, classify_taxon
 
 
@@ -295,7 +295,11 @@ def cleanup_session(
     }
 
     # --- manifest
-    m = Manifest.load_or_create(session)
+    try:
+        m = Manifest.load_or_create(session)
+    except ManifestUnreadableError as e:
+        out["errors"].append(str(e))
+        return out
     if m.is_done("cleanup") and not force:
         out["warnings"].append("déjà nettoyé (cf manifest). Utilise --force pour relancer.")
         return out

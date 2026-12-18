@@ -6157,14 +6157,16 @@ class TestPreRelease082:
 
     def test_manifest_load_logs_bad_json(self, tmp_path, caplog):
         import logging
-        from manifest import MANIFEST_FILENAME, Manifest
+        from manifest import MANIFEST_FILENAME, Manifest, ManifestUnreadableError
         sess = tmp_path / "nuit"
         sess.mkdir()
         (sess / MANIFEST_FILENAME).write_text("{pas du json", encoding="utf-8")
         with caplog.at_level(logging.ERROR, logger="chirotool.manifest"):
             assert Manifest.load(sess) is None
-            loaded = Manifest.load_or_create(sess)
-        assert loaded.is_done("rename") is False
+            # Audit 2026-12-18 n° 2 : présent mais illisible, jamais remplacé
+            # par un manifest vide sur un chemin qui écrit ensuite.
+            with pytest.raises(ManifestUnreadableError):
+                Manifest.load_or_create(sess)
         assert any("manifest illisible" in r.message for r in caplog.records)
 
     def test_suivi_cache_opens_workbook_once(self, tmp_path, monkeypatch):

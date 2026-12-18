@@ -65,7 +65,7 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
 
 from campaign_log import log_to_campaign
 from chiro_core import _dir_has_wavs, _find_raw_wav_subdir, parse_summary_txt
-from manifest import Manifest
+from manifest import Manifest, ManifestUnreadableError
 from naming import SessionMeta, canonical_session_dirname
 from verify import verify_cleanup, verify_rename, verify_te10
 
@@ -766,7 +766,12 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
     te_notes = None
     rename_notes = None
     if not dry_run and "error" not in te_r:
-        m = Manifest.load_or_create(final)
+        try:
+            m = Manifest.load_or_create(final)
+        except ManifestUnreadableError as e:
+            out["error"] = str(e)
+            out["final_session_path"] = str(final)
+            return out
         # -- rename : verif indépendante --
         try:
             vr = verify_rename(final, expected_serial=meta.n_serie)
@@ -937,7 +942,10 @@ def run_phase_upload(session: Path, meta: SessionMeta, dry_run: bool,
 
     from vigiechiro_api import VigieChiroClient
 
-    m = Manifest.load_or_create(session)
+    try:
+        m = Manifest.load_or_create(session)
+    except ManifestUnreadableError as e:
+        return {"phase": "upload", "error": str(e)}
     if m.is_done("upload"):
         out["skipped"] = "déjà uploadé selon le manifest"
         if not dry_run:
@@ -1635,7 +1643,10 @@ def run_phase_wait(session: Path, token: str | None, poll_interval: int = 60,
     """
     if token is None:
         return {"phase": "wait", "error": "token API requis"}
-    m = Manifest.load_or_create(session)
+    try:
+        m = Manifest.load_or_create(session)
+    except ManifestUnreadableError as e:
+        return {"phase": "wait", "error": str(e)}
     part_id = (m.meta or {}).get("vigiechiro_participation_id")
     if not part_id:
         return {"phase": "wait", "error": (
@@ -1687,7 +1698,10 @@ def run_phase_fetch(session: Path, token: str | None, force: bool = False,
     """
     if token is None:
         return {"phase": "fetch", "error": "token API requis"}
-    m = Manifest.load_or_create(session)
+    try:
+        m = Manifest.load_or_create(session)
+    except ManifestUnreadableError as e:
+        return {"phase": "fetch", "error": str(e)}
     part_id = (m.meta or {}).get("vigiechiro_participation_id")
     if not part_id:
         return {"phase": "fetch", "error": (
@@ -1795,7 +1809,11 @@ def run_phase_cleanup(
             cleanup_status = "error"
             cleanup_notes = f"verify crash: {e}"
         # Écraser la dernière action cleanup du manifest avec le vrai status
-        m = Manifest.load_or_create(session)
+        try:
+            m = Manifest.load_or_create(session)
+        except ManifestUnreadableError as e:
+            res.setdefault("errors", []).append(str(e))
+            return {"phase": "cleanup", **res}
         # Chercher la dernière action cleanup pour la patcher
         for a in reversed(m.actions):
             if a.type == "cleanup":

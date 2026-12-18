@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +28,30 @@ from typing import Any
 SCHEMA_VERSION = 1
 MANIFEST_FILENAME = "_session_manifest.json"
 
+# Relecture courte d'un manifest présent mais illisible (OSError passagère :
+# disque USB, partage réseau, antivirus) avant de renoncer.
+_READ_ATTEMPTS = 3
+_READ_RETRY_DELAY_S = 0.5
+
 _log = logging.getLogger("chirotool.manifest")
+
+
+class ManifestUnreadableError(Exception):
+    """Le manifest existe mais ne se lit pas (JSON abîmé, erreur disque).
+
+    Levée par ``Manifest.load_or_create`` : repartir d'un manifest vide
+    ferait écraser, à la sauvegarde suivante, l'identifiant de
+    participation, la méta, les drapeaux et l'historique de la nuit.
+    """
+
+    def __init__(self, path: Path, cause: BaseException):
+        self.path = Path(path)
+        self.cause = cause
+        super().__init__(
+            f"manifest de la nuit illisible ({self.path}) : {cause}. "
+            "Il n'est pas remplacé. Vérifier le disque ou le réseau puis "
+            "relancer ; s'il est abîmé, le restaurer depuis une sauvegarde."
+        )
 
 
 def _now_iso() -> str:
@@ -87,16 +111,17 @@ class Manifest:
     # ---- Persistance -----------------------------------------------------
 
     @classmethod
-    def load(cls, session_root: Path) -> "Manifest | None":
+    def _read(cls, session_root: Path) -> "Manifest | None":
+        """None si le fichier est absent. Présent mais illisible : lève
+        ``OSError`` ou ``ValueError`` (JSON abîmé, encodage, contenu)."""
         p = session_root / MANIFEST_FILENAME
-        if not p.is_file():
-            return None
         try:
             with p.open("r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            _log.exception("manifest illisible : %s", p)
+        except (FileNotFoundError, NotADirectoryError):
             return None
+        if not isinstance(data, dict):
+            raise ValueError("le contenu n'est pas un objet JSON")
         # Reconstruit proprement. Filtre les clés inconnues des actions aussi
         # (forward-compat : une version future peut ajouter un champ à Action ;
         # sans ce filtre, Action(**a) lèverait TypeError et toute la session
@@ -117,11 +142,39 @@ class Manifest:
         return cls(**{k: v for k, v in data.items() if k in known})
 
     @classmethod
+    def load(cls, session_root: Path) -> "Manifest | None":
+        """Lecture seule (scan, affichage) : None si absent ou illisible."""
+        try:
+            return cls._read(session_root)
+        except (OSError, ValueError):
+            _log.exception("manifest illisible : %s",
+                           session_root / MANIFEST_FILENAME)
+            return None
+
+    @classmethod
     def load_or_create(cls, session_root: Path) -> "Manifest":
-        m = cls.load(session_root)
-        if m is None:
-            m = cls()
-        return m
+        """Pour un chemin qui écrit ensuite : manifest neuf seulement si le
+        fichier est absent.
+
+        Présent mais illisible : ``ManifestUnreadableError``, après une
+        courte relecture si l'erreur vient du disque. Le fichier n'est
+        jamais remplacé par un manifest vide.
+        """
+        last: BaseException | None = None
+        for attempt in range(_READ_ATTEMPTS):
+            try:
+                m = cls._read(session_root)
+                return m if m is not None else cls()
+            except ValueError as e:
+                last = e
+                break
+            except OSError as e:
+                last = e
+                if attempt + 1 < _READ_ATTEMPTS:
+                    time.sleep(_READ_RETRY_DELAY_S)
+        p = session_root / MANIFEST_FILENAME
+        _log.error("manifest illisible, non remplacé : %s (%s)", p, last)
+        raise ManifestUnreadableError(p, last)
 
     def save(self, session_root: Path) -> Path:
         """Écriture atomique (tmp + replace)."""

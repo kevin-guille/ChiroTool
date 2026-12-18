@@ -55,7 +55,7 @@ from chiro_core import (
     resolve_session_root,
     server_fields_from_participation,
 )
-from manifest import Manifest
+from manifest import Manifest, ManifestUnreadableError
 
 try:
     from version import __version__ as TOOL_VERSION
@@ -707,7 +707,12 @@ def diagnose_and_repair_session(
         return report.to_dict()
 
     # -- Manifest ----------------------------------------------------------
-    m = Manifest.load_or_create(session)
+    try:
+        m = Manifest.load_or_create(session)
+    except ManifestUnreadableError as e:
+        report.errors.append(str(e))
+        report.suggested_actions = [ACTION_NOOP]
+        return report.to_dict()
     flags = dict(m.flags or {})
     report.local_flags = {
         "renamed": bool(flags.get("renamed")),

@@ -62,7 +62,7 @@ from chiro_core import (
     is_audiomoth_twav,
     parse_summary_txt,
 )
-from manifest import Manifest
+from manifest import Manifest, ManifestUnreadableError
 from naming import (
     SessionMeta,
     canonical_session_dirname,
@@ -245,7 +245,11 @@ def rename_session(
     # --- 1. nuit déjà renommée : rien à valider, l'expansion peut finir
     # (une règle de point plus stricte ne doit pas bloquer une nuit
     # renommée avant elle).
-    m = Manifest.load_or_create(session)
+    try:
+        m = Manifest.load_or_create(session)
+    except ManifestUnreadableError as e:
+        out["errors"].append(str(e))
+        return out
     if m.is_done("rename") and not force:
         out["warnings"].append("déjà renommé (cf manifest). Utilise --force pour recommencer.")
         return out
