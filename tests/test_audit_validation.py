@@ -144,6 +144,433 @@ class TestActivityMnhnPerNight:
 
 
 # ---------------------------------------------------------------------------
+# 12 et 45 : code Tadarida dans la clé d'appariement, nom de feuille
+# ---------------------------------------------------------------------------
+
+class TestMatchKeyTadarida:
+    CI = {"nom du fichier": 0, "temps_debut": 1, "temps_fin": 2,
+          "tadarida_taxon": 3}
+    ROWS = [["f.wav", 1.0, 2.0, "Pippip"], ["f.wav", 1.0, 2.0, "Nyclei"]]
+
+    def _entries(self, with_taxon=True):
+        out = []
+        for i, tad in enumerate(("Pippip", "Nyclei")):
+            e = {"donnee_id": "d1", "obs_index": i, "nom_fichier": "f.wav",
+                 "temps_debut": 1.0, "temps_fin": 2.0}
+            if with_taxon:
+                e["tadarida_taxon"] = tad
+            out.append(e)
+        return out
+
+    def test_deux_taxons_du_meme_son_appariables(self):
+        from sync_state import build_row_key_map
+        rk, n = build_row_key_map(self.ROWS, self.CI, self._entries())
+        assert rk == {0: "d1#0", 1: "d1#1"} and n == 0
+
+    def test_casse_du_code_ignoree(self):
+        from sync_state import build_row_key_map
+        rows = [["f.wav", 1.0, 2.0, "pippip"], ["f.wav", 1.0, 2.0, "NYCLEI"]]
+        rk, n = build_row_key_map(rows, self.CI, self._entries())
+        assert rk == {0: "d1#0", 1: "d1#1"} and n == 0
+
+    def test_ancien_sidecar_sans_taxon_reste_exclu(self):
+        from sync_state import build_row_key_map
+        rk, n = build_row_key_map(self.ROWS, self.CI, self._entries(False))
+        assert rk == {} and n == 2
+
+    def test_cle_encore_ambigue_exclue(self):
+        from sync_state import build_row_key_map
+        entries = self._entries()
+        entries[1]["tadarida_taxon"] = "Pippip"
+        rows = [["f.wav", 1.0, 2.0, "Pippip"], ["f.wav", 1.0, 2.0, "Pippip"]]
+        rk, n = build_row_key_map(rows, self.CI, entries)
+        assert rk == {} and n == 2
+
+    def test_entries_from_donnees_porte_le_taxon(self):
+        from vigiechiro_api import entries_from_donnees
+        donnees = [{"_id": "d1", "titre": "f.wav", "observations": [
+            {"temps_debut": 1.0, "temps_fin": 2.0,
+             "tadarida_taxon": {"_id": "x" * 24, "libelle_court": "Pippip"}},
+            {"temps_debut": 1.0, "temps_fin": 2.0, "tadarida_taxon": "Nyclei"},
+            {"temps_debut": 3.0, "temps_fin": 4.0},
+        ]}]
+        e = entries_from_donnees(donnees)
+        assert [x["tadarida_taxon"] for x in e] == ["Pippip", "Nyclei", None]
+
+    def _fake_client(self, donnees):
+        from vigiechiro_api import VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+
+        def fake_iter(pid, on_progress=None, **kw):
+            yield from donnees
+        c.iter_donnees = fake_iter
+        return c
+
+    def test_telechargement_taxon_et_nom_de_feuille(self, tmp_path):
+        import openpyxl
+        from sync_state import build_row_key_map
+        from vigiechiro_api import load_observation_sidecar
+        donnees = [{"_id": "d1", "titre": "f.wav", "observations": [
+            {"temps_debut": 1.0, "temps_fin": 2.0,
+             "tadarida_taxon": {"libelle_court": "Pippip"}},
+            {"temps_debut": 1.0, "temps_fin": 2.0,
+             "tadarida_taxon": {"libelle_court": "Nyclei"}},
+        ]}]
+        pid = "5f1e2d3c4b5a69788796a5b4"           # identifiant de 24 caractères
+        dst = tmp_path / f"participation-{pid}-observations.xlsx"
+        self._fake_client(donnees).download_observations_as_xlsx(pid, dst)
+        entries = load_observation_sidecar(dst)["entries"]
+        assert [e["tadarida_taxon"] for e in entries] == ["Pippip", "Nyclei"]
+        wb = openpyxl.load_workbook(dst)
+        title = wb.sheetnames[0]
+        assert title.startswith("participation-") and len(title) <= 31
+        ws = wb.active
+        data = list(ws.iter_rows(values_only=True))
+        lower = [str(h).lower() for h in data[0]]
+        ci = {k: lower.index(k) for k in
+              ("nom du fichier", "temps_debut", "temps_fin", "tadarida_taxon")}
+        rk, n = build_row_key_map([list(r) for r in data[1:]], ci, entries)
+        assert rk == {0: "d1#0", 1: "d1#1"} and n == 0
+
+    def test_export_reel_issue3(self):
+        """Export réel #3 : 1 235 lignes non appariables sur 15 839 avec
+        l'ancienne clé, 4 avec le code Tadarida."""
+        sample = _SAMPLES / "multi_nuits-observations.csv"
+        if not sample.is_file():
+            pytest.skip("samples issue #3 absents")
+        from chirosurf_nights import read_csv
+        from sync_state import build_row_key_map
+        headers, rows = read_csv(sample)
+        lower = [h.lower() for h in headers]
+        ci = {k: lower.index(k) for k in
+              ("nom du fichier", "temps_debut", "temps_fin", "tadarida_taxon")}
+        per_file: dict[str, int] = defaultdict(int)
+        new, old = [], []
+        for r in rows:
+            fn = r[ci["nom du fichier"]]
+            e = {"donnee_id": fn, "obs_index": per_file[fn], "nom_fichier": fn,
+                 "temps_debut": r[ci["temps_debut"]],
+                 "temps_fin": r[ci["temps_fin"]]}
+            per_file[fn] += 1
+            old.append(dict(e))
+            e["tadarida_taxon"] = r[ci["tadarida_taxon"]]
+            new.append(e)
+        _rk, n_old = build_row_key_map(rows, ci, old)
+        rk, n_new = build_row_key_map(rows, ci, new)
+        assert len(rows) == 15839
+        assert n_old == 1235
+        assert n_new == 4
+        assert len(set(rk.values())) == len(rk)     # aucun index serveur partagé
+
+
+# ---------------------------------------------------------------------------
+# 13 : initiales devinées une fois, mémorisées, sans réseau
+# ---------------------------------------------------------------------------
+
+class TestInitiales:
+    def test_devinees_une_fois_sans_reseau(self, monkeypatch):
+        import gui_app
+        import gui_config
+        import vigiechiro_api
+        calls = []
+
+        def fake_me(self):
+            calls.append(1)
+            return {"pseudo": "Kevin Guille"}
+        monkeypatch.setattr(vigiechiro_api.VigieChiroClient, "me", fake_me)
+        monkeypatch.setattr(gui_app, "load_token", lambda: "A" * 32)
+        monkeypatch.setenv("USERNAME", "kegui")
+        fake = SimpleNamespace(settings=gui_config.Settings())
+        first = gui_app.ChiroToolApp._guess_initiales(fake)
+        monkeypatch.setenv("USERNAME", "zorro")
+        again = gui_app.ChiroToolApp._guess_initiales(fake)
+        assert calls == []                              # aucun appel au portail
+        assert first == again == "KE"
+        assert gui_config.load_settings().validation_initiales == "KE"
+        # Nouveau lancement : les préférences relues gardent les mêmes initiales.
+        fresh = SimpleNamespace(settings=gui_config.load_settings())
+        assert gui_app.ChiroToolApp._guess_initiales(fresh) == "KE"
+
+    def test_initiales_deja_choisies_gardees(self, monkeypatch):
+        import gui_app
+        import gui_config
+        monkeypatch.setenv("USERNAME", "zorro")
+        s = gui_config.Settings()
+        s.validation_initiales = "KG"
+        assert gui_app.ChiroToolApp._guess_initiales(
+            SimpleNamespace(settings=s)) == "KG"
+
+
+# ---------------------------------------------------------------------------
+# Vue de validation : objet factice
+# ---------------------------------------------------------------------------
+
+CI_VAL = {"nom du fichier": 0, "temps_debut": 1, "temps_fin": 2,
+          "frequence_mediane": 3, "tadarida_taxon": 4,
+          "tadarida_probabilite": 5, "observateur_taxon": 7,
+          "observateur_probabilite": 8}
+
+
+def _validation_fake(**attrs):
+    from gui_validation import ValidationView
+    base = dict(
+        rows=[], col_idx=dict(CI_VAL), row_keys={}, sync_state={},
+        filtered_indexes=[],
+        mappable=False, _participation_id=None, _pushing=False,
+        _sidecar_entries=[], _taxon_index={},
+        header_info=_Recorder(), stats_lbl=_Recorder(), send_btn=_Recorder(),
+        tree=SimpleNamespace(selection=lambda: (), exists=lambda iid: False),
+        bell=lambda: None,
+    )
+    base.update(attrs)
+    return _Fake(ValidationView, **base)
+
+
+# ---------------------------------------------------------------------------
+# 14 : état d'envoi recalculé au chargement
+# ---------------------------------------------------------------------------
+
+class TestSyncStateReload:
+    def test_ligne_modifiee_dans_excel_apres_envoi(self, tmp_path):
+        import openpyxl
+        from vigiechiro_api import save_observation_sidecar
+        xlsx = tmp_path / "participation-abc-observations_KG.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(OBS_HEADERS)
+        ws.append(_obs_row("f.wav", "Pippip", 0.9, "Nyclei", "SUR"))
+        ws.append(_obs_row("g.wav", "Pippip", 0.9, "Pippip", "SUR"))
+        wb.save(xlsx)
+        entries = [
+            {"donnee_id": "d1", "obs_index": 0, "nom_fichier": "f.wav",
+             "temps_debut": 1.0, "temps_fin": 2.0, "tadarida_taxon": "Pippip"},
+            {"donnee_id": "d2", "obs_index": 0, "nom_fichier": "g.wav",
+             "temps_debut": 1.0, "temps_fin": 2.0, "tadarida_taxon": "Pippip"},
+        ]
+        pushed = {"state": "synced", "pushed_taxon": "Pippip", "pushed_conf": "SUR"}
+        save_observation_sidecar(xlsx, entries, {"d1#0": dict(pushed),
+                                                 "d2#0": dict(pushed)})
+        fake = _validation_fake(
+            xlsx_path=xlsx, session_path=tmp_path, col_idx={},
+            _compute_wav_presence=lambda: None,
+            _on_filters_changed=lambda: None)
+        fake._load_xlsx()
+        assert fake.row_keys == {0: "d1#0", 1: "d2#0"}
+        assert fake.sync_state["d1#0"]["state"] == "modified"
+        assert fake.sync_state["d2#0"]["state"] == "synced"
+
+    def test_refresh_sync_states_pur(self):
+        from sync_state import refresh_sync_states
+        values = {0: ("Nyclei", "SUR"), 1: ("", ""), 2: ("Pippip", "SUR"),
+                  3: ("Pippip", "")}
+        sync = {
+            "a": {"state": "synced", "pushed_taxon": "Pippip", "pushed_conf": "SUR"},
+            "b": {"state": "synced", "pushed_taxon": "Pippip", "pushed_conf": "SUR"},
+            "c": {"state": "error", "error": "coupé"},
+            "orphan": {"state": "synced", "pushed_taxon": "X", "pushed_conf": "SUR"},
+        }
+        out = refresh_sync_states(sync, {0: "a", 1: "b", 2: "c", 3: "d"},
+                                  lambda i: values[i])
+        assert out["a"]["state"] == "modified"
+        assert out["b"]["state"] == "to_retract"
+        assert out["c"]["state"] == "error"          # échec gardé visible
+        assert "d" not in out                        # rien à envoyer
+        assert out["orphan"] == sync["orphan"]        # ligne absente : inchangé
+
+
+# ---------------------------------------------------------------------------
+# 15 : saisie pendant un envoi, arrêt sur réseau ou jeton
+# ---------------------------------------------------------------------------
+
+class TestPushInterruption:
+    def _rows(self):
+        return [_obs_row(f"f{i}.wav", "Pippip", 0.9, "Pippip", "SUR")
+                for i in range(3)]
+
+    def _run_worker(self, monkeypatch, exc):
+        import gui_validation
+        pushes = []
+
+        class FakeClient:
+            def __init__(self, token, **kw):
+                pass
+
+            def resolve_taxon_id(self, code):
+                return "a" * 24
+
+            def push_observation(self, did, idx, tid, conf, *, no_bilan=True):
+                pushes.append((did, idx, no_bilan))
+                if len(pushes) == 2:
+                    raise exc
+                return {}
+        monkeypatch.setattr(gui_validation, "VigieChiroClient", FakeClient)
+        afters = []
+        fake = _validation_fake(
+            rows=self._rows(),
+            row_keys={0: "d0#0", 1: "d1#0", 2: "d2#0"},
+            after=lambda ms, fn, *args: afters.append((fn, args)))
+        fake._push_worker("T" * 32, [0, 1, 2])
+        return pushes, afters
+
+    @pytest.mark.parametrize("kind", ["network", "token"])
+    def test_arret_du_lot(self, monkeypatch, kind):
+        from vigiechiro_api import NetworkError, TokenExpiredError
+        exc = (NetworkError("connexion refusée") if kind == "network"
+               else TokenExpiredError("HTTP 401"))
+        pushes, afters = self._run_worker(monkeypatch, exc)
+        assert [p[0] for p in pushes] == ["d0", "d1"]     # f2 jamais tentée
+        assert all(p[2] for p in pushes)                  # bilan non relancé
+        assert len(afters) == 1
+        _fn, args = afters[0]
+        results, fatal, bilan_err = args[0], args[1], args[2]
+        stopped = args[5]
+        assert fatal is None and bilan_err is None
+        assert set(results) == {0} and results[0][0] == "synced"
+        word = "réseau" if kind == "network" else "jeton"
+        assert word in stopped.lower()
+
+    def test_recapitulatif_interrompu(self, monkeypatch):
+        import gui_validation
+        shown = []
+        monkeypatch.setattr(gui_validation.messagebox, "showwarning",
+                            lambda title, msg, **k: shown.append(msg))
+        monkeypatch.setattr(gui_validation.messagebox, "showinfo",
+                            lambda title, msg, **k: shown.append(msg))
+        fake = _validation_fake(
+            rows=self._rows(), row_keys={0: "d0#0", 1: "d1#0", 2: "d2#0"},
+            _save=lambda silent=False: None,
+            _update_registry_rollup=lambda: None,
+            _update_row_dot=lambda idx: None)
+        results = {0: ("synced", "", "Pippip", "SUR")}
+        fake._on_push_done(results, None, None, None, None,
+                           "Envoi arrêté : réseau indisponible.")
+        assert fake._pushing is False
+        assert len(shown) == 1
+        assert "réseau indisponible" in shown[0]
+        assert "1 identification(s) envoyée(s)" in shown[0]
+        assert fake.sync_state["d0#0"]["state"] == "synced"
+        assert "d1#0" not in fake.sync_state          # pas d'erreur inventée
+
+    @pytest.mark.parametrize("action", [
+        "_quick_validate", "_apply_edit_and_next", "_clear_validation"])
+    def test_saisie_refusee_pendant_envoi(self, action):
+        moved = []
+        rows = [_obs_row("f.wav", "Pippip", 0.9)]
+        fake = _validation_fake(
+            rows=rows, _pushing=True,
+            tree=SimpleNamespace(selection=lambda: ("0",),
+                                 exists=lambda iid: False),
+            edit_taxon_var=_var("Nyclei"), edit_conf_var=_var("SUR"),
+            _move_to_next_after_selection=lambda: moved.append(1),
+            _refresh_stats=lambda: None)
+        method = getattr(fake, action)
+        if action == "_quick_validate":
+            method("SUR")
+        else:
+            method()
+        assert moved == []                              # la sélection ne bouge pas
+        assert rows[0][7] == "" and rows[0][8] == ""    # rien d'écrit
+        assert any("envoi" in t.lower() for t in fake.header_info.texts())
+
+    def test_fermeture_refusee_pendant_envoi(self, monkeypatch):
+        """G5 : fermer pendant l'envoi perdait l'état « envoyé »."""
+        import gui_validation
+        shown, destroyed = [], []
+        monkeypatch.setattr(gui_validation.messagebox, "showinfo",
+                            lambda title, msg, **k: shown.append(msg))
+        fake = _validation_fake(_pushing=True, _dirty=False,
+                                destroy=lambda: destroyed.append(1))
+        fake._on_close()
+        assert destroyed == []
+        assert len(shown) == 1 and "attendez la fin" in shown[0]
+        fake._pushing = False
+        fake._on_close()
+        assert destroyed == [1]
+
+
+# ---------------------------------------------------------------------------
+# 16 : casse canonique du code saisi
+# ---------------------------------------------------------------------------
+
+class TestCanonicalCode:
+    def test_code_saisi_en_minuscules(self):
+        from taxon_index import load_taxon_index
+        applied = []
+        fake = _validation_fake(
+            rows=[_obs_row("f.wav", "Pippip", 0.9)],
+            tree=SimpleNamespace(selection=lambda: ("0",),
+                                 exists=lambda iid: False),
+            edit_taxon_var=_var(" pippip "), edit_conf_var=_var("sur"),
+            _taxon_index=load_taxon_index(),
+            _apply_to_row=lambda idx, t, c: applied.append((idx, t, c)),
+            _refresh_stats=lambda: None)
+        fake._apply_edit()
+        assert applied == [(0, "Pippip", "SUR")]
+
+    def test_code_inconnu_garde_tel_quel(self):
+        from taxon_index import load_taxon_index
+        applied = []
+        fake = _validation_fake(
+            rows=[_obs_row("f.wav", "Pippip", 0.9)],
+            tree=SimpleNamespace(selection=lambda: ("0",),
+                                 exists=lambda iid: False),
+            edit_taxon_var=_var("Zzzzzz"), edit_conf_var=_var("SUR"),
+            _taxon_index=load_taxon_index(),
+            _apply_to_row=lambda idx, t, c: applied.append((idx, t, c)),
+            _refresh_stats=lambda: None)
+        fake._apply_edit()
+        assert applied == [(0, "Zzzzzz", "SUR")]
+
+
+# ---------------------------------------------------------------------------
+# 17 : taxon sans confiance signalé
+# ---------------------------------------------------------------------------
+
+class TestMissingConfidence:
+    ROWS = [
+        _obs_row("a.wav", "Pippip", 0.9, "Pippip", "SUR"),
+        _obs_row("b.wav", "Pippip", 0.9, "Pippip", ""),
+        _obs_row("c.wav", "Nyclei", 0.9, "Nyclei", None),
+        _obs_row("d.wav", "Nyclei", 0.9),
+    ]
+
+    def test_comptage(self):
+        from gui_validation import count_without_confidence
+        assert count_without_confidence(self.ROWS, CI_VAL) == 2
+        assert count_without_confidence(self.ROWS, CI_VAL, [0, 1]) == 1
+
+    def test_message_envoyer_tout(self, monkeypatch):
+        import gui_validation
+        asked = []
+        monkeypatch.setattr(gui_validation, "load_token", lambda: "T" * 32)
+        monkeypatch.setattr(gui_validation.messagebox, "askyesno",
+                            lambda title, msg, **k: asked.append(msg) or False)
+        fake = _validation_fake(rows=[list(r) for r in self.ROWS],
+                                mappable=True, row_keys={0: "d#0"})
+        fake._on_send_click()
+        assert len(asked) == 1
+        assert "2 ligne(s)" in asked[0] and "sans confiance" in asked[0]
+
+    def test_message_rien_a_envoyer(self, monkeypatch):
+        import gui_validation
+        shown = []
+        monkeypatch.setattr(gui_validation, "load_token", lambda: "T" * 32)
+        monkeypatch.setattr(gui_validation.messagebox, "showinfo",
+                            lambda title, msg, **k: shown.append(msg))
+        rows = [list(r) for r in self.ROWS[1:]]
+        fake = _validation_fake(rows=rows, mappable=True, row_keys={0: "d#0"})
+        fake._on_send_click()
+        assert len(shown) == 1 and "2 ligne(s)" in shown[0]
+
+    def test_pied_de_page(self):
+        fake = _validation_fake(rows=[list(r) for r in self.ROWS],
+                                filtered_indexes=[0, 1, 2, 3],
+                                _update_send_button=lambda: None)
+        fake._refresh_stats()
+        assert "2 sans confiance" in fake.stats_lbl.texts()[-1]
+
+
+# ---------------------------------------------------------------------------
 # 46 : BOM, virgule décimale, export CSV pour un Excel français
 # ---------------------------------------------------------------------------
 

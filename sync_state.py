@@ -79,6 +79,33 @@ def next_sync_state(local_taxon, local_conf, record) -> str | None:
     return SYNC_MODIFIED
 
 
+def refresh_sync_states(sync_state, row_keys, taxon_conf_of) -> dict:
+    """État de synchro recalculé pour chaque ligne mappée, au chargement.
+
+    Le sidecar garde l'état du dernier envoi ; la ligne a pu changer depuis
+    (tableur modifié dans Excel) : on la compare à ``pushed_*``.
+    ``taxon_conf_of(idx)`` rend ``(taxon, confiance)`` de la ligne ``idx``.
+    Un échec d'envoi (``error``) reste visible tant que la ligne est encore
+    à envoyer. Les clés sans ligne correspondante sont gardées telles quelles.
+    Retourne un nouveau dict. Fonction PURE.
+    """
+    out = {k: dict(v) for k, v in (sync_state or {}).items()
+           if isinstance(v, dict)}
+    for idx, key in (row_keys or {}).items():
+        taxon, conf = taxon_conf_of(idx)
+        rec = out.get(key)
+        new = next_sync_state(taxon, conf, rec)
+        if new is None:
+            out.pop(key, None)
+            continue
+        rec = dict(rec or {})
+        if not (rec.get("state") == SYNC_ERROR
+                and new in (SYNC_PENDING, SYNC_MODIFIED)):
+            rec["state"] = new
+        out[key] = rec
+    return out
+
+
 def _num(v):
     try:
         return round(float(v), 4)
@@ -86,23 +113,31 @@ def _num(v):
         return None
 
 
-def _match_key(nom, temps_debut, temps_fin=None):
+def _match_key(nom, temps_debut, temps_fin=None, *tadarida_taxon):
     """Clé d'appariement ligne↔entrée sidecar, tolérante aux types.
 
     Inclut ``temps_fin`` en plus de ``temps_debut`` : deux contacts d'un même WAV
     peuvent partager le même ``temps_debut`` (ou l'avoir absent) mais diffèrent
     sur leur ``temps_fin`` → les garde individuellement appariables.
+    Avec ``tadarida_taxon`` (sidecar récent), le code Tadarida s'ajoute à la
+    clé : deux taxons d'un même son restent appariables (insensible à la casse).
     """
     nom_s = str(nom or "").strip().lower()
     if nom_s.endswith(".wav"):
         nom_s = nom_s[:-4]
-    return (nom_s, _num(temps_debut), _num(temps_fin))
+    key = (nom_s, _num(temps_debut), _num(temps_fin))
+    if tadarida_taxon:
+        tad = tadarida_taxon[0]
+        key += ("" if tad is None else str(tad).strip().lower(),)
+    return key
 
 
 def build_row_key_map(rows, col_idx, entries):
     """Associe chaque ligne (par son index) à sa clé serveur
     ``"<donnee_id>#<obs_index>"`` via ``(nom_fichier, temps_debut, temps_fin)`` —
-    jamais par numéro de ligne (robuste aux lignes vides/trous).
+    jamais par numéro de ligne (robuste aux lignes vides/trous). Si toutes les
+    entrées portent ``tadarida_taxon`` (sidecar récent) et que le tableur a
+    cette colonne, le code Tadarida s'ajoute à la clé ; sinon, ancienne clé.
 
     **Sécurité anti-corruption** : si deux observations distinctes partagent la
     même clé (collision → index serveur ambigu), on les EXCLUT du mapping (elles
@@ -115,18 +150,24 @@ def build_row_key_map(rows, col_idx, entries):
     fi = ci.get("nom du fichier")
     ti = ci.get("temps_debut")
     tf = ci.get("temps_fin")
+    tt = ci.get("tadarida_taxon")
     if fi is None or ti is None or not entries:
         return {}, len(rows)
+    usable = [e for e in entries
+              if e.get("donnee_id") is not None and e.get("obs_index") is not None]
+    # Ancien sidecar (sans le code Tadarida) : repli sur l'ancienne clé.
+    with_taxon = (tt is not None and bool(usable)
+                  and all("tadarida_taxon" in e for e in usable))
 
     # 1re passe : construire le lookup ET compter les collisions de clé.
     lookup: dict = {}
     counts: dict = {}
-    for e in entries:
+    for e in usable:
         did = e.get("donnee_id")
         oidx = e.get("obs_index")
-        if did is None or oidx is None:
-            continue
-        k = _match_key(e.get("nom_fichier"), e.get("temps_debut"), e.get("temps_fin"))
+        extra = (e.get("tadarida_taxon"),) if with_taxon else ()
+        k = _match_key(e.get("nom_fichier"), e.get("temps_debut"),
+                       e.get("temps_fin"), *extra)
         counts[k] = counts.get(k, 0) + 1
         lookup[k] = f"{did}#{oidx}"
     # Retirer toute clé ambiguë (≥2 observations) : mieux vaut « non mappé » que
@@ -141,7 +182,8 @@ def build_row_key_map(rows, col_idx, entries):
         nom = r[fi] if fi < len(r) else None
         td = r[ti] if ti < len(r) else None
         tfin = r[tf] if (tf is not None and tf < len(r)) else None
-        key = lookup.get(_match_key(nom, td, tfin))
+        extra = ((r[tt] if tt < len(r) else None),) if with_taxon else ()
+        key = lookup.get(_match_key(nom, td, tfin, *extra))
         if key is None:
             n_unmapped += 1
         else:

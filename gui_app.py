@@ -3254,34 +3254,37 @@ class ChiroToolApp(ctk.CTk):
         ).pack(side="right")
 
     def _guess_initiales(self) -> str:
-        """Essaie de déduire les initiales de l'utilisateur (2-3 lettres majuscules)."""
-        # Depuis l'API si token → pseudo
-        try:
-            token = load_token()
-            if token:
-                from vigiechiro_api import VigieChiroClient
-                client = VigieChiroClient(token)
-                me = client.me()
-                pseudo = me.get("pseudo") or ""
-                parts = [p for p in pseudo.split() if p]
-                if len(parts) >= 2:
-                    return (parts[0][0] + parts[-1][0]).upper()
-                if parts:
-                    return parts[0][:2].upper()
-        except Exception:
-            pass
-        # Fallback : nom d'utilisateur Windows
+        """Initiales des copies de validation (2 lettres majuscules).
+
+        Devinées une seule fois puis gardées dans les préférences : avant,
+        elles venaient du pseudo du portail si le jeton était valide, sinon
+        du nom Windows, et changeaient selon le réseau (copies ``_KG`` et
+        ``_KE`` de la même nuit). Aucun appel réseau ici : cette méthode
+        tourne sur le fil de l'interface.
+        """
+        settings = self.settings
+        saved = (getattr(settings, "validation_initiales", None) or "").strip()
+        if saved:
+            return saved
+        ini = ""
+        # Nom d'utilisateur Windows
         try:
             u = os.environ.get("USERNAME") or os.environ.get("USER") or ""
             if u:
-                return u[:2].upper()
+                ini = u[:2].upper()
         except Exception:
-            pass
+            ini = ""
         # Dernier recours : initiales neutres. Surtout PAS des initiales
         # codées en dur d'une personne : en diffusion publique, cela
         # attribuerait les validations d'un autre observateur à quelqu'un
         # d'autre (le suffixe se retrouve dans le nom du xlsx validé).
-        return "XX"
+        ini = ini or "XX"
+        settings.validation_initiales = ini
+        try:
+            save_settings(settings)
+        except Exception:
+            pass
+        return ini
 
     def _view_on_map(self, s: SessionState):
         """Bascule sur l'onglet Carte et centre sur la session (FOCUS, SPEC §2)."""

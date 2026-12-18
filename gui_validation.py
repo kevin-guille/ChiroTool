@@ -43,13 +43,17 @@ from manifest import Manifest
 from gui_autocomplete import AutocompleteEntry
 from gui_tooltip import TreeCellTooltip
 from sync_state import (
-    build_row_key_map, is_sendable, next_sync_state, sync_label,
+    build_row_key_map, is_sendable, next_sync_state, refresh_sync_states,
+    sync_label,
     SYNC_ERROR, SYNC_MODIFIED, SYNC_PENDING, SYNC_SYNCED, SYNC_TO_RETRACT,
 )
-from taxon_index import genus_code_for, is_known, load_taxon_index, suggest
+from taxon_index import (
+    canonical_code, genus_code_for, is_known, load_taxon_index, suggest,
+)
 from taxons import classify_taxon
 from vigiechiro_api import (
-    ApiError, VigieChiroClient, entries_from_donnees,
+    ApiError, NetworkError, TokenExpiredError, VigieChiroClient,
+    entries_from_donnees,
     load_observation_sidecar, observations_base_stem,
     observations_validation_stem, pick_observations_xlsx,
     save_observation_sidecar, stacked_observation_copies,
@@ -293,6 +297,29 @@ def count_observer_progress(headers: list, rows: list) -> dict:
         if i_obs is not None and i_obs < len(r) and r[i_obs] not in (None, ""):
             n_val += 1
     return {"n_validated": n_val, "n_total": n_total}
+
+
+def count_without_confidence(rows: list, col_idx: dict,
+                             indexes=None) -> int:
+    """Lignes avec un taxon observateur mais sans confiance. PURE.
+
+    Elles comptent comme validées mais ne partent jamais au portail (il exige
+    les deux champs). ``indexes`` : lignes à considérer (None : toutes).
+    """
+    ti = col_idx.get("observateur_taxon")
+    pi = col_idx.get("observateur_probabilite")
+    if ti is None:
+        return 0
+    n = 0
+    for i in (range(len(rows)) if indexes is None else indexes):
+        if i < 0 or i >= len(rows):
+            continue
+        r = rows[i]
+        taxon = r[ti] if ti < len(r) else None
+        conf = r[pi] if (pi is not None and pi < len(r)) else None
+        if str(taxon or "").strip() and not str(conf or "").strip():
+            n += 1
+    return n
 
 
 class ValidationView(ctk.CTkToplevel):
@@ -807,10 +834,13 @@ class ValidationView(ctk.CTkToplevel):
         # l'envoi sera désactivé proprement.
         side = load_observation_sidecar(self.xlsx_path)
         self._sidecar_entries = side.get("entries", [])
-        self.sync_state = dict(side.get("sync", {}))
         self.row_keys, n_unmapped = build_row_key_map(
             self.rows, self.col_idx, self._sidecar_entries)
         self.mappable = bool(self.row_keys)
+        # L'état persisté date du dernier envoi : une ligne modifiée depuis
+        # (dans Excel) doit apparaître « modifiée », pas « envoyée ».
+        self.sync_state = refresh_sync_states(
+            dict(side.get("sync", {})), self.row_keys, self._row_taxon_conf)
 
         # participation_id (manifest) : permet de reconstruire le mapping serveur
         # si le sidecar est absent (xlsx téléchargé avant cette version).
@@ -1065,6 +1095,9 @@ class ValidationView(ctk.CTkToplevel):
             sendable = [i for i in range(total) if self._is_sendable(i)]
             n_synced = sum(1 for i in sendable if self._row_state(i) == SYNC_SYNCED)
             sync_txt = f"  ·  ⬆ {n_synced}/{len(sendable)} identifications envoyées"
+        n_noconf = count_without_confidence(self.rows, ci)
+        if n_noconf:
+            sync_txt += f"  ·  ⚠ {n_noconf} sans confiance (non envoyables)"
         self.stats_lbl.configure(text=(
             f"{len(self.filtered_indexes)}/{total} affichés  ·  "
             f"{validated} validés ({pct:.1f}%)  ·  "
@@ -1116,6 +1149,19 @@ class ValidationView(ctk.CTkToplevel):
         except Exception:
             pass
 
+    def _refuse_while_pushing(self) -> bool:
+        """Pendant un envoi, la saisie est refusée avec un message visible
+        (la sélection ne bouge pas, rien n'est perdu en silence)."""
+        if not self._pushing:
+            return False
+        try:
+            self.header_info.configure(
+                text="Envoi en cours : saisie bloquée jusqu'à la fin de l'envoi.")
+            self.bell()
+        except Exception:
+            pass
+        return True
+
     def _apply_to_row(self, idx: int, taxon: str, conf: str):
         """Applique (taxon observateur, confiance) à une ligne + MAJ visuelle."""
         if self._pushing:
@@ -1147,16 +1193,23 @@ class ValidationView(ctk.CTkToplevel):
         self._refresh_sync_state(idx)
 
     def _apply_edit_and_next(self):
+        if self._refuse_while_pushing():
+            return
         self._apply_edit()
         self._move_to_next_after_selection()
 
     def _apply_edit(self):
         """Applique le taxon + la confiance saisis à TOUTES les lignes
         sélectionnées (mono ou multi-sélection)."""
+        if self._refuse_while_pushing():
+            return
         sel = self.tree.selection()
         if not sel:
             return
         new_taxon = self.edit_taxon_var.get().strip()
+        # Casse du référentiel (« pippip » devient « Pippip ») : sinon la
+        # Synthèse compte deux espèces. Code inconnu : gardé tel que saisi.
+        new_taxon = canonical_code(new_taxon, self._taxon_index) or new_taxon
         new_conf = self.edit_conf_var.get().strip().upper()
         for iid in sel:
             self._apply_to_row(int(iid), new_taxon, new_conf)
@@ -1180,6 +1233,8 @@ class ValidationView(ctk.CTkToplevel):
         """Remplace, pour les lignes sélectionnées, l'espèce par son code « genre »
         (Pleaur/Pleaus → Plesp « Oreillard sp. ») quand il existe côté serveur —
         cas des sons incertains entre deux espèces d'un genre. Confiance conservée."""
+        if self._refuse_while_pushing():
+            return
         sel = self.tree.selection()
         if not sel:
             # Aucune ligne sélectionnée : si un taxon est saisi, propose son genre
@@ -1222,6 +1277,8 @@ class ValidationView(ctk.CTkToplevel):
     def _quick_validate(self, confidence: str):
         """Valide les lignes sélectionnées : chacune reçoit SON taxon Tadarida
         avec la confiance donnée (O/P/S). Mono ou multi-sélection."""
+        if self._refuse_while_pushing():
+            return
         sel = self.tree.selection()
         if not sel:
             return
@@ -1235,6 +1292,8 @@ class ValidationView(ctk.CTkToplevel):
 
     def _clear_validation(self):
         """Efface la validation observateur des lignes sélectionnées."""
+        if self._refuse_while_pushing():
+            return
         sel = self.tree.selection()
         if not sel:
             return
@@ -1379,10 +1438,19 @@ class ValidationView(ctk.CTkToplevel):
                 "Renseignez-le dans ⚙ Préférences → API Vigie-Chiro.")
             return
         targets = self._rows_to_push()
+        sel = [int(i) for i in self.tree.selection()]
+        n_noconf = count_without_confidence(
+            self.rows, self.col_idx, sel if sel else None)
+        noconf_txt = ""
+        if n_noconf:
+            noconf_txt = (f"\n\n{n_noconf} ligne(s) ont un taxon sans confiance : "
+                          "elles ne partiront pas. Choisissez Possible, "
+                          "Probable ou Sûr pour les envoyer.")
         if not targets:
             messagebox.showinfo(
                 "Rien à envoyer",
-                "Aucune identification envoyable (taxon + confiance) en attente.")
+                "Aucune identification envoyable (taxon + confiance) en attente."
+                + noconf_txt)
             return
         n_retract = sum(1 for i in range(len(self.rows))
                         if self._row_state(i) == SYNC_TO_RETRACT)
@@ -1391,6 +1459,7 @@ class ValidationView(ctk.CTkToplevel):
             msg += (f"\n\nNote : {n_retract} identification(s) effacée(s) localement "
                     "resteront sur le serveur (une donnée ne peut pas être "
                     "supprimée côté observateur).")
+        msg += noconf_txt
         if not messagebox.askyesno("Envoyer les identifications", msg):
             return
         self._pushing = True
@@ -1424,7 +1493,8 @@ class ValidationView(ctk.CTkToplevel):
                 self.after(0, self._on_push_done, results,
                            f"Association au serveur impossible : {e}")
                 return
-        for idx in targets:
+        stopped = None
+        for pos, idx in enumerate(targets):
             key = keymap.get(idx)
             if key is None:
                 results[idx] = (SYNC_ERROR, "contact introuvable côté serveur",
@@ -1439,20 +1509,37 @@ class ValidationView(ctk.CTkToplevel):
                 # valeur RÉELLEMENT postée (pas la ligne courante qui a pu bouger)
                 results[idx] = (SYNC_SYNCED, "", taxon, conf)
                 last_ok = (donnee_id, int(obs_index), taxon_id, conf)
+            except TokenExpiredError as e:
+                # Jeton mort : toutes les lignes suivantes échoueraient.
+                stopped = (f"Envoi arrêté : jeton Vigie-Chiro expiré ({e}). "
+                           "Renouvelez-le dans les préférences.")
+            except NetworkError as e:
+                # Réseau coupé : chaque ligne referait tout le cycle de relances.
+                stopped = (f"Envoi arrêté : réseau indisponible ({e}). "
+                           "Réessayez quand la connexion est revenue.")
             except Exception as e:
                 results[idx] = (SYNC_ERROR, str(e), None, None)
+            if stopped:
+                n_left = len(targets) - pos
+                stopped += f"\n{n_left} identification(s) non envoyée(s)."
+                break
         bilan_err = None
-        if last_ok is not None:
+        # Lot arrêté : pas de bilan (il échouerait de la même façon).
+        if last_ok is not None and not stopped:
             try:
                 d_id, o_idx, t_id, cf = last_ok
                 client.push_observation(d_id, o_idx, t_id, cf, no_bilan=False)
             except Exception as e:
                 bilan_err = str(e)
-        self.after(0, self._on_push_done, results, None, bilan_err, new_keys, new_entries)
+        self.after(0, self._on_push_done, results, None, bilan_err, new_keys,
+                   new_entries, stopped)
 
     def _on_push_done(self, results, fatal=None, bilan_err=None,
-                      new_keys=None, new_entries=None):
-        """Thread UI : applique les résultats, MAJ pastilles + compteur, persiste."""
+                      new_keys=None, new_entries=None, stopped=None):
+        """Thread UI : applique les résultats, MAJ pastilles + compteur, persiste.
+
+        ``stopped`` : texte de l'arrêt du lot (jeton expiré, réseau coupé) ;
+        les lignes non tentées gardent leur état."""
         self._pushing = False
         if fatal:
             messagebox.showerror("Envoi échoué", fatal, parent=self)
@@ -1497,8 +1584,10 @@ class ValidationView(ctk.CTkToplevel):
             recap += f", {n_err} en échec (pastilles rouges)"
         if bilan_err:
             recap += f"\n\nBilan non relancé : {bilan_err}"
-        (messagebox.showwarning if (n_err or bilan_err) else messagebox.showinfo)(
-            "Envoi terminé", recap)
+        if stopped:
+            recap += f"\n\n{stopped}"
+        (messagebox.showwarning if (n_err or bilan_err or stopped)
+         else messagebox.showinfo)("Envoi terminé", recap)
 
     def _update_registry_rollup(self):
         """Best-effort : reporte X/Y (envoyées / envoyables) dans le registre
@@ -1606,6 +1695,15 @@ class ValidationView(ctk.CTkToplevel):
             self.header_info.configure(text=f"✓ enregistré : {out_path.name}")
 
     def _on_close(self):
+        if self._pushing:
+            # Le résultat de l'envoi s'applique à cette fenêtre : la fermer
+            # perdrait l'état « envoyé » des lignes déjà parties.
+            messagebox.showinfo(
+                "Envoi en cours",
+                "Envoi en cours vers Vigie-Chiro : attendez la fin avant de "
+                "fermer cette fenêtre.",
+                parent=self)
+            return
         if self._dirty:
             ans = messagebox.askyesnocancel(
                 "Modifications non enregistrées",

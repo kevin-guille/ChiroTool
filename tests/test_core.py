@@ -3208,7 +3208,8 @@ class TestPushObservation:
         from vigiechiro_api import VigieChiroClient
         return VigieChiroClient("A" * 32)
 
-    def test_payload_and_params(self):
+    @pytest.mark.parametrize("conf", ["POSSIBLE", "PROBABLE", "SUR"])
+    def test_payload_and_params(self, conf):
         c = self._client()
         captured = {}
 
@@ -3217,10 +3218,10 @@ class TestPushObservation:
             return {"ok": True}
         c._request = fake_request
         oid = "a" * 24
-        c.push_observation("d1", 2, oid, "SUR")
+        c.push_observation("d1", 2, oid, conf)
         assert captured["method"] == "PATCH"
         assert captured["path"] == "/donnees/d1/observations/2"
-        assert captured["json"] == {"observateur_taxon": oid, "observateur_probabilite": "SUR"}
+        assert captured["json"] == {"observateur_taxon": oid, "observateur_probabilite": conf}
         assert "validateur_taxon" not in captured["json"]       # jamais de validateur_*
         assert "validateur_probabilite" not in captured["json"]
         assert captured["params"] == {"no_bilan": "true"}
@@ -3504,7 +3505,8 @@ class TestEntriesFromDonnees:
         e = entries_from_donnees(donnees)
         assert len(e) == 2
         assert e[0] == {"donnee_id": "d1", "obs_index": 0, "obs_id": "o0",
-                        "nom_fichier": "f1.wav", "temps_debut": 1.0, "temps_fin": 2.0}
+                        "nom_fichier": "f1.wav", "temps_debut": 1.0, "temps_fin": 2.0,
+                        "tadarida_taxon": None}
         assert e[1]["obs_index"] == 1
 
     def test_entries_feed_row_key_map(self):

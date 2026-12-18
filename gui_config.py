@@ -119,6 +119,10 @@ class Settings:
     # Mode « compatible antivirus » : lisse le renommage (plus lent) pour éviter
     # que l'antivirus ne ferme l'app pendant la préparation. Défaut off.
     av_safe_mode: bool = False
+    # Initiales des copies de validation (``…-observations_<initiales>.xlsx``).
+    # Devinées une seule fois, sans réseau, puis gardées : elles ne changent
+    # plus selon que le jeton est valide ou non.
+    validation_initiales: str | None = None
 
 
 def _settings_file() -> Path:

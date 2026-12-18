@@ -533,9 +533,20 @@ def load_observation_sidecar(xlsx_path) -> dict:
     return {"entries": [], "sync": {}}
 
 
+def _taxon_short(tx: Any) -> str | None:
+    """Code court d'un taxon (objet ``{libelle_court, _id}`` ou chaîne)."""
+    if tx is None:
+        return None
+    if isinstance(tx, dict):
+        return tx.get("libelle_court") or tx.get("_id")
+    return str(tx)
+
+
 def entries_from_donnees(donnees) -> list[dict]:
     """Construit les « entries » de mapping (donnee_id, index natif 0-based,
-    nom_fichier, temps_debut, temps_fin) depuis une liste de « donnees » serveur.
+    nom_fichier, temps_debut, temps_fin, tadarida_taxon) depuis une liste de
+    « donnees » serveur. Le code Tadarida distingue deux taxons d'un même son
+    (même fichier, même début, même fin).
 
     Même forme que le bloc ``entries`` du sidecar → sert à **reconstruire le
     mapping** quand le sidecar est absent (xlsx téléchargé avant cette version),
@@ -553,6 +564,7 @@ def entries_from_donnees(donnees) -> list[dict]:
                 "nom_fichier": titre,
                 "temps_debut": obs.get("temps_debut"),
                 "temps_fin": obs.get("temps_fin"),
+                "tadarida_taxon": _taxon_short(obs.get("tadarida_taxon")),
             })
     return entries
 
@@ -1371,7 +1383,10 @@ class VigieChiroClient:
         # L'API est légèrement différente : pas d'accès aléatoire aux cellules
         # mais on ne fait que ws.append() ici → OK.
         wb = openpyxl.Workbook(write_only=True)
-        ws = wb.create_sheet(title=f"participation-{participation_id[:22]}")
+        # 31 caractères au plus (limite d'Excel, sinon il propose de
+        # « réparer » le classeur). Aucun lecteur ne cherche la feuille par
+        # son nom : tous lisent la feuille active.
+        ws = wb.create_sheet(title=f"participation-{participation_id[:17]}")
         headers = [
             "nom du fichier", "temps_debut", "temps_fin", "frequence_mediane",
             "tadarida_taxon", "tadarida_probabilite", "tadarida_taxon_autre",
@@ -1388,17 +1403,12 @@ class VigieChiroClient:
         # l'observation dans donnee['observations'] (l'ordre exact qu'attend le
         # PATCH /donnees/<id>/observations/<index>). Sans ça, impossible de
         # renvoyer plus tard l'identification validée au bon endroit. On ajoute
-        # nom_fichier + temps_debut pour un ré-appariement robuste des lignes.
+        # nom_fichier, temps_debut, temps_fin et le code Tadarida pour un
+        # ré-appariement robuste des lignes.
         entries: list[dict] = []
         row = 1  # ligne 1 = en-têtes ; les contacts commencent à la ligne 2
 
-        def _short(tx: Any) -> str | None:
-            """Extrait libelle_court d'un taxon (objet ou string)."""
-            if tx is None:
-                return None
-            if isinstance(tx, dict):
-                return tx.get("libelle_court") or tx.get("_id")
-            return str(tx)
+        _short = _taxon_short
 
         for donnee in self.iter_donnees(participation_id, on_progress=on_progress):
             n_files += 1
@@ -1419,6 +1429,7 @@ class VigieChiroClient:
                     "nom_fichier": titre,
                     "temps_debut": obs.get("temps_debut"),
                     "temps_fin": obs.get("temps_fin"),
+                    "tadarida_taxon": _short(obs.get("tadarida_taxon")),
                 })
                 # tadarida_taxon_autre → "Code1:0.03, Code2:0.02, ..."
                 autres_s = ""
