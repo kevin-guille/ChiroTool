@@ -2281,7 +2281,8 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--use-api", action="store_true", help="active les phases cloud")
-    ap.add_argument("--token", help="token API (sinon chargé depuis keyring)")
+    ap.add_argument("--token", help="token API (sinon chargé depuis keyring). "
+                    "Déconseillé : il reste dans l'historique du shell")
     ap.add_argument("--poll-interval", type=int, default=60)
     ap.add_argument("--verbose", "-v", action="store_true", help="log détaillé")
     ap.add_argument("--quiet", "-q", action="store_true", help="strict minimum (erreurs seules)")
@@ -2321,8 +2322,12 @@ def main() -> int:
         for m in msgs:
             print(f"  · {m}")
 
-    # Token
+    # Token. Passé en argument, il reste dans l'historique du shell et la
+    # liste des process : prompt_token avertit, comme save-token.
     token = args.token
+    if token:
+        from credentials import prompt_token
+        token = prompt_token(token)
     if args.use_api and not token:
         from credentials import load_token
         token = load_token()

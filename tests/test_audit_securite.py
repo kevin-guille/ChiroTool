@@ -200,3 +200,20 @@ class TestIdentifiantsDansLesUrl:
         c.push_observation(OID, 3, OID, "SUR")
         assert calls[0][1].endswith(f"/participations/{OID}")
         assert calls[1][1].endswith(f"/donnees/{OID}/observations/3")
+
+
+# ---------------------------------------------------------------------------
+# S7 : pipeline.py --token prévient que le jeton reste dans l'historique
+# ---------------------------------------------------------------------------
+
+def test_pipeline_token_en_argument_avertit_sans_l_afficher(
+        tmp_path, monkeypatch, capsys):
+    import pipeline
+    token = "Z" * 32
+    monkeypatch.setattr(pipeline, "resolve_meta", lambda s, a: (None, []))
+    monkeypatch.setattr(sys, "argv", ["pipeline.py", str(tmp_path),
+                                      "--token", token, "--quiet"])
+    with pytest.warns(UserWarning, match="historique shell"):
+        assert pipeline.main() == 2
+    captured = capsys.readouterr()
+    assert token not in captured.out + captured.err
