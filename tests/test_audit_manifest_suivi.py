@@ -246,3 +246,65 @@ class TestManifestIllisible:
         rep = diagnose_and_repair_session(sess, None, apply=True)
         assert any("illisible" in str(e) for e in rep["errors"])
         assert _manifest_bytes(sess) == BROKEN_JSON
+
+
+# ---------------------------------------------------------------------------
+# Constat 3 : renommage qui ne change que la casse
+# ---------------------------------------------------------------------------
+
+def _case_insensitive(d: Path) -> bool:
+    probe = d / "Casse_Sonde.tmp"
+    probe.write_bytes(b"")
+    try:
+        return (d / "casse_sonde.TMP").exists()
+    finally:
+        probe.unlink()
+
+
+class TestRenommageDeCasse:
+
+    def _run(self, tmp_path, src_name: str, meta):
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        if not _case_insensitive(sess):
+            pytest.skip("système de fichiers sensible à la casse")
+        _wav(sess / src_name)
+        res = rename_session(sess, meta, dry_run=False, rename_folder=False)
+        return sess, res
+
+    def test_extension_majuscule(self, tmp_path):
+        src = "Car212097-2025-Pass2-Z3-SMU03126_20250903_210000.WAV"
+        sess, res = self._run(tmp_path, src, _meta())
+        assert not res["errors"], res["errors"]
+        assert res["executed"] == 1
+        assert not res.get("quarantined")
+        assert not (sess / "_doublons_casse").exists()
+        assert os.listdir(sess).count(
+            "Car212097-2025-Pass2-Z3-SMU03126_20250903_210000.wav") == 1
+
+    def test_serie_dans_une_autre_casse(self, tmp_path):
+        src = "Car212097-2025-Pass2-Z3-smu03126_20250903_210000.wav"
+        sess, res = self._run(tmp_path, src, _meta(n_serie="SMU03126"))
+        assert not res["errors"], res["errors"]
+        assert res["executed"] == 1
+        assert not (sess / "_doublons_casse").exists()
+        names = [n for n in os.listdir(sess) if n.lower().endswith(".wav")]
+        assert names == ["Car212097-2025-Pass2-Z3-SMU03126_20250903_210000.wav"]
+
+    def test_vrai_doublon_toujours_en_quarantaine(self, tmp_path):
+        """La cicatrisation des doublons identiques reste en place."""
+        import shutil
+        from naming import compute_new_wav_name
+        from rename import rename_session
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        src = sess / "smu03126_20250903_210523.wav"
+        _wav(src)
+        canon = compute_new_wav_name(_meta(), src.name)
+        shutil.copy(src, sess / canon)
+        res = rename_session(sess, _meta(), dry_run=False,
+                             rename_folder=False)
+        assert not res["errors"]
+        assert res.get("quarantined") == 1
+        assert (sess / canon).is_file()

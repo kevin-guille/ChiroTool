@@ -215,6 +215,19 @@ def _identity_conflict(wav_paths, meta: SessionMeta) -> str | None:
     )
 
 
+def _same_file(src: Path, dst: Path) -> bool:
+    """Vrai si ``dst`` désigne le fichier ``src`` lui-même.
+
+    Sous Windows (NTFS insensible à la casse), ``dst.exists()`` est vrai
+    pour un renommage qui ne change que la casse (``.WAV`` en ``.wav``,
+    série saisie en minuscules) : ce n'est pas une cible déjà occupée.
+    """
+    try:
+        return os.path.samefile(src, dst)
+    except OSError:
+        return False
+
+
 def rename_session(
     session: Path,
     meta: SessionMeta,
@@ -392,7 +405,9 @@ def rename_session(
     healed_dupes: list[tuple[Path, Path]] = []
     kept_plan: list[tuple[Path, Path]] = []
     for src, dst in plan:
-        if not dst.exists():
+        if not dst.exists() or _same_file(src, dst):
+            # Même fichier sous une autre casse : renommage simple. Le mettre
+            # en quarantaine retirait l'unique copie de la nuit.
             kept_plan.append((src, dst))
             continue
         try:
@@ -446,7 +461,7 @@ def rename_session(
         for src, dst in plan:
             # Double-check : si dst a été créé entre le plan et l'exec
             # (par un autre process), ne pas écraser.
-            if dst.exists():
+            if dst.exists() and not _same_file(src, dst):
                 out["errors"].append(
                     f"cible apparue pendant l'exécution, skip : {dst.name}")
                 continue
