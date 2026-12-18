@@ -1,13 +1,13 @@
-# chirotool_fast — extension Rust de ChiroTool
+# chirotool_fast : extension Rust de ChiroTool
 
 Accélère les opérations IO-lourdes (TE×10 + split 5s) via une implémentation
 Rust parallélisée avec Rayon et memory-mapping des WAV.
 
-## Gains attendus — **le type de disque compte énormément**
+## Gains attendus : **le type de disque compte énormément**
 
 Les gains Rust ne se matérialisent que si **le CPU est le goulot**. Dans le
 cas de ChiroTool (copie de bytes WAV avec juste un header modifié), le CPU
-ne fait quasi rien — le disque est le vrai bottleneck.
+ne fait quasi rien : le disque est le vrai goulot.
 
 ### Sur **NVMe local** (M.2 PCIe 4.0, 3000+ MB/s)
 
@@ -24,7 +24,7 @@ Le parallélisme paie car le SSD supporte 16 flux simultanés.
 | Nuit test sur SSD externe | ~15 min | ~10-12 min | ~18 min (!) |
 
 Le contrôleur USB + le firmware du SSD externe n'aiment pas les 16 flux
-parallèles — le débit chute par thrashing. Python séquentiel fait parfois
+parallèles : le débit chute par saturation. Python séquentiel fait parfois
 mieux. **Le défaut est 4 threads** pour éviter ce piège.
 
 ### Sur **HDD mécanique**
@@ -141,7 +141,7 @@ rust_ext/
 ## Fallback automatique
 
 Si `chirotool_fast` n'est pas installé, `te10.py` utilise sa version Python pure.
-Aucune action requise — le moteur reste 100 % fonctionnel sans Rust.
+Aucune action requise : le moteur reste 100 % fonctionnel sans Rust.
 
 Pour forcer le fallback Python (benchmarks, debug) :
 
