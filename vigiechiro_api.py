@@ -918,12 +918,18 @@ class VigieChiroClient:
         )
 
     def ping(self) -> bool:
-        """Test rapide : True si token valide, False sinon (lève seulement sur erreur réseau)."""
+        """Test rapide : True si token valide, False sinon (lève seulement sur erreur réseau).
+
+        ``NetworkError`` remonte : hors réseau, l'interface dit « portail
+        injoignable », pas « jeton invalide ».
+        """
         try:
             self.me()
             return True
         except TokenExpiredError:
             return False
+        except NetworkError:
+            raise
         except ApiError:
             # Le token passe mais la route /moi n'existe pas → on teste /sites minimal
             try:
@@ -931,6 +937,8 @@ class VigieChiroClient:
                 return True
             except TokenExpiredError:
                 return False
+            except NetworkError:
+                raise
             except ApiError:
                 return False
 

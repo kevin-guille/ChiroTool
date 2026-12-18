@@ -29,7 +29,10 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from credentials import save_token, storage_backend
+from credentials import (
+    TOKEN_FORMAT_MESSAGE, clean_token, save_token, storage_backend,
+    token_format_ok,
+)
 from gui_config import Settings, save_settings
 from materiels import Materiel, load_materiels, save_materiels
 
@@ -157,7 +160,8 @@ class OnboardingWizard(ctk.CTkToplevel):
     def _on_next(self):
         # Pour chaque étape, on peut valider si nécessaire avant de passer
         if self.current_step == 0:
-            self._save_token_step()
+            if not self._save_token_step():
+                return
         elif self.current_step == 1:
             self._save_workspace_step()
         elif self.current_step == 2:
@@ -280,10 +284,15 @@ class OnboardingWizard(ctk.CTkToplevel):
         self.token_status_lbl.grid(row=3, column=0, sticky="ew", pady=(10, 0))
 
     def _on_test_token_step(self):
-        token = self.token_var.get().strip()
+        token = clean_token(self.token_var.get())
         if not token:
             self.token_status_lbl.configure(
                 text="Entre d'abord un token.",
+                text_color=("#cf222e", "#f85149"))
+            return
+        if not token_format_ok(token):
+            self.token_status_lbl.configure(
+                text=f"✗ {TOKEN_FORMAT_MESSAGE}",
                 text_color=("#cf222e", "#f85149"))
             return
         self.token_status_lbl.configure(text="Test en cours…",
@@ -291,7 +300,7 @@ class OnboardingWizard(ctk.CTkToplevel):
 
         def _worker():
             try:
-                from vigiechiro_api import VigieChiroClient
+                from vigiechiro_api import NetworkError, VigieChiroClient
                 client = VigieChiroClient(token)
                 if client.ping():
                     me = client.me()
@@ -303,6 +312,13 @@ class OnboardingWizard(ctk.CTkToplevel):
                     msg = "✗ token invalide ou expiré"
                     color = ("#cf222e", "#f85149")
                     self.token_validated = False
+            except NetworkError:
+                # Hors réseau, le jeton n'est pas en cause : il sera
+                # enregistré quand même avec « Suivant ».
+                msg = ("✗ portail injoignable (réseau) : vérifie la "
+                       "connexion, puis reteste")
+                color = ("#bf8700", "#d29922")
+                self.token_validated = False
             except Exception as e:
                 msg = f"✗ erreur : {e}"
                 color = ("#cf222e", "#f85149")
@@ -321,15 +337,25 @@ class OnboardingWizard(ctk.CTkToplevel):
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _save_token_step(self):
-        """Persiste le token si non vide (valide ou pas — l'utilisateur
-        peut vouloir forcer une valeur qui échouera au ping à cause du réseau)."""
-        token = self.token_var.get().strip()
-        if token:
-            try:
-                save_token(token)
-            except Exception:
-                pass
+    def _save_token_step(self) -> bool:
+        """Persiste le token si non vide (testé ou pas : le réseau peut
+        manquer). False si sa forme est refusée : l'étape reste affichée.
+
+        Guillemets et espaces du copier-coller sont retirés d'abord.
+        """
+        token = clean_token(self.token_var.get())
+        if not token:
+            return True
+        if not token_format_ok(token):
+            self.token_status_lbl.configure(
+                text=f"✗ {TOKEN_FORMAT_MESSAGE}",
+                text_color=("#cf222e", "#f85149"))
+            return False
+        try:
+            save_token(token)
+        except Exception:
+            pass
+        return True
 
     # =========================================================================
     # ÉTAPE 2 : Dossier de travail

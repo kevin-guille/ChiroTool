@@ -590,3 +590,172 @@ def test_metadonnees_refusees_pendant_un_traitement(tmp_path, monkeypatch):
     fake = SimpleNamespace(_refuse_if_this_night_is_running=lambda s: True)
     gui_app.ChiroToolApp._edit_meta(fake, gui_app.SessionState(
         path=tmp_path, name="nuit", campaign="c"))
+
+
+# ---------------------------------------------------------------------------
+# G7 : tester le jeton hors réseau, jeton collé
+# ---------------------------------------------------------------------------
+
+GOOD = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+
+
+class TestJeton:
+
+    def test_ping_laisse_remonter_le_reseau(self):
+        from vigiechiro_api import NetworkError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+
+        def boom(*a, **k):
+            raise NetworkError("GET /moi : connexion impossible")
+
+        c.me = boom
+        c._request = boom
+        with pytest.raises(NetworkError):
+            c.ping()
+
+    def test_ping_jeton_expire_reste_faux(self):
+        from vigiechiro_api import TokenExpiredError, VigieChiroClient
+        c = VigieChiroClient("A" * 32)
+
+        def dead(*a, **k):
+            raise TokenExpiredError("401")
+
+        c.me = dead
+        c._request = dead
+        assert c.ping() is False
+
+    def test_nettoyage_du_jeton(self):
+        import credentials
+        assert credentials.clean_token(f'  "{GOOD}"\n') == GOOD
+        assert credentials.clean_token(f"'{GOOD}'") == GOOD
+        assert credentials.clean_token(f"« {GOOD} »") == GOOD
+        assert credentials.clean_token(f"{GOOD[:16]} {GOOD[16:]}") == GOOD
+        assert credentials.token_format_ok(GOOD)
+        assert not credentials.token_format_ok("abc")
+        assert not credentials.token_format_ok(GOOD.lower())
+
+    def _thread_sync(self, monkeypatch, module):
+        class _T:
+            def __init__(self, target=None, daemon=None):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        monkeypatch.setattr(module.threading, "Thread", _T)
+
+    def _client_offline(self, monkeypatch):
+        from vigiechiro_api import NetworkError
+
+        class _Client:
+            def __init__(self, token, *a, **k):
+                pass
+
+            def ping(self):
+                raise NetworkError("GET /moi : connexion impossible")
+
+        monkeypatch.setattr("vigiechiro_api.VigieChiroClient", _Client)
+
+    def test_preferences_hors_reseau(self, monkeypatch):
+        import gui_preferences
+        self._thread_sync(monkeypatch, gui_preferences)
+        self._client_offline(monkeypatch)
+        status = []
+        fake = SimpleNamespace(
+            token_var=_Var(GOOD),
+            token_status_lbl=SimpleNamespace(
+                configure=lambda **k: status.append(k.get("text"))),
+            after=lambda ms, fn: fn(), winfo_exists=lambda: True)
+        gui_preferences.PreferencesDialog._on_test_token(fake)
+        assert "injoignable" in status[-1]
+        assert "invalide" not in status[-1]
+
+    def test_assistant_hors_reseau(self, monkeypatch):
+        import gui_onboarding
+        self._thread_sync(monkeypatch, gui_onboarding)
+        self._client_offline(monkeypatch)
+        status = []
+        fake = SimpleNamespace(
+            token_var=_Var(GOOD), token_validated=None,
+            token_status_lbl=SimpleNamespace(
+                configure=lambda **k: status.append(k.get("text"))),
+            after=lambda ms, fn: fn(), winfo_exists=lambda: True)
+        gui_onboarding.OnboardingWizard._on_test_token_step(fake)
+        assert "injoignable" in status[-1]
+
+    def _prefs(self, monkeypatch, token, rows=None):
+        import gui_preferences
+        saved = {"token": [], "settings": [], "materiels": []}
+        errors = []
+        monkeypatch.setattr(gui_preferences, "load_token", lambda: None)
+        monkeypatch.setattr(gui_preferences, "save_token",
+                            saved["token"].append)
+        monkeypatch.setattr(gui_preferences, "save_settings",
+                            saved["settings"].append)
+        monkeypatch.setattr(gui_preferences, "save_materiels",
+                            saved["materiels"].append)
+        monkeypatch.setattr(gui_preferences, "storage_backend",
+                            lambda: "keyring")
+        monkeypatch.setattr(gui_preferences.messagebox, "showerror",
+                            lambda title, msg, **k: errors.append(msg))
+        monkeypatch.setattr(gui_preferences.messagebox, "showwarning",
+                            lambda title, msg, **k: errors.append(msg))
+        destroyed = []
+        fake = SimpleNamespace(
+            token_var=_Var(token),
+            token_status_lbl=SimpleNamespace(configure=lambda **k: None),
+            settings=SimpleNamespace(),
+            theme_var=_Var("system"), remember_ws_var=_Var(True),
+            threshold_sliders={k: (_Var(0.5),) for k in
+                               ("chiros", "orthos", "micromam", "oiseaux")},
+            silent_var=_Var("keep"), unknown_var=_Var("keep"),
+            chirosurf_var=_Var(""), on_apply=None,
+            master=SimpleNamespace(after=lambda ms, fn: None),
+            destroy=lambda: destroyed.append(1),
+            _materiel_rows=rows or [], _materiels=[],
+        )
+        _bind_all(gui_preferences.PreferencesDialog, fake)
+        return fake, saved, errors, destroyed
+
+    def test_preferences_nettoient_le_jeton(self, monkeypatch):
+        import gui_preferences
+        fake, saved, errors, destroyed = self._prefs(
+            monkeypatch, f'  "{GOOD}"\n')
+        gui_preferences.PreferencesDialog._on_save(fake)
+        assert saved["token"] == [GOOD]
+        assert destroyed == [1]
+
+    def test_preferences_refusent_un_jeton_mal_forme(self, monkeypatch):
+        import gui_preferences
+        fake, saved, errors, destroyed = self._prefs(monkeypatch, "abc")
+        gui_preferences.PreferencesDialog._on_save(fake)
+        assert saved["token"] == [] and saved["settings"] == []
+        assert errors and "32" in errors[0]
+        assert destroyed == []
+
+    def test_assistant_refuse_un_jeton_mal_forme(self, monkeypatch):
+        import gui_onboarding
+        saved, rendered = [], []
+        monkeypatch.setattr(gui_onboarding, "save_token", saved.append)
+        status = []
+        fake = SimpleNamespace(
+            current_step=0, token_var=_Var("pas un jeton"),
+            token_status_lbl=SimpleNamespace(
+                configure=lambda **k: status.append(k.get("text"))),
+            _render_step=rendered.append)
+        _bind(gui_onboarding.OnboardingWizard, fake, "_save_token_step")
+        gui_onboarding.OnboardingWizard._on_next(fake)
+        assert saved == [] and rendered == []
+        assert status and "32" in status[-1]
+
+    def test_assistant_nettoie_le_jeton(self, monkeypatch):
+        import gui_onboarding
+        saved, rendered = [], []
+        monkeypatch.setattr(gui_onboarding, "save_token", saved.append)
+        fake = SimpleNamespace(
+            current_step=0, token_var=_Var(f'"{GOOD}" '),
+            token_status_lbl=SimpleNamespace(configure=lambda **k: None),
+            _render_step=rendered.append)
+        _bind(gui_onboarding.OnboardingWizard, fake, "_save_token_step")
+        gui_onboarding.OnboardingWizard._on_next(fake)
+        assert saved == [GOOD] and rendered == [1]

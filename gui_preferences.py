@@ -17,7 +17,10 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from credentials import delete_token, load_token, save_token, storage_backend
+from credentials import (
+    TOKEN_FORMAT_MESSAGE, clean_token, delete_token, load_token, save_token,
+    storage_backend, token_format_ok,
+)
 from gui_config import Settings, save_settings
 from materiels import (
     Materiel, load_materiels, next_free_id, save_materiels,
@@ -383,15 +386,20 @@ class PreferencesDialog(ctk.CTkToplevel):
                 pass
 
     def _on_test_token(self):
-        token = self.token_var.get().strip()
+        token = clean_token(self.token_var.get())
         if not token:
             messagebox.showwarning("Token absent", "Entre d'abord un token.")
+            return
+        if not token_format_ok(token):
+            self.token_status_lbl.configure(
+                text=f"✗ {TOKEN_FORMAT_MESSAGE}",
+                text_color=("#cf222e", "#f85149"))
             return
         self.token_status_lbl.configure(text="Test en cours…")
 
         def _worker():
             try:
-                from vigiechiro_api import VigieChiroClient
+                from vigiechiro_api import NetworkError, VigieChiroClient
                 client = VigieChiroClient(token)
                 if client.ping():
                     me = client.me()
@@ -401,6 +409,11 @@ class PreferencesDialog(ctk.CTkToplevel):
                 else:
                     msg = "✗ token invalide ou expiré"
                     color = ("#cf222e", "#f85149")
+            except NetworkError:
+                # Hors réseau, le jeton n'est pas en cause.
+                msg = ("✗ portail injoignable (réseau) : vérifie la "
+                       "connexion, puis reteste")
+                color = ("#bf8700", "#d29922")
             except Exception as e:
                 msg = f"✗ erreur : {e}"
                 color = ("#cf222e", "#f85149")
@@ -1157,8 +1170,21 @@ class PreferencesDialog(ctk.CTkToplevel):
         # Token : la StringVar contient toujours la vraie valeur (show="*"
         # ne masque qu'à l'affichage), donc on lit directement et on compare
         # au token actuellement stocké pour éviter une écriture inutile.
-        token_value = self.token_var.get().strip()
-        if token_value and token_value != (load_token() or ""):
+        # Guillemets et espaces du copier-coller retirés avant tout contrôle.
+        token_value = clean_token(self.token_var.get())
+        token_changed = bool(token_value) and token_value != (load_token() or "")
+
+        # Contrôles d'abord : rien n'est enregistré tant qu'une valeur est
+        # refusée, et la fenêtre reste ouverte pour la corriger.
+        if token_changed and not token_format_ok(token_value):
+            messagebox.showerror(
+                "Jeton Vigie-Chiro",
+                f"{TOKEN_FORMAT_MESSAGE}\n\nRien n'a été enregistré.",
+                parent=self,
+            )
+            return
+
+        if token_changed:
             save_token(token_value)
             self.token_status_lbl.configure(
                 text=f"Token enregistré · stockage : {storage_backend()}",

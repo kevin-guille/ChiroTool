@@ -19,6 +19,7 @@ import base64
 import getpass
 import json
 import os
+import re
 import sys
 import warnings
 from pathlib import Path
@@ -28,6 +29,36 @@ from typing import Final
 SERVICE_NAME: Final = "ChiroTool/VigieChiro"
 ACCOUNT_NAME: Final = "token"
 ENV_TOKEN: Final = "VIGIECHIRO_TOKEN"
+
+# Jeton du portail : 32 caractères, lettres majuscules et chiffres.
+_TOKEN_RE: Final = re.compile(r"[A-Z0-9]{32}")
+# Guillemets autour d'une valeur copiée (console du navigateur, courriel).
+_QUOTES: Final = "\"'«»“”‘’`"
+
+TOKEN_FORMAT_MESSAGE: Final = (
+    "Le jeton Vigie-Chiro fait 32 caractères, lettres majuscules et "
+    "chiffres seulement (A à Z, 0 à 9). Recopie-le depuis la console du "
+    "navigateur, sans autre texte."
+)
+
+
+def clean_token(raw: str | None) -> str:
+    """Jeton collé, sans guillemets ni espaces (début, fin, coupures).
+
+    La console du navigateur l'affiche entre guillemets ; un copier-coller
+    peut aussi ajouter un espace ou un retour à la ligne.
+    """
+    s = "".join((raw or "").split())
+    while s and s[0] in _QUOTES:
+        s = s[1:]
+    while s and s[-1] in _QUOTES:
+        s = s[:-1]
+    return s
+
+
+def token_format_ok(token: str | None) -> bool:
+    """Vrai si ``token`` a la forme d'un jeton du portail."""
+    return bool(token) and _TOKEN_RE.fullmatch(token) is not None
 
 
 def prompt_token(arg_token: str | None = None, *, _input=None) -> str:
