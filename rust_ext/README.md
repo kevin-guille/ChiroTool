@@ -77,7 +77,7 @@ python -m pip install maturin
 Depuis le dossier `_tool/rust_ext/` :
 
 ```powershell
-cd E:\Chiroptere_test\_tool\rust_ext
+cd rust_ext
 maturin develop --release
 ```
 
@@ -88,15 +88,14 @@ maturin develop --release
 ### 4. Vérifier l'installation
 
 ```powershell
-cd E:\Chiroptere_test\_tool
-python -c "import chirotool_fast; print(chirotool_fast.__version__)"
+python -c "import chirotool_fast; print(chirotool_fast.__version__, hex(chirotool_fast.source_hash()))"
 ```
 
 Puis tester :
 
 ```powershell
 python te10.py "E:/.../une-session" --dry-run
-# La sortie doit afficher "Backend : Rust (chirotool_fast v0.1.0)"
+# La sortie doit afficher "Backend : Rust (chirotool_fast v0.2.1)"
 ```
 
 ## Build pour distribution
@@ -106,8 +105,16 @@ Pour produire un wheel (`.whl`) distribuable :
 ```powershell
 maturin build --release
 # Le .whl atterrit dans ./target/wheels/
-pip install target/wheels/chirotool_fast-*.whl
+pip install --force-reinstall target/wheels/chirotool_fast-*.whl
 ```
+
+`ChiroTool.spec` n'embarque l'extension que si elle vient du
+`src/lib.rs` actuel : `source_hash()` (empreinte FNV-1a 64 bits de
+`lib.rs`, calculée à la compilation) doit correspondre au fichier.
+Sinon le build s'arrête : reconstruire et réinstaller la roue. Pour
+construire l'exe sans l'extension : `CHIROTOOL_BUILD_NO_RUST=1`.
+L'empreinte dépend des octets du fichier, fins de ligne comprises :
+compiler et construire l'exe depuis le même arbre.
 
 ## Benchmark comparatif
 

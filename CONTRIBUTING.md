@@ -70,6 +70,14 @@ python gui_app.py         # lancer la GUI
 L'extension Rust est **optionnelle** (voir `rust_ext/README.md`) ; sans elle,
 tout fonctionne en Python pur.
 
+Construire l'exe : `.\build_exe.ps1`. Le script refuse un arbre avec des
+modifications non committées, écrit le commit dans les propriétés de l'exe
+(Commentaires) et un `SHA256SUMS.txt` à côté de l'exe, dans
+`dist\<version>\`. Le build s'arrête si l'extension Rust installée ne
+vient pas du `rust_ext/src/lib.rs` actuel ; `CHIROTOOL_BUILD_NO_RUST=1`
+construit sans elle. Un exe publié n'est jamais remplacé sous le même
+numéro : une correction donne une nouvelle version.
+
 ---
 
 Encore merci 🦇 : chaque retour aide à fiabiliser l'outil pour toute la
