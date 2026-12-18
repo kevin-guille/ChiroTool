@@ -23,6 +23,7 @@ from activity_reference import (
     annotate_synthesis, load_reference, region_for_site, season_for_date,
     CITATION, HABITATS, UNITE,
 )
+from safe_cells import safe_csv_writer
 from synthesis import (
     compute_mnhn_synthesis, compute_night_synthesis, merge_night_syntheses,
 )
@@ -617,7 +618,9 @@ class SynthesisView(ctk.CTkToplevel):
         has_ref = bool(self._reference) and not self._mixed_nights
         try:
             with open(path, "w", newline="", encoding="utf-8-sig") as f:
-                w = csv.writer(f, delimiter=";")
+                # Taxon ou nom de nuit lus dans un fichier reçu : jamais
+                # ouverts comme une formule (safe_cells).
+                w = safe_csv_writer(f, delimiter=";")
                 # En-tête « propre » : contexte + rappels, avant les données.
                 w.writerow(["Synthèse de nuit", self.session_path.name])
                 if res.get("method") == "mnhn":

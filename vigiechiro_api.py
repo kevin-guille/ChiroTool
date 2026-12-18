@@ -1407,6 +1407,8 @@ class VigieChiroClient:
         """
         import openpyxl
 
+        from safe_cells import xlsx_safe_row
+
         dst = Path(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1479,7 +1481,9 @@ class VigieChiroClient:
                             parts.append(f"{tx}:{p}" if p is not None else tx)
                     autres_s = ", ".join(parts)
 
-                ws.append([
+                # Texte du portail qui commence par « = » : cellule texte,
+                # même chaîne à la relecture (safe_cells).
+                ws.append(xlsx_safe_row(ws, [
                     titre,
                     obs.get("temps_debut"),
                     obs.get("temps_fin"),
@@ -1491,7 +1495,7 @@ class VigieChiroClient:
                     obs.get("observateur_probabilite"),
                     _short(obs.get("validateur_taxon")),
                     obs.get("validateur_probabilite"),
-                ])
+                ]))
 
         tmp = dst.with_suffix(dst.suffix + ".tmp")
         wb.save(str(tmp))

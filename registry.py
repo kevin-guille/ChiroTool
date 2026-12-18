@@ -1226,9 +1226,12 @@ class Registry:
             sql += " ORDER BY date_debut DESC, nom_contrat, n_site_tadarida, n_point_fixe"
             rows = conn.execute(sql).fetchall()
 
-        # Écriture avec BOM UTF-8 + séparateur ; (Excel-friendly FR)
+        # Écriture avec BOM UTF-8 + séparateur ; (Excel-friendly FR).
+        # Un commentaire ou un contrat venu d'un .db importé ne doit pas
+        # s'ouvrir comme une formule (safe_cells).
+        from safe_cells import safe_csv_writer
         with dest.open("w", encoding="utf-8-sig", newline="") as f:
-            writer = csv.writer(f, delimiter=";", quoting=csv.QUOTE_MINIMAL)
+            writer = safe_csv_writer(f, delimiter=";", quoting=csv.QUOTE_MINIMAL)
             writer.writerow(header_columns)
             for r in rows:
                 values = []
@@ -1337,6 +1340,8 @@ class Registry:
         import openpyxl
         from openpyxl.styles import PatternFill
 
+        from safe_cells import xlsx_safe_row
+
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Registre ChiroTool"
@@ -1378,7 +1383,8 @@ class Registry:
                     row_data.append(cf[key])
                 else:
                     row_data.append("")
-            ws.append(row_data)
+            # Texte qui commence par « = » : cellule texte, pas formule.
+            ws.append(xlsx_safe_row(ws, row_data))
             etat = s.get("etat_global", "")
             if etat in fills:
                 for cell in ws[ws.max_row]:
