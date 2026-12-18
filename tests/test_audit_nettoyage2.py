@@ -429,6 +429,7 @@ def _fake_app(sessions):
     fake._selected_batch_states = lambda: list(sessions)
     fake._treatment_running_on = lambda path: False
     fake._after_phase_done = lambda r: None
+    fake._after_phase_failed = lambda err: None
     fake._run_phase_for = (lambda s, phase, log, progress, **kw:
                            App._run_phase_for(fake, s, phase, log, progress,
                                               **kw))
