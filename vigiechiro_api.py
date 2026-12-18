@@ -942,7 +942,7 @@ class VigieChiroClient:
     # -- taxons (résolution libelle_court → _id) ----------------------------
 
     def iter_taxons(self, page_size: int = 99) -> Iterator[dict]:
-        """Itère sur le référentiel taxons (pagination Eve ; max_results < 100)."""
+        """Itère sur le référentiel taxons (pagination Eve, 100 par page au plus)."""
         page = 1
         while True:
             data = self._request("GET", "/taxons",
@@ -1386,7 +1386,7 @@ class VigieChiroClient:
     def iter_donnees(
         self,
         participation_id: str,
-        page_size: int = 99,  # le backend refuse max_results >= 100
+        page_size: int = 99,  # le portail refuse au-delà de 100 par page
         on_progress=None,
     ) -> Iterator[dict]:
         """
@@ -1886,9 +1886,9 @@ class VigieChiroClient:
         #   "date_debut: must be of datetime type"
         # Voir Eve docs : app.config['DATE_FORMAT'] = '%a, %d %b %Y %H:%M:%S GMT'
         # On considère le datetime saisi comme exprimé en heure locale et on
-        # l'envoie tel quel avec le marqueur GMT (le serveur stocke en UTC
-        # mais retransmet en RFC 1123 — cohérent avec ce que fait le
-        # frontend JS officiel).
+        # l'envoie tel quel avec le marqueur GMT : le serveur ne convertit
+        # aucun fuseau, il stocke la valeur telle quelle et la rend en
+        # ISO 8601 à la lecture (comme le frontend officiel).
         payload: dict[str, Any] = {
             "date_debut": _to_rfc1123(date_debut),
             "date_fin": _to_rfc1123(date_fin),
