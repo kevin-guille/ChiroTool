@@ -723,9 +723,12 @@ class VigieChiroClient:
         self.base_url = base_url.rstrip("/")
         # Le token sert d'identifiant HTTP Basic : refuser un base_url en clair
         # (http://) hors localhost, sinon le token partirait non chiffré.
-        _low = self.base_url.lower()
-        if _low.startswith("http://") and not (
-            "localhost" in _low or "127.0.0.1" in _low):
+        # On compare l'hôte, pas le texte : « http://hote.exemple/localhost »
+        # ou « http://localhost.hote.exemple » ne sont pas locaux.
+        from urllib.parse import urlparse
+        _url = urlparse(self.base_url)
+        if _url.scheme == "http" and _url.hostname not in (
+                "localhost", "127.0.0.1", "::1"):
             raise ValueError(
                 "base_url non sécurisée : le token Vigie-Chiro voyagerait en "
                 "clair. Utilise https:// (http:// n'est toléré que sur localhost).")

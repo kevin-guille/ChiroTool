@@ -217,3 +217,26 @@ def test_pipeline_token_en_argument_avertit_sans_l_afficher(
         assert pipeline.main() == 2
     captured = capsys.readouterr()
     assert token not in captured.out + captured.err
+
+
+# ---------------------------------------------------------------------------
+# S8 : http seulement vers localhost (hôte, pas texte)
+# ---------------------------------------------------------------------------
+
+class TestBaseUrlEnClair:
+
+    @pytest.mark.parametrize("url", [
+        "http://hote.exemple/localhost", "http://localhost.hote.exemple",
+        "http://127.0.0.1.hote.exemple/api", "http://localhost@hote.exemple",
+        "HTTP://hote.exemple"])
+    def test_refuse_un_hote_distant(self, url):
+        from vigiechiro_api import VigieChiroClient
+        with pytest.raises(ValueError, match="base_url non sécurisée"):
+            VigieChiroClient("A" * 32, base_url=url)
+
+    @pytest.mark.parametrize("url", [
+        "http://localhost:8080/api/v1", "http://127.0.0.1:5000",
+        "http://[::1]:8000/api/v1", "https://vigiechiro.herokuapp.com/api/v1"])
+    def test_accepte_local_et_https(self, url):
+        from vigiechiro_api import VigieChiroClient
+        assert VigieChiroClient("A" * 32, base_url=url).base_url
