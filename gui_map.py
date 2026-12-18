@@ -1031,8 +1031,8 @@ class MapPanel(ctk.CTkFrame):
         self.search_var = ctk.StringVar()
         self.search_entry = ctk.CTkEntry(
             ctrl, textvariable=self.search_var, height=28,
-            placeholder_text="🔍  Commune (suggestions après 3 lettres), "
-                               "adresse ou lieu-dit : Entrée",
+            placeholder_text="🔍  Commune, code postal, adresse ou lieu-dit, "
+                               "puis Entrée",
         )
         self.search_entry.grid(row=1, column=0, columnspan=4,
                                  sticky="ew", padx=(0, 8), pady=(4, 0))

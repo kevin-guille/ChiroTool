@@ -1082,10 +1082,11 @@ site d’un autre observateur). Même effet via le bouton vert de la fiche point
 > Utilisez la **recherche de lieu / commune** pour zoomer avant d’ajouter un
 > point. Depuis l'exe 0.8.6, elle accepte un **nom ou un code postal** et
 > répond presque tout de suite (service officiel geo.api.gouv.fr). Chaque
-> résultat s'affiche « commune · code postal · département ». Les
-> suggestions arrivent dès une courte pause dans la frappe. Pour un
-> lieu-dit, ou si ce service est en panne, la recherche passe par
-> Nominatim (OpenStreetMap).
+> résultat s'affiche « commune · code postal · département ». Pendant
+> la frappe, seules des communes sont suggérées. Pour une adresse ou un
+> lieu-dit, appuyez sur **Entrée** : si aucune commune ne correspond, ou
+> si ce service est en panne, la recherche passe par Nominatim
+> (OpenStreetMap).
 
 **La fiche d'un point** (clic sur un marker, exe 0.8.6) est plus compacte :
 le carré est dans le titre, le contrat et les coordonnées sur une ligne, le
