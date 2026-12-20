@@ -2084,7 +2084,7 @@ class ChiroToolApp(ctk.CTk):
         steps = [
             ("Renommage Vigie-Chiro", s.flag_renamed),
             ("TE×10 interrompu : relancer ▶ Préparer, qui reprend l'expansion"
-             if te10_cut else "TE×10 (Kaleidoscope-like)", s.flag_te10_done),
+             if te10_cut else "TE×10", s.flag_te10_done),
             ("Upload + Tadarida", s.flag_analyzed),
             ("Nettoyage (cleanup)", s.flag_cleaned),
         ]

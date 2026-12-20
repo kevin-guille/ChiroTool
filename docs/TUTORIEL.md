@@ -793,7 +793,9 @@ En bas, un compteur suit l'avancement : **« ⬆ 12 / 15 identifications envoyé
 Le Registre affiche aussi, par nuit, ce qui reste à remonter.
 
 > 💡 **Une identification n'est envoyable qu'avec un taxon ET une confiance** :
-> c'est ce qu'exige le portail.
+> c'est ce qu'exige le portail. Une ligne que ChiroTool ne sait pas rattacher
+> à un contact du portail (« non mappés serveur » en haut de la fenêtre) n'est
+> ni comptée ni envoyée.
 
 > 🌍 **Pourquoi ça compte** : en pratique, la quasi-totalité des observateurs
 > garde ses identifications pour soi. Or ce sont précisément ces validations
@@ -1173,7 +1175,7 @@ en tranches horodatées (tout le son est conservé). Si **Préparer s'arrête**
 faute de nom lisible, passez une fois par XnView vers `YYYYMMDD_HHMMSS.wav`
 et joignez un exemple de nom à une [issue](https://github.com/kevin-guille/ChiroTool/issues).
 
-**« Avec la 0.7.2, seuls les 5 premières secondes des Anabat longs partent. »**
+**« Avec la 0.7.2, seules les 5 premières secondes des Anabat longs partent. »**
 Oui : le moteur TE×10 (Rust) réutilisait le même nom pour chaque tranche
 d'un WAV de plus de 5 s. Seule la première était gardée. C'est corrigé
 dans la **v0.8.0** (et les suivantes). Dans l'Historique, une ligne du type
@@ -1182,6 +1184,11 @@ ce `Data_k` : ChiroTool tient la nuit pour préparée et ne grise pas Upload.
 Pour la refaire, supprimez le `Data_k` de cette nuit et son
 `_session_manifest.json` (les WAV bruts restent), puis relancez
 **▶ Préparer** : la nuit est entièrement réexpansée.
+Si cette nuit est **déjà sur le portail**, ne supprimez pas son
+`_session_manifest.json` : il garde le lien avec la participation. Sans lui,
+▶ Upload redemande la météo et le matériel et les réécrit sur la
+participation existante, puis n'envoie aucune tranche de plus : la nuit est
+déjà analysée. Pour compléter une nuit déjà envoyée, voyez avec Vigie-Chiro.
 
 **« Mes fichiers SM2 sont en .WAC (ou .w4v). »**
 ChiroTool **ne décompresse pas** les formats Wildlife **`.wac`** (SM2, parfois

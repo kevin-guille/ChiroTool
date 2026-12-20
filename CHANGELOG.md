@@ -153,12 +153,14 @@ Correctifs de l'audit du 2026-12-18 :
   - « Retirer du registre » sur une ligne liée au portail, commentée ou à
     colonne personnalisée propose d'archiver ;
   - « Ouvrir les préférences ? » depuis Valider ou CSV nuits les ouvre ;
-  - l'ancien dossier `Ghosts/` n'est plus lu comme une nuit.
+  - l'ancien dossier `Ghosts/` n'est plus lu comme une nuit ;
+  - l'étape d'expansion s'appelle « TE×10 » dans le détail d'une nuit.
 - **Export de nuits** : le log Titley de la nuit part avec elle.
 - **Documentation** : tutoriel, README et page alignés sur le code
   (validation, nettoyage et son aperçu en lot, reprise après fermeture,
   bandeau « Analyse terminée », mode portable, FAQ 0.7.2 et WAV déjà en
-  TE×10, journal en mode portable, gain de l'extension Rust).
+  TE×10, journal en mode portable, gain de l'extension Rust). La FAQ 0.7.2
+  dit de garder le manifest d'une nuit déjà envoyée.
 - **Tests** : aucun test ne sort plus sur le réseau.
 - **Dépôt** : les consignes internes, la spécification de conception, les
   échantillons d'utilisateurs et les notes de version 0.6.0 à 0.8.5 ne
