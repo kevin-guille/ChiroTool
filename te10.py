@@ -11,7 +11,9 @@ Reproduit le comportement observé de Kaleidoscope Free sur nos enregistrements 
      échantillons PCM sont recopiés tels quels (zéro perte).
   3. Le timestamp encodé dans le nom du fichier (YYYYMMDD_HHMMSS) est
      incrémenté de +5 secondes par tranche. Chaque sortie se voit ajouter le
-     suffixe `_000` (comme Kaleidoscope).
+     suffixe `_000` (comme Kaleidoscope), sauf si le nom source porte déjà
+     ses millisecondes (`_YYYYMMDD_HHMMSS_mmm`, AudioMoth) : le nom n'a
+     qu'un bloc de 3 chiffres (voir ``segment_stem``).
 
 Usage :
     python te10.py <dossier_source> [<dossier_sortie>] [options]
@@ -73,10 +75,32 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
 # le coupable est l'extension Rust et non un bug Python).
 _NO_RUST = os.environ.get("CHIROTOOL_NO_RUST", "").strip().lower() in (
     "1", "true", "yes", "on")
+# Version minimale : celle qui nomme les tranches comme ``segment_stem``
+# (issue #22). Une extension plus ancienne écrirait ``…_mmm_000.wav`` : on
+# ne la charge pas, TE×10 passe en Python.
+RUST_MIN_VERSION = (0, 2, 2)
+
+
+def _rust_usable(mod) -> bool:
+    """Vrai si l'extension chargée a au moins ``RUST_MIN_VERSION``."""
+    try:
+        got = tuple(int(x) for x in
+                    str(getattr(mod, "__version__", "")).split(".")[:3])
+    except ValueError:
+        return False
+    return got >= RUST_MIN_VERSION
+
+
 try:
     if _NO_RUST:
         raise ImportError("CHIROTOOL_NO_RUST")
     import chirotool_fast
+    if not _rust_usable(chirotool_fast):
+        log.warning("extension chirotool_fast %s trop ancienne (%s requise) : "
+                    "TE×10 en Python",
+                    getattr(chirotool_fast, "__version__", "?"),
+                    ".".join(map(str, RUST_MIN_VERSION)))
+        raise ImportError("chirotool_fast trop ancienne")
     RUST_ENGINE = True
     RUST_VERSION = getattr(chirotool_fast, "__version__", "?")
 except ImportError:
@@ -106,6 +130,7 @@ class SegmentPlan:
     sr_te: int                  # sample rate à écrire dans l'en-tête de sortie
     index: int = 0              # rang de la tranche dans son fichier source
     sr: int = 0                 # sample rate de la source (durée écartée)
+    frame_bytes: int = 0        # octets par échantillon, tous canaux
 
 
 def _reframe_timestamp(name_stem: str, offset_seconds: int) -> str:
@@ -138,6 +163,34 @@ def _reframe_timestamp(name_stem: str, offset_seconds: int) -> str:
             )
     # Pas de timestamp détectable : on retourne tel quel + offset en suffixe
     return name_stem if offset_seconds == 0 else f"{name_stem}+{offset_seconds}s"
+
+
+# Nom source terminé par ``_AAAAMMJJ_HHMMSS_mmm`` : millisecondes d'un
+# AudioMoth (FAQ Vigie-Chiro : ``…_yyyymmdd_hhmmss_mmm.wav``). Chiffres
+# ASCII seulement, comme le moteur Rust.
+_MS_TAIL_RE = re.compile(r"_[0-9]{8}_[0-9]{6}_[0-9]{3}\Z")
+
+
+def segment_stem(stem: str, offset_seconds: int) -> str:
+    """Nom, sans extension, de la tranche qui commence ``offset_seconds``
+    après le début du fichier source ``stem``.
+
+    Un seul bloc de 3 chiffres après l'heure, comme dans le format de la
+    FAQ Vigie-Chiro :
+
+    - source terminée par ``_AAAAMMJJ_HHMMSS_mmm`` (millisecondes,
+      AudioMoth) : heure décalée, ``mmm`` gardé, rien d'ajouté ;
+    - sinon (Wildlife, Titley, nom sans horodatage) : ``_000`` ajouté,
+      comme Kaleidoscope.
+
+    Règle unique : TE×10 (``plan_file``), contrôle de couverture
+    (``verify.verify_te10``) et reprise des nuits déjà préparées. Copie
+    exacte dans l'extension Rust (``segment_stem`` de ``lib.rs``).
+    """
+    shifted = _reframe_timestamp(stem, offset_seconds)
+    if _MS_TAIL_RE.search(stem):
+        return shifted
+    return f"{shifted}_000"
 
 
 def _open_pcm(f) -> tuple[int, int, int, int, int]:
@@ -184,10 +237,10 @@ def plan_file(src: Path, out_dir: Path, factor: int, segment_s: float) -> list[S
     while start < n_frames:
         take = min(frames_per_segment, n_frames - start)
         offset_s = idx * int(round(segment_s))
-        new_stem = _reframe_timestamp(src.stem, offset_s)
-        dst = out_dir / f"{new_stem}_000.wav"
+        dst = out_dir / f"{segment_stem(src.stem, offset_s)}.wav"
         plans.append(SegmentPlan(src=src, dst=dst, start_frame=start, n_frames=take,
-                                 sr_te=sr_te, index=idx, sr=sr))
+                                 sr_te=sr_te, index=idx, sr=sr,
+                                 frame_bytes=nch * sw))
         start += take
         idx += 1
     return plans
@@ -235,6 +288,99 @@ def _report_dropped(dropped: list[tuple]) -> list[str]:
         log.warning("te10: %s", msg)
         print(f"⚠  {msg}")
     return msgs
+
+
+# Tranche d'une source à millisecondes écrite par les versions précédentes :
+# ``…_AAAAMMJJ_HHMMSS_mmm_000.wav``, deux blocs de 3 chiffres (issue #22).
+_LEGACY_MS_SLICE_RE = re.compile(r"_[0-9]{8}_[0-9]{6}_[0-9]{3}_000\.wav\Z",
+                                 re.IGNORECASE)
+# En-tête RIFF écrit par les deux moteurs (fmt de 16 octets, puis data).
+_OUT_HEADER_BYTES = 44
+
+
+def plan_legacy_ms_renames(src_dir: Path, out_dir: Path, factor: int = 10,
+                           segment_s: float = 5.0) -> dict:
+    """Tranches d'une nuit préparée avant l'issue #22, à renommer.
+
+    Une source à millisecondes ``…_220001_451.wav`` donnait
+    ``…_220001_451_000.wav`` ; elle donne maintenant ``…_220001_451.wav``
+    (``segment_stem``). Les octets sont les mêmes : seul le nom change.
+
+    Le nom d'abord, le disque ensuite : sans nom à double suffixe dans
+    ``out_dir``, aucun fichier n'est ouvert. Sinon, seuls les en-têtes des
+    sources à millisecondes sont lus, pour connaître leurs tranches.
+
+    Ne renomme rien. Retourne un dict :
+
+    - ``legacy`` : noms à double suffixe trouvés dans ``out_dir`` ;
+    - ``renames`` : ``(ancien, nouveau)`` pour chaque ancien nom qui est
+      exactement celui d'une tranche prévue, à la taille attendue ;
+    - ``conflicts`` : textes de ce qui interdit de renommer (nom actuel
+      déjà présent, taille différente).
+    """
+    out: dict = {"legacy": 0, "renames": [], "conflicts": []}
+    present: dict[str, tuple[Path, int]] = {}
+    try:
+        with os.scandir(out_dir) as it:
+            for e in it:
+                if not e.name.lower().endswith(".wav"):
+                    continue
+                try:
+                    if e.is_file():
+                        present[e.name.lower()] = (Path(e.path), e.stat().st_size)
+                except OSError:
+                    continue
+    except OSError:
+        return out
+    out["legacy"] = sum(1 for k in present if _LEGACY_MS_SLICE_RE.search(k))
+    if not out["legacy"]:
+        return out
+
+    plans: list[SegmentPlan] = []
+    for src in sorted(Path(src_dir).glob("*.wav")):
+        if not _MS_TAIL_RE.search(src.stem):
+            continue
+        try:
+            plans.extend(plan_file(src, Path(out_dir), factor, segment_s))
+        except Exception:
+            continue            # source illisible : TE×10 la signalera
+    plans, _ = drop_name_collisions(plans)
+    for p in plans:
+        old = present.get(f"{p.dst.stem}_000.wav".lower())
+        if old is None:
+            continue
+        old_path, size = old
+        taken = present.get(p.dst.name.lower())
+        if taken is not None:
+            out["conflicts"].append(
+                f"{old_path.name} et {taken[0].name} sont tous deux présents")
+            continue
+        expected = _OUT_HEADER_BYTES + p.n_frames * p.frame_bytes
+        if size != expected:
+            out["conflicts"].append(
+                f"{old_path.name} : {size} octets, {expected} attendus")
+            continue
+        out["renames"].append((old_path, p.dst))
+    return out
+
+
+def apply_legacy_ms_renames(renames: list[tuple[Path, Path]]) -> tuple[int, str | None]:
+    """Renomme ``(ancien, nouveau)`` dans l'ordre, sans jamais écraser.
+
+    S'arrête au premier nom déjà pris ou à la première erreur disque.
+    Retourne ``(nombre renommés, texte de l'arrêt ou None)``. Relancer
+    reprend là où l'arrêt a eu lieu.
+    """
+    done = 0
+    for old, new in renames:
+        if new.exists():
+            return done, f"{new.name} existe déjà, {old.name} n'est pas renommé"
+        try:
+            old.rename(new)
+        except OSError as e:
+            return done, f"{old.name} : {_error_text(e)}"
+        done += 1
+    return done, None
 
 
 def write_segment(plan: SegmentPlan, overwrite: bool = False) -> tuple[str, str]:

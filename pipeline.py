@@ -849,6 +849,59 @@ def _drop_te10_marker(m: Manifest) -> None:
                 "reprise ensuite par Préparer")
 
 
+def _resume_legacy_ms_slices(final: Path, wav_dir: Path, te_out: Path,
+                             dry_run: bool, out: dict) -> str | None:
+    """Nuit préparée avant l'issue #22 : tranches ``…_mmm_000.wav``.
+
+    Renommées au nom actuel ``…_mmm.wav`` avant TE×10 (contenu inchangé),
+    sinon la relance écrirait une seconde tranche à côté de chacune. Une
+    nuit qui a une participation garde ses noms : ce sont ceux du portail.
+    Retourne le texte de l'arrêt, ou None pour continuer vers TE×10.
+    """
+    from te10 import apply_legacy_ms_renames, plan_legacy_ms_renames
+
+    plan = plan_legacy_ms_renames(wav_dir, te_out)
+    if not plan["legacy"]:
+        return None
+    renames, conflicts = plan["renames"], plan["conflicts"]
+    if not renames and not conflicts:
+        return None          # aucune tranche d'une source présente
+    try:
+        m = Manifest.load_or_create(final)
+    except ManifestUnreadableError as e:
+        return str(e)
+    if (m.meta or {}).get("vigiechiro_participation_id") or m.flags.get("uploaded"):
+        out["legacy_names_kept"] = True
+        return (
+            f"Data_k contient {plan['legacy']} tranche(s) au nom à double "
+            "suffixe (…_mmm_000.wav), écrites par une version précédente. "
+            "Cette nuit a déjà une participation sur Vigie-Chiro : ces noms "
+            "sont ceux du portail, ChiroTool les garde. Aucune tranche de "
+            "Data_k n'a été renommée ni écrite.")
+    if conflicts:
+        more = f" (et {len(conflicts) - 1} autre(s))" if len(conflicts) > 1 else ""
+        return (
+            "Data_k contient des tranches au nom à double suffixe "
+            "(…_mmm_000.wav) que ChiroTool ne peut pas renommer sans "
+            f"risque : {conflicts[0]}{more}. Aucune tranche de Data_k n'a "
+            "été renommée ni écrite. Supprimer Data_k, puis relancer "
+            "▶ Préparer.")
+    if dry_run:
+        out["steps"].append({"step": "legacy_ms_names", "dry_run": True,
+                             "n_planned": len(renames)})
+        return None
+    done, stop = apply_legacy_ms_renames(renames)
+    out["steps"].append({"step": "legacy_ms_names", "renamed": done,
+                         "n_planned": len(renames)})
+    print(f"  Data_k : {done} tranche(s) …_mmm_000.wav renommée(s) en "
+          "…_mmm.wav (contenu inchangé).")
+    if stop:
+        return (f"Data_k : renommage arrêté après {done} tranche(s) sur "
+                f"{len(renames)} ({stop}). Aucune tranche n'a été écrite. "
+                "Relancer ▶ Préparer reprend le renommage.")
+    return None
+
+
 def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
                     force: bool, progress=None) -> dict:
     """Phase 1 : renommage + TE×10 + update Suivi local.
@@ -912,6 +965,11 @@ def run_phase_prep(session: Path, meta: SessionMeta, dry_run: bool,
         out["error"] = "aucun WAV trouvé pour TE×10"
         return out
     te_out = final / "Data_k"
+    legacy_err = _resume_legacy_ms_slices(final, wav_dir, te_out, dry_run, out)
+    if legacy_err:
+        out["error"] = legacy_err
+        out["final_session_path"] = str(final)
+        return out
     te_jobs = max(1, (os.cpu_count() or 2) - 1)
     # Marque « expansion en cours », écrite AVANT d'expanser. Si le PC
     # s'éteint ou si ChiroTool est fermé, elle reste : la nuit est « TE×10

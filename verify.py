@@ -19,6 +19,7 @@ pour décider du verdict. Uniquement l'état réel des fichiers.
 
 from __future__ import annotations
 
+import re
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +32,21 @@ from chiro_core import (
 
 
 Verdict = Literal["PASS", "FAIL", "PARTIAL"]
+
+# Deux blocs de 3 chiffres après l'heure : millisecondes AudioMoth suivies
+# du ``_000`` ajouté par les versions précédentes de TE×10 (issue #22).
+_DOUBLE_SUFFIX_RE = re.compile(r"_[0-9]{8}_[0-9]{6}_[0-9]{3}_[0-9]{3}\.wav\Z",
+                               re.IGNORECASE)
+
+
+def _first_slice_name(stem: str) -> str | None:
+    """Nom de la première tranche TE×10 d'une source, ou None si TE×10
+    refuse le nom (date impossible : la source n'a aucune tranche)."""
+    from te10 import segment_stem
+    try:
+        return f"{segment_stem(stem, 0)}.wav"
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -201,23 +217,33 @@ def verify_te10(session: Path, expected_factor: int = 10,
         return r
     r.add(True, f"{len(segments)} segments dans Data_k/")
 
-    # Check 2 : format Vigie-Chiro + suffixe _NNN
+    # Check 2 : format Vigie-Chiro, sur TOUS les noms. La liste est déjà
+    # en mémoire : aucun accès disque de plus. Seule la lecture des
+    # fréquences (check 3) reste échantillonnée.
     n_with_suffix = 0
-    n_invalid = 0
-    for p in segments[:200]:   # échantillonne pour rester rapide
+    invalid: list[str] = []
+    for p in segments:
         m = VIGIECHIRO_RE.match(p.name)
         if m:
             if m.group("suffix"):
                 n_with_suffix += 1
         else:
-            n_invalid += 1
+            invalid.append(p.name)
 
-    if n_invalid:
-        r.add(False, f"{n_invalid} segment(s) au nom non canonique")
+    if invalid:
+        double = [n for n in invalid if _DOUBLE_SUFFIX_RE.search(n)]
+        example = (double or invalid)[0]
+        msg = (f"{len(invalid)} tranche(s) sur {len(segments)} au nom non "
+               f"conforme, ex. : {example}")
+        if double:
+            msg += (f" ({len(double)} avec un double suffixe : deux blocs "
+                    "de 3 chiffres après l'heure)")
+        r.add(False, msg)
         r.verdict = "FAIL"
     else:
         r.add(True, "tous les noms matchent Vigie-Chiro")
     r.stats["with_000_suffix"] = n_with_suffix
+    r.stats["noms_non_conformes"] = len(invalid)
 
     # Check 3 : sample rate divisé (échantillonnage)
     sr_values: list[int] = []
@@ -240,8 +266,9 @@ def verify_te10(session: Path, expected_factor: int = 10,
     # Check 4 : couverture PAR SOURCE. Un simple total global masquerait
     # l'absence complète des segments d'un WAV court (le surplus de segments des
     # WAV longs compenserait le compte). On vérifie donc que CHAQUE WAV brut a au
-    # moins son 1er segment dérivé, nommé "<stem_source>_000.wav" (le segment
-    # d'offset 0 conserve le timestamp de la source ; cf te10.plan_file).
+    # moins son 1er segment dérivé, nommé par la règle de TE×10
+    # (``te10.segment_stem`` à l'offset 0 : ``<stem>_000.wav``, ou
+    # ``<stem>.wav`` si la source porte ses millisecondes).
     wav_dir = session if _dir_has_wavs(session) else _find_raw_wav_subdir(session)
     if wav_dir and wav_dir != data_k:
         raws = [p for p in wav_dir.iterdir()
@@ -250,7 +277,7 @@ def verify_te10(session: Path, expected_factor: int = 10,
         r.stats["n_raws"] = n_raws
         seg_names = {p.name for p in segments}
         missing = [p.name for p in raws
-                   if f"{p.stem}_000.wav" not in seg_names]
+                   if _first_slice_name(p.stem) not in seg_names]
         r.stats["sources_sans_segment"] = len(missing)
         if missing:
             sample = ", ".join(missing[:3]) + ("…" if len(missing) > 3 else "")

@@ -200,6 +200,36 @@ fn reframe_timestamp(stem: &str, offset_seconds: i64) -> String {
     }
 }
 
+/// Vrai si le stem finit par `_AAAAMMJJ_HHMMSS_mmm` (millisecondes d'un
+/// AudioMoth). Chiffres ASCII seulement, comme `te10._MS_TAIL_RE`.
+fn ends_with_ms_tail(stem: &str) -> bool {
+    let b = stem.as_bytes();
+    if b.len() < 20 {
+        return false;
+    }
+    let t = &b[b.len() - 20..];
+    t[0] == b'_'
+        && t[1..9].iter().all(|c| c.is_ascii_digit())
+        && t[9] == b'_'
+        && t[10..16].iter().all(|c| c.is_ascii_digit())
+        && t[16] == b'_'
+        && t[17..20].iter().all(|c| c.is_ascii_digit())
+}
+
+/// Nom, sans extension, de la tranche qui commence `offset_seconds` après
+/// le début de la source. Copie exacte de `te10.segment_stem` : un seul
+/// bloc de 3 chiffres après l'heure. Source terminée par des millisecondes
+/// (`_AAAAMMJJ_HHMMSS_mmm`) : heure décalée, `mmm` gardé, rien d'ajouté.
+/// Sinon `_000` ajouté, comme Kaleidoscope (issue #22).
+fn segment_stem(stem: &str, offset_seconds: i64) -> String {
+    let shifted = reframe_timestamp(stem, offset_seconds);
+    if ends_with_ms_tail(stem) {
+        shifted
+    } else {
+        format!("{}_000", shifted)
+    }
+}
+
 /// `YYYY-MM-DD[ _]HH[-:]MM[-:]SS` n'importe où dans le stem (n° en tête OK).
 fn reframe_titley(stem: &str, offset_seconds: i64) -> Option<String> {
     let bytes = stem.as_bytes();
@@ -360,9 +390,8 @@ fn plan_one_file(src: &Path, segment_s: f64) -> Result<FilePlan, String> {
     while start_frame < n_frames {
         let take = frames_per_segment.min(n_frames - start_frame);
         let index = tranches.len();
-        let new_stem = reframe_timestamp(&stem, index as i64 * segment_s_int);
         tranches.push(Tranche {
-            name: format!("{}_000.wav", new_stem),
+            name: format!("{}.wav", segment_stem(&stem, index as i64 * segment_s_int)),
             start_frame,
             n_frames: take,
             index,
@@ -678,7 +707,30 @@ fn chirotool_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod timestamp_tests {
-    use super::reframe_timestamp;
+    use super::{reframe_timestamp, segment_stem};
+
+    /// Issue #22 : millisecondes AudioMoth gardées, aucun `_000` ajouté.
+    #[test]
+    fn milliseconds_are_the_only_three_digit_block() {
+        let p = "Car212097-2026-Pass3-Z1-AM000001";
+        assert_eq!(segment_stem(&format!("{p}_20260831_220000_000"), 0),
+                   format!("{p}_20260831_220000_000"));
+        assert_eq!(segment_stem(&format!("{p}_20260831_220001_451"), 5),
+                   format!("{p}_20260831_220006_451"));
+        assert_eq!(segment_stem(&format!("{p}_20260831_235958_451"), 10),
+                   format!("{p}_20260901_000008_451"));
+    }
+
+    /// Wildlife, Titley, sans horodatage : `_000` toujours ajouté.
+    #[test]
+    fn other_names_get_000() {
+        assert_eq!(segment_stem("SMU03126_20250903_194608", 5), "SMU03126_20250903_194613_000");
+        assert_eq!(segment_stem("2026-08-30 20-29-05", 5), "2026-08-30 20-29-10_000");
+        assert_eq!(segment_stem("enregistrement", 5), "enregistrement+5s_000");
+        assert_eq!(segment_stem("SMU03126_20250903_194608_45", 0), "SMU03126_20250903_194608_45_000");
+        assert_eq!(segment_stem("20260831_220000_451", 0), "20260831_220000_451_000");
+        assert_eq!(segment_stem("", 0), "_000");
+    }
 
     #[test]
     fn vigie_timestamp_at_end() {
@@ -876,6 +928,27 @@ mod folder_tests {
         let mut joined = samples(&out.join("enregistrement_000.wav"));
         joined.extend(samples(&out.join("enregistrement+5s_000.wav")));
         joined.extend(samples(&out.join("enregistrement+10s_000.wav")));
+        assert_eq!(joined, data);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Issue #22 : source AudioMoth de 12 s avec millisecondes, 3 tranches
+    /// au nom à un seul bloc de 3 chiffres.
+    #[test]
+    fn milliseconds_name_writes_one_block() {
+        let d = temp_dir("millisecondes");
+        let data = wav(&d.join("src/AM000001_20260831_220001_451.wav"), 96000, 5);
+        let out = d.join("out");
+        let s = run_folder(&list_wavs(&d.join("src")).unwrap(), &out, 10, 5.0, false, false)
+            .unwrap();
+        assert_eq!((s.n_planned, s.written, s.errors), (3, 3, 0));
+        assert_eq!(names(&out), [
+            "AM000001_20260831_220001_451.wav", "AM000001_20260831_220006_451.wav",
+            "AM000001_20260831_220011_451.wav",
+        ]);
+        let mut joined = samples(&out.join("AM000001_20260831_220001_451.wav"));
+        joined.extend(samples(&out.join("AM000001_20260831_220006_451.wav")));
+        joined.extend(samples(&out.join("AM000001_20260831_220011_451.wav")));
         assert_eq!(joined, data);
         let _ = fs::remove_dir_all(&d);
     }
