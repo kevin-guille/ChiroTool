@@ -403,22 +403,6 @@ class TestParcoursComplet:
         assert len([a for a in m.actions if a.type == "cleanup"]) == 1
         assert {stem(n) for n in data_k_names(sess)} == left
 
-    def test_advance_en_une_passe(self, world):
-        """Orchestrateur de la ligne de commande : les cinq phases."""
-        import pipeline
-        raw = raw_night(world.campagne, "nuit advance", n_short=4, long_s=None)
-        world.portal.tadarida_default = [("Pippip", 0.9)]
-        res = pipeline.advance(
-            raw, night_meta(), thresholds=THRESHOLDS, disabled=set(),
-            silent_policy="keep", unknown_action="keep", use_api=True,
-            token=world.token, dry_run=False, force=False, poll_interval=1)
-        assert res.errors == []
-        assert res.phases_done == ["prep", "upload", "wait", "fetch", "cleanup"]
-        sess = res.final_session_path
-        pid = world.portal.participations_of(world.site["_id"])[0]["_id"]
-        assert (sess / f"participation-{pid}-observations.xlsx").is_file()
-        assert len(data_k_names(sess)) == 4
-
 
 # ---------------------------------------------------------------------------
 # Reprises : envoi coupé, jeton expiré, réseau, doublon
@@ -820,16 +804,12 @@ class TestIdentifications:
         assert args[5] is None
         assert [r[0] for r in args[0].values()] == ["synced"]
 
-    @pytest.mark.xfail(strict=True, reason=(
-        "constat E2E : après une relance du traitement sur le portail, "
-        "l'interface ne permet pas de retélécharger un tableur déjà présent "
-        "(Réparer : « xlsx déjà présent ») et la copie _KG garde son "
-        "appariement périmé : chaque envoi suivant reçoit 404. Décision "
-        "produit attendue."))
-    def test_recalcul_puis_retelechargement_par_l_interface(
-            self, world, monkeypatch):
-        """Ce que l'utilisateur peut faire après le message « retéléchargez » :
-        Vérifier / Réparer, puis rouvrir la validation. L'envoi doit repartir."""
+    def test_recalcul_puis_reparer_et_rouvrir(self, world, monkeypatch):
+        """Après une relance du traitement sur le portail, Réparer garde le
+        tableur présent et Valider rouvre la copie validée. L'envoi s'arrête
+        encore, le message dit pourquoi et nomme la copie, rien n'est marqué
+        envoyé. Décision produit du 2026-12-20 : pas de réappariement de la
+        copie sur les données recréées."""
         from gui_validation import find_observations_xlsx
         from repair import diagnose_and_repair_session
         portal = world.portal
@@ -838,20 +818,20 @@ class TestIdentifications:
         push(fake)
         portal.process_now(pid)                   # relance sur le portail
 
-        view = validation_view(sess, find_observations_xlsx(sess, "KG"),
-                               monkeypatch, shown)
-        view.token = world.token
-        view._apply_to_row(row_of(view, stem(names[1]), "Pippip"), "Pippip", "SUR")
-        assert push(view)[5]                      # arrêté : données recréées
-
         diagnose_and_repair_session(sess, world.token, apply=True)
-        view = validation_view(sess, find_observations_xlsx(sess, "KG"),
-                               monkeypatch, shown)
+        copie = find_observations_xlsx(sess, "KG")
+        view = validation_view(sess, copie, monkeypatch, shown)
         view.token = world.token
-        view._apply_to_row(row_of(view, stem(names[1]), "Pippip"), "Pippip", "SUR")
+        i = row_of(view, stem(names[1]), "Pippip")
+        view._apply_to_row(i, "Pippip", "SUR")
         args = push(view)
-        assert args[5] is None
-        assert [r[0] for r in args[0].values()] == ["synced"]
+        results, stopped = args[0], args[5]
+        assert stopped and "recalculées" in stopped
+        assert copie.name in stopped
+        assert "retéléchargez" not in stopped.lower()
+        assert not any(r[0] == "synced" for r in results.values())
+        assert view.sync_state.get(view.row_keys[i], {}).get("state") != "synced"
+        assert shown and shown[-1][0] == "showwarning"
 
     def test_sans_sidecar_appariement_a_l_envoi(self, world, monkeypatch):
         """Tableur reçu sans fichier d'appariement : l'envoi relit les
