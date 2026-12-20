@@ -164,18 +164,19 @@ def _cell(row, i: int | None):
     return row[i]
 
 
-def best_taxon(row_lookup: dict, idx_validateur: int | None,
+def best_taxon(row, idx_validateur: int | None,
                 idx_observateur: int | None,
                 idx_tadarida: int | None) -> str | None:
     """Retourne le taxon le plus "trustworthy" disponible pour un contact.
 
     Priorité : validateur (humain) > observateur (humain) > tadarida (auto).
-    Retourne None si la valeur est vide ou ne peut être lue.
+    Retourne None si la valeur est vide ou ne peut être lue. ``row`` : la
+    ligne du tableur (une colonne absente vaut None).
     """
     for idx in (idx_validateur, idx_observateur, idx_tadarida):
         if idx is None:
             continue
-        v = row_lookup.get(idx)
+        v = _cell(row, idx)
         if v is None:
             continue
         s = str(v).strip()
@@ -194,7 +195,8 @@ def _bin_count(bin_size: int) -> int:
     return 1440 // bin_size
 
 
-def _contact_key_from_filename(fname_s: str, taxon: str, bin_minutes: int):
+def _filename_key_parts(fname_s: str):
+    """``(site, point, passage, nuit, minutes)`` d'un nom de fichier, ou None."""
     parsed_time = parse_filename_time(fname_s)
     if not parsed_time:
         return None
@@ -205,8 +207,7 @@ def _contact_key_from_filename(fname_s: str, taxon: str, bin_minutes: int):
         site, point, passage = ctx["site"], ctx["point"], ctx["passage"]
     else:
         site, point, passage = "?", "?", None
-    key = (site, point, passage, night_date, taxon)
-    return key, mins
+    return site, point, passage, night_date, mins
 
 
 def _min_tadarida_threshold(value) -> float | None:
@@ -289,16 +290,29 @@ def aggregate_rows(headers, rows, *,
 
     nbins = _bin_count(bin_minutes)
     result: dict[tuple[str, str, int | None, str, str], list[int]] = {}
+    # Un WAV porte souvent plusieurs contacts, et un taxon revient sur des
+    # milliers de lignes : le nom est analysé une fois, le groupe du taxon
+    # aussi (mêmes fonctions, mêmes résultats).
+    name_parts: dict[str, tuple | None] = {}
+    chiro_taxa: dict[str, bool] = {}
 
     def _add(fname_s: str, taxon: str):
         if taxon_filter and taxon != taxon_filter:
             return
-        if chiros_only and not is_chiro_taxon(taxon):
+        if chiros_only:
+            is_chiro = chiro_taxa.get(taxon)
+            if is_chiro is None:
+                is_chiro = chiro_taxa[taxon] = is_chiro_taxon(taxon)
+            if not is_chiro:
+                return
+        try:
+            parts = name_parts[fname_s]
+        except KeyError:
+            parts = name_parts[fname_s] = _filename_key_parts(fname_s)
+        if parts is None:
             return
-        parsed = _contact_key_from_filename(fname_s, taxon, bin_minutes)
-        if parsed is None:
-            return
-        key, mins = parsed
+        site, point, passage, night_date, mins = parts
+        key = (site, point, passage, night_date, taxon)
         if key not in result:
             result[key] = [0] * nbins
         result[key][_bin_index(mins, bin_minutes)] += 1
@@ -344,9 +358,8 @@ def aggregate_rows(headers, rows, *,
                 p = _tadarida_proba_value(_cell(r, idx_proba))
                 if p is None or p < thr:
                     continue
-            row_lookup = {i: r[i] if i < len(r) else None for i in range(len(r))}
-            taxon = best_taxon(row_lookup, idx_validateur,
-                                idx_observateur, idx_tadarida) or "(?)"
+            taxon = best_taxon(r, idx_validateur,
+                               idx_observateur, idx_tadarida) or "(?)"
         _add(fname_s, taxon)
 
     return result
@@ -407,12 +420,16 @@ def discover_activity_sources(workspace: Path, *, max_depth: int = 6
                         continue
                     keep.append(d)
             dirnames[:] = keep
+            # Le nom d'abord : un Path par fichier retenu, pas par WAV. Un
+            # _Vu finit par .csv, un tableur par .xlsx : les WAV sont
+            # écartés sur l'extension avant les deux tests.
             for name in filenames:
-                p = Path(dirpath) / name
+                if not name.lower().endswith((".csv", ".xlsx")):
+                    continue
                 if is_vu_csv_name(name):
-                    vu_csvs.append(p)
+                    vu_csvs.append(Path(dirpath) / name)
                 elif is_observations_xlsx_name(name):
-                    xlsx.append(p)
+                    xlsx.append(Path(dirpath) / name)
     except OSError:
         return []
     vu_csvs.sort(key=lambda q: (

@@ -211,3 +211,81 @@ class TestPlanExportListing:
         assert cs == [(f"{rel}/chirosurf/nuit1_Vu.csv", 4)]
         assert plan.estimated_bytes == sum(f.size for f in plan.files)
         assert plan.sessions[0]["n_files"] == len(plan.files)
+
+
+# =========================================================================
+# Activité : agrégat (nom de fichier analysé une fois par WAV)
+# =========================================================================
+
+def _aggregate_reference(headers, rows, bin_minutes=30, chiros_only=False):
+    """Calcul ligne à ligne, sans mémoire entre les lignes."""
+    from activity_graph import (_bin_index, _header_index, _night_date_iso,
+                                is_chiro_taxon, parse_filename_context,
+                                parse_filename_time)
+    idx = _header_index(headers)
+    order = [idx.get("validateur_taxon"), idx.get("observateur_taxon"),
+             idx.get("tadarida_taxon")]
+    out: dict = {}
+    for r in rows:
+        fname = r[idx["nom du fichier"]]
+        if not fname:
+            continue
+        taxon = None
+        for i in order:
+            v = r[i] if i is not None and i < len(r) else None
+            if v is not None and str(v).strip():
+                taxon = str(v).strip()
+                break
+        taxon = taxon or "(?)"
+        if chiros_only and not is_chiro_taxon(taxon):
+            continue
+        t = parse_filename_time(str(fname))
+        if not t:
+            continue
+        ctx = parse_filename_context(str(fname)) or {
+            "site": "?", "point": "?", "passage": None}
+        key = (ctx["site"], ctx["point"], ctx["passage"],
+               _night_date_iso(t[0], t[1]), taxon)
+        out.setdefault(key, [0] * (1440 // bin_minutes))
+        out[key][_bin_index(t[1], bin_minutes)] += 1
+    return out
+
+
+class TestActivityAggregate:
+
+    def _rows(self):
+        f1 = "Car212097-2025-Pass2-Z3-SMU03126_20250903_221500_000"
+        f2 = "Car212097-2025-Pass2-Z3-SMU03126_20250904_013000_000.wav"
+        f3 = "SMU03126_20250904_030000"            # sans contexte
+        f4 = "Car130286-2025-Pass1-A1-SMU00001_20250903_235959_000"
+        return [
+            [f1, 1, 2, 45, "Pippip", 0.9, "", "", "", "", ""],
+            [f1, 3, 4, 45, "noise", 0.9, "", "", "", "", ""],
+            [f1, 5, 6, 45, "Pippip", 0.2, "", "Nyclei", "SUR", "", ""],
+            [f2, 1, 2, 45, "Tetvir", 0.8, "", "", "", "Eptser", "SUR"],
+            [f2, 1, 2, 45, "Tetvir", 0.8, "", "", "", "", ""],
+            [f3, 1, 2, 45, "Pippip", 0.7],              # ligne courte
+            [f3, 1, 2, 45, None, None, "", "", "", "", ""],
+            [f4, 1, 2, 45, "Barbar", 0.9, "", "", "", "", ""],
+            [f4, 1, 2, 45, "Barbar", 0.9, "", "", "", "", ""],
+            ["", 1, 2, 45, "Pippip", 0.9, "", "", "", "", ""],
+            ["note.txt", 1, 2, 45, "Pippip", 0.9, "", "", "", "", ""],
+        ]
+
+    @pytest.mark.parametrize("bin_minutes", [15, 30, 60])
+    @pytest.mark.parametrize("chiros_only", [False, True])
+    def test_same_bins_as_row_by_row(self, bin_minutes, chiros_only):
+        from activity_graph import aggregate_rows
+        rows = self._rows()
+        got = aggregate_rows(HEADERS, rows, bin_minutes=bin_minutes,
+                             chiros_only=chiros_only)
+        assert got == _aggregate_reference(HEADERS, rows, bin_minutes,
+                                           chiros_only)
+        assert got   # pas un test vide
+
+    def test_best_taxon_reads_the_row(self):
+        from activity_graph import best_taxon
+        row = ["f", 1, 2, 45, " Pippip ", 0.9, "", "", "", "  ", ""]
+        assert best_taxon(row, 9, 7, 4) == "Pippip"
+        assert best_taxon(row, 20, None, 4) == "Pippip"   # colonne absente
+        assert best_taxon(["f", None], 9, 7, 1) is None
