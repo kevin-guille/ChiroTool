@@ -549,6 +549,31 @@ class TestCanonicalCode:
 
 
 # ---------------------------------------------------------------------------
+# 12 : une ligne que le sidecar n'apparie pas n'est ni comptée ni envoyée
+# ---------------------------------------------------------------------------
+
+class TestUnmatchedRowsAreNotSent:
+    ROWS = [
+        _obs_row("a.wav", "Pippip", 0.9, "Pippip", "SUR"),
+        _obs_row("b.wav", "Pippip", 0.9, "Nyclei", "SUR"),   # ambiguë
+    ]
+
+    def test_avec_sidecar_la_ligne_sans_cle_est_ecartee(self):
+        fake = _validation_fake(rows=[list(r) for r in self.ROWS],
+                                mappable=True, row_keys={0: "d#0"})
+        assert fake._rows_to_push() == [0]
+        fake._update_send_button()
+        assert fake.send_btn.calls[-1]["text"] == "⬆ Envoyer tout (1)"
+
+    def test_sans_sidecar_l_appariement_se_fait_a_l_envoi(self):
+        fake = _validation_fake(rows=[list(r) for r in self.ROWS],
+                                mappable=False, _participation_id="p" * 24)
+        assert fake._rows_to_push() == [0, 1]
+        fake._update_send_button()
+        assert fake.send_btn.calls[-1]["text"] == "⬆ Envoyer tout (2)"
+
+
+# ---------------------------------------------------------------------------
 # 17 : taxon sans confiance signalé
 # ---------------------------------------------------------------------------
 

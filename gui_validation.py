@@ -1413,8 +1413,9 @@ class ValidationView(ctk.CTkToplevel):
             self.send_btn.configure(state="disabled", text="⬆ Envoyer (indispo.)")
             return
         def _to_send(i):
-            # aligné sur _rows_to_push : envoyable ET pas déjà synchronisé
-            return self._is_sendable(i) and self._row_state(i) != SYNC_SYNCED
+            # aligné sur _rows_to_push : envoyable, appariable, pas déjà envoyé
+            return (self._is_sendable(i) and self._matchable(i)
+                    and self._row_state(i) != SYNC_SYNCED)
         sel = [int(i) for i in self.tree.selection()]
         if sel:
             n = sum(1 for i in sel if _to_send(i))
@@ -1430,7 +1431,15 @@ class ValidationView(ctk.CTkToplevel):
         sel = [int(i) for i in self.tree.selection()]
         base = sel if sel else list(range(len(self.rows)))
         return [i for i in base
-                if self._is_sendable(i) and self._row_state(i) != SYNC_SYNCED]
+                if self._is_sendable(i) and self._matchable(i)
+                and self._row_state(i) != SYNC_SYNCED]
+
+    def _matchable(self, idx: int) -> bool:
+        """Avec un sidecar, une ligne sans clé (deux contacts identiques,
+        « non mappés serveur » dans l'en-tête) ne peut jamais partir : elle
+        n'est ni comptée ni envoyée. Sans sidecar, l'appariement se fait à
+        l'envoi."""
+        return not self.mappable or idx in self.row_keys
 
     def _on_send_click(self):
         if self._pushing or not (self.mappable or self._participation_id):

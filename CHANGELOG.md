@@ -105,7 +105,9 @@ Correctifs de l'audit du 2026-12-18 :
   chiroptères).
 - **Identifications envoyées** :
   - deux taxons d'un même son sont appariés par leur code Tadarida
-    (tableurs téléchargés avec cette version) ;
+    (tableurs téléchargés avec cette version). Une ligne encore impossible
+    à apparier n'est plus comptée dans « Envoyer tout » ni marquée en
+    erreur à chaque envoi ;
   - les initiales de la copie de validation sont devinées une seule fois,
     sans le portail, ou reprises d'une copie déjà validée, puis gardées ;
   - une ligne changée dans Excel après envoi apparaît « modifiée » ;
