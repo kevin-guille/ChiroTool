@@ -137,6 +137,77 @@ class TestFormulesDansLesExports:
         assert data[0][5] == 0.9
 
 
+    # Le tableur téléchargé garde « =… » en texte ; relu par ChiroTool, la
+    # chaîne revient telle quelle. Toute réécriture doit la garder en texte.
+
+    @staticmethod
+    def _tableur_avec_texte_formule(path: Path, wav: str) -> None:
+        import openpyxl
+        from openpyxl.cell import WriteOnlyCell
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["nom du fichier", "temps_debut", "temps_fin",
+                   "frequence_mediane", "tadarida_taxon",
+                   "tadarida_probabilite", "tadarida_taxon_autre",
+                   "observateur_taxon", "observateur_probabilite",
+                   "validateur_taxon", "validateur_probabilite"])
+        autre = WriteOnlyCell(ws, value=FORMULA)
+        autre.data_type = "s"
+        ws.append([wav, 1.0, 2.0, 45.0, "Pippip", 0.9, autre, "", "", "", ""])
+        wb.save(path)
+
+    @staticmethod
+    def _sans_formule(path: Path) -> None:
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                if name.startswith("xl/worksheets/sheet"):
+                    assert "<f>" not in z.read(name).decode("utf-8"), name
+
+    def test_tableur_annote_du_nettoyage(self, tmp_path):
+        from cleanup import cleanup_session
+        wav = "Car212097-2025-Pass2-Z3-SMU03126_20250903_220000_000.wav"
+        night = tmp_path / "Contrat" / "20250903_site212097_Z3_Pass2_enr07"
+        (night / "Data_k").mkdir(parents=True)
+        (night / "Data_k" / wav).write_bytes(b"RIFFxxxxWAVE")
+        self._tableur_avec_texte_formule(
+            night / "participation-abc-observations.xlsx", wav)
+        out = cleanup_session(
+            night, thresholds={"chiros": 0.5, "orthos": 0.5,
+                               "micromam": 0.5, "oiseaux": 0.5},
+            disabled=set(), silent_policy="delete", dry_run=False)
+        assert not out["errors"], out["errors"]
+        annote = Path(out["observations_output"])
+        self._sans_formule(annote)
+        import openpyxl
+        row = list(openpyxl.load_workbook(annote).active.iter_rows())[1]
+        assert (row[6].value, row[6].data_type) == (FORMULA, "s")
+        assert (row[5].value, row[5].data_type) == (0.9, "n")
+
+    def test_copie_de_validation(self, tmp_path, monkeypatch):
+        import openpyxl
+        from types import SimpleNamespace
+        import gui_validation
+        src = tmp_path / f"participation-{OID}-observations.xlsx"
+        self._tableur_avec_texte_formule(src, "a.wav")
+        rows = [list(r) for r in openpyxl.load_workbook(
+            src, read_only=True, data_only=True).active.iter_rows(
+                values_only=True)]
+        assert rows[1][6] == FORMULA            # relu comme texte
+        monkeypatch.setattr(gui_validation.messagebox, "showerror",
+                            lambda *a, **k: pytest.fail(str(a)))
+        fake = SimpleNamespace(
+            rows=rows[1:], headers=rows[0], xlsx_path=src, initiales="KG",
+            _sidecar_entries={}, sync_state={}, session_path=tmp_path,
+            title=lambda *a: None, _save_btn_fg=None, _dirty=True,
+            save_btn=SimpleNamespace(configure=lambda **k: None),
+            header_info=SimpleNamespace(configure=lambda **k: None))
+        gui_validation.ValidationView._save(fake, silent=True)
+        copie = src.with_name(f"participation-{OID}-observations_KG.xlsx")
+        self._sans_formule(copie)
+        cell = openpyxl.load_workbook(copie).active["G2"]
+        assert (cell.value, cell.data_type) == (FORMULA, "s")
+
+
 # ---------------------------------------------------------------------------
 # S3 : identifiants lus sur disque dans les chemins d'URL
 # ---------------------------------------------------------------------------

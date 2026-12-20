@@ -60,6 +60,7 @@ if sys.stdout is not None and getattr(sys.stdout, "encoding", None):
 
 import openpyxl
 
+from safe_cells import xlsx_set_safe
 from suivi import HEADER_MAP, _normalize_passage, _normalize_site_tadarida
 
 
@@ -366,7 +367,7 @@ class SuiviWriter:
                         continue
                     col = self._header_to_col.get(logical)
                     if col is not None:
-                        ws.cell(row=row_idx, column=col + 1).value = v
+                        xlsx_set_safe(ws.cell(row=row_idx, column=col + 1), v)
                 created = True
             else:
                 created = False
@@ -390,7 +391,7 @@ class SuiviWriter:
                         new_val = f"{old_s.rstrip()}\n{new_val}"
                 if _equal(cell.value, new_val):
                     continue
-                cell.value = new_val
+                xlsx_set_safe(cell, new_val)
                 changed.append(logical)
 
             if not changed and not created:

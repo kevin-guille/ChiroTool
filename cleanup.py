@@ -565,14 +565,16 @@ def cleanup_session(
     out["observations_output"] = str(out_xlsx)
 
     if not dry_run:
+        # Relu depuis le tableur, un texte « =… » redeviendrait une formule.
+        from safe_cells import xlsx_safe_row
         wb = openpyxl.Workbook()
         ws = wb.active
-        ws.append(new_headers)
+        ws.append(xlsx_safe_row(ws, new_headers))
         # Coloration légère des lignes supprimées
         fill_del = PatternFill(start_color="FFE6E6", end_color="FFE6E6", fill_type="solid")
         fill_keep = PatternFill(start_color="EFFFE6", end_color="EFFFE6", fill_type="solid")
         for row in enriched_rows:
-            ws.append(row)
+            ws.append(xlsx_safe_row(ws, row))
             last_row = ws.max_row
             dec = row[-2]
             if dec.startswith("deleted"):

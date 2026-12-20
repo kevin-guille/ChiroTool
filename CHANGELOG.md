@@ -127,7 +127,9 @@ Correctifs de l'audit du 2026-12-18 :
     ou « Rechercher ».
 - **Sécurité** :
   - un texte qui commence par `=` (registre `.db` ou Suivi importé,
-    portail) n'est plus écrit comme une formule dans les exports ;
+    portail) n'est plus écrit comme une formule, ni dans les exports, ni
+    dans la copie de validation, le tableur annoté du nettoyage ou le
+    Suivi ;
   - un identifiant lu sur disque qui n'a pas la forme d'un identifiant
     du portail est refusé avant toute requête ;
   - `http://` n'est accepté que vers la machine locale ;

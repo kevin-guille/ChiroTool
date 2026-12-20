@@ -426,6 +426,26 @@ class TestSuiviVlookup:
         assert _cell(path, 2, "Etat") == "pré-traitement OK"
         assert _cell(path, 2, "Lupas + Kaleidoscope") is True
 
+    def test_texte_formule_ecrit_en_texte(self, tmp_path):
+        """Un contrat ou un commentaire « =… » (nuit reçue d'un autre poste)
+        n'entre pas dans le Suivi comme une formule."""
+        from suivi_write import SuiviWriter
+        path = _make_suivi(tmp_path / "Suivi analyse Chiros 2026.xlsx")
+        formule = '=HYPERLINK("http://hote.exemple/x","clic")'
+        res = SuiviWriter(path).update_row(
+            _key_a(nom_contrat=formule, date_debut=datetime(2026, 6, 3)),
+            {"etat": formule}, create_if_missing=True)
+        wb = openpyxl.load_workbook(path)
+        try:
+            ws = wb["2026"]
+            for header in ("Nom contrat", "Etat"):
+                cell = ws.cell(row=res["row_index"], column=COL[header])
+                assert (cell.value, cell.data_type) == (formule, "s")
+            # Les VLOOKUP d'origine restent des formules.
+            assert ws.cell(row=2, column=COL["N° Série"]).data_type == "f"
+        finally:
+            wb.close()
+
     def test_serie_vide_toujours_ecrite(self, tmp_path):
         """Sans formule, la série est écrite comme avant."""
         from suivi_write import SuiviWriter

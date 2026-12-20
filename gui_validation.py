@@ -1671,12 +1671,14 @@ class ValidationView(ctk.CTkToplevel):
 
         try:
             import openpyxl
+            from safe_cells import xlsx_safe_row
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "validation"
-            ws.append(self.headers)
+            # Relu depuis le tableur, un texte « =… » redeviendrait une formule.
+            ws.append(xlsx_safe_row(ws, self.headers))
             for r in self.rows:
-                ws.append(r)
+                ws.append(xlsx_safe_row(ws, r))
             tmp = out_path.with_suffix(out_path.suffix + ".tmp")
             wb.save(tmp)
             tmp.replace(out_path)

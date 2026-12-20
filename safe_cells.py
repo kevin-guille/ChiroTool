@@ -50,6 +50,13 @@ def safe_csv_writer(f, **kwargs) -> _SafeCsvWriter:
     return _SafeCsvWriter(csv.writer(f, **kwargs))
 
 
+def xlsx_set_safe(cell, value) -> None:
+    """``cell.value = value`` ; une chaîne qui commence par ``=`` reste du texte."""
+    cell.value = value
+    if isinstance(value, str) and value.startswith("="):
+        cell.data_type = "s"
+
+
 def xlsx_safe_row(ws, values) -> list:
     """Ligne pour ``ws.append`` : une chaîne qui commence par ``=`` reste du texte.
 

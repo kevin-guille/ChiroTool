@@ -40,8 +40,9 @@ serveur. Relisez quand même un journal avant de le coller dans une issue
 ## Fichiers reçus d'un autre poste
 
 Un registre `.db` ou un Suivi importé, et les tableurs du portail, sont
-traités comme des données. À l'export, une cellule qui commence par `=`
-(ou `+`, `-`, `@` dans un CSV) n'est jamais écrite comme une formule. Un
+traités comme des données. Une cellule qui commence par `=` (ou `+`, `-`,
+`@` dans un CSV) n'est jamais écrite comme une formule : exports, tableur
+téléchargé, copie de validation, tableur annoté du nettoyage et Suivi. Un
 identifiant lu sur disque (manifest, `.sync.json`, registre) ne part vers le
 portail que s'il a la forme d'un identifiant Vigie-Chiro (24 caractères
 hexadécimaux).
