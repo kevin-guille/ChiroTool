@@ -984,9 +984,12 @@ class ActivityPanel(ctk.CTkFrame):
         intégralement le graphe sur une PIL.Image (titre + axes + courbes
         + légende), sans dépendance à l'état affiché de la fenêtre.
         """
+        import importlib.util
         try:
-            from PIL import Image, ImageDraw, ImageFont
-        except ImportError:
+            pil_ok = importlib.util.find_spec("PIL.ImageDraw") is not None
+        except ImportError:                 # PIL absent : parent introuvable
+            pil_ok = False
+        if not pil_ok:
             messagebox.showerror(
                 "Export PNG impossible",
                 "Pillow (PIL) n'est pas installé. Réinstalle ChiroTool ou\n"

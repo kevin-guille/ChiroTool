@@ -662,7 +662,7 @@ class ExportSessionsWizard(ctk.CTkToplevel):
             if n_err and not n_ok:
                 messagebox.showerror(
                     "Export échoué",
-                    f"Aucune copie réussie.\n\n"
+                    "Aucune copie réussie.\n\n"
                     + "\n".join((result or {}).get("errors") or [])[:800],
                 )
             else:

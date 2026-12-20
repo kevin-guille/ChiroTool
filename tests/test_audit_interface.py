@@ -967,3 +967,39 @@ class TestGhosts:
         ws = tmp_path / "ws"
         ghost = self._ghost(ws / "Contrat")
         assert walk_sessions(ws) == [ghost.resolve()]
+
+
+class TestExportPngSansPillow:
+    """Le test de présence de Pillow n'importe plus de noms inutilisés ;
+    le message reste le même quand Pillow manque."""
+
+    @pytest.mark.parametrize("absent", [
+        ModuleNotFoundError("No module named 'PIL'"),   # paquet absent
+        None,                                           # sous-module absent
+    ])
+    def test_pillow_absent(self, monkeypatch, absent):
+        import importlib.util
+        import gui_activity
+        shown = []
+        monkeypatch.setattr(gui_activity.messagebox, "showerror",
+                            lambda t, m, **k: shown.append(("error", t)))
+        monkeypatch.setattr(gui_activity.messagebox, "showinfo",
+                            lambda t, m, **k: shown.append(("info", t)))
+
+        def fake(name, *a, **k):
+            if isinstance(absent, Exception):
+                raise absent
+            return absent
+        monkeypatch.setattr(importlib.util, "find_spec", fake)
+        view = SimpleNamespace(_aggregated=None, _sel_nights=[], _sel_taxons=[])
+        gui_activity.ActivityPanel._on_export_png(view)
+        assert shown == [("error", "Export PNG impossible")]
+
+    def test_pillow_present(self, monkeypatch):
+        import gui_activity
+        shown = []
+        monkeypatch.setattr(gui_activity.messagebox, "showinfo",
+                            lambda t, m, **k: shown.append(("info", t)))
+        view = SimpleNamespace(_aggregated=None, _sel_nights=[], _sel_taxons=[])
+        gui_activity.ActivityPanel._on_export_png(view)
+        assert shown == [("info", "Rien à exporter")]
