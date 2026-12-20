@@ -413,3 +413,28 @@ class TestAnalyzeSessionListingOnce:
             st = SessionState(path=d, name="d", campaign="")
             _scan_wavs(d, st)
             assert st.n_wav == 2
+
+
+# =========================================================================
+# Récap du Nettoyage : WAV comptés et pesés en un listing
+# =========================================================================
+
+class TestCleanupRecapDiskBlock:
+
+    def test_same_count_and_size_as_glob(self, tmp_path):
+        from gui_cleanup_recap import _wav_count_and_size
+        d = tmp_path / "Data_k"
+        d.mkdir()
+        (d / "a.wav").write_bytes(b"x" * 10)
+        (d / "B.WAV").write_bytes(b"x" * 7)
+        (d / ".wav").write_bytes(b"x" * 3)
+        (d / "notes.txt").write_bytes(b"x" * 100)
+        (d / "c.wav.bak").write_bytes(b"x" * 100)
+        (d / "dossier.wav").mkdir()
+        (d / "dossier.wav" / "d.wav").write_bytes(b"x" * 100)
+        expected_n = sum(1 for _ in d.glob("*.wav"))
+        expected_bytes = sum(p.stat().st_size for p in d.glob("*.wav"))
+        assert _wav_count_and_size(d) == (expected_n, expected_bytes)
+        assert _wav_count_and_size(d)[0] == 4
+        assert _wav_count_and_size(tmp_path / "absent") == (0, 0)
+        assert _wav_count_and_size(d / "a.wav") == (0, 0)

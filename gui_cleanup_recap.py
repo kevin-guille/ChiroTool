@@ -15,6 +15,7 @@ Rendu : tkinter.Canvas natif (zéro dépendance ajoutée).
 from __future__ import annotations
 
 import json
+import os
 import tkinter as tk
 from pathlib import Path
 
@@ -33,29 +34,31 @@ def _fmt_size(n: int | float) -> str:
     return f"{n:.1f} To"
 
 
-def _dir_size_bytes(path: Path) -> int:
-    """Taille totale d'un dossier en octets (sommée sur tous les WAV)."""
-    if not path.is_dir():
-        return 0
-    total = 0
-    try:
-        for p in path.glob("*.wav"):
-            try:
-                total += p.stat().st_size
-            except OSError:
-                pass
-    except OSError:
-        pass
-    return total
+def _wav_count_and_size(path: Path) -> tuple[int, int]:
+    """Nombre et taille totale (octets) des WAV d'un dossier, en un listing.
 
-
-def _count_wav(path: Path) -> int:
+    Mêmes entrées que ``path.glob("*.wav")`` (casse ignorée, sans
+    descendre dans les sous-dossiers). La taille vient de l'entrée du
+    dossier : pas un appel disque par WAV, ni un second listing pour
+    compter.
+    """
     if not path.is_dir():
-        return 0
+        return 0, 0
     try:
-        return sum(1 for _ in path.glob("*.wav"))
+        with os.scandir(path) as it:
+            entries = list(it)
     except OSError:
-        return 0
+        return 0, 0
+    n = total = 0
+    for entry in entries:
+        if not entry.name.lower().endswith(".wav"):
+            continue
+        n += 1
+        try:
+            total += entry.stat().st_size
+        except OSError:
+            pass
+    return n, total
 
 
 class CleanupRecapDialog(ctk.CTkToplevel):
@@ -332,10 +335,8 @@ class CleanupRecapDialog(ctk.CTkToplevel):
         # Scan réel
         data_k = self.session_path / "Data_k"
         data_raw = self.session_path / "Data"
-        n_dk = _count_wav(data_k)
-        s_dk = _dir_size_bytes(data_k)
-        n_raw = _count_wav(data_raw)
-        s_raw = _dir_size_bytes(data_raw)
+        n_dk, s_dk = _wav_count_and_size(data_k)
+        n_raw, s_raw = _wav_count_and_size(data_raw)
 
         lines = [
             f"  • Data_k/  (WAV TE×10, envoyés à Vigie-Chiro) : "
