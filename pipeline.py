@@ -15,21 +15,17 @@ Phases :
 
 Chaque phase :
   - est idempotente (vérifie le manifest avant d'agir)
-  - peut être lancée individuellement (--only PHASE)
   - journalise dans le manifest + stdout
   - sait s'interrompre proprement (Ctrl+C) sans corrompre l'état
 
-Usage :
+L'interface enchaîne les phases. En ligne de commande, une phase à la fois
+(utile pour déboguer) :
 
-    # Tout faire, stop à la première étape humaine manquante
-    python pipeline.py <session> --advance
-
-    # Une phase précise (utile pour déboguer)
     python pipeline.py <session> --only prep
     python pipeline.py <session> --only cleanup --threshold-chiros 0.5
 
-    # Avec API (nécessite un token enregistré)
-    python pipeline.py <session> --advance --use-api
+    # Phases cloud : --use-api charge le jeton enregistré
+    python pipeline.py <session> --only upload --use-api
 
 Conventions :
   - Le dossier session doit être déjà classé sous une campagne, avec WAV
@@ -820,24 +816,6 @@ def resolve_meta(
 # ---------------------------------------------------------------------------
 # Phases
 # ---------------------------------------------------------------------------
-
-class PipelineResult:
-    def __init__(self):
-        self.stopped_at: str | None = None     # phase où on s'est arrêté
-        self.waiting_for: str | None = None    # intervention humaine attendue
-        self.phases_done: list[str] = []
-        self.errors: list[str] = []
-        self.final_session_path: Path | None = None
-
-    def to_dict(self) -> dict:
-        return {
-            "stopped_at": self.stopped_at,
-            "waiting_for": self.waiting_for,
-            "phases_done": self.phases_done,
-            "errors": self.errors,
-            "final_session_path": str(self.final_session_path) if self.final_session_path else None,
-        }
-
 
 TE10_INTERRUPTED_UPLOAD_MSG = (
     "TE×10 interrompu : l'expansion de cette nuit a été coupée (ChiroTool "
@@ -2167,120 +2145,6 @@ def run_phase_cleanup(
     return {"phase": "cleanup", **res}
 
 
-# ---------------------------------------------------------------------------
-# Orchestrateur
-# ---------------------------------------------------------------------------
-
-def advance(
-    session: Path,
-    meta: SessionMeta | None,
-    *,
-    thresholds: dict[str, float],
-    disabled: set[str],
-    silent_policy: str,
-    unknown_action: str,
-    use_api: bool,
-    token: str | None,
-    dry_run: bool,
-    force: bool,
-    stop_after: str | None = None,
-    poll_interval: int = 60,
-    verbose: bool = False,
-) -> PipelineResult:
-    """Avance le pipeline au maximum possible. S'arrête proprement aux
-    points humains manquants."""
-    result = PipelineResult()
-    final_session = session
-
-    # Phase 1 — prep
-    if meta is None:
-        result.stopped_at = "prep"
-        result.waiting_for = "metadata"
-        result.errors.append("impossible de résoudre les metadata (ni CLI, ni manifest, ni Suivi)")
-        return result
-
-    print(f"\n━━━ Phase 1/5 : PREP (rename + TE×10) ━━━")
-    r = run_phase_prep(session, meta, dry_run=dry_run, force=force)
-    _print_steps(r, verbose=verbose)
-    if r.get("error"):
-        result.stopped_at = "prep"
-        result.errors.append(r["error"])
-        return result
-    result.phases_done.append("prep")
-    if r.get("final_session_path"):
-        final_session = Path(r["final_session_path"])
-    result.final_session_path = final_session
-    if stop_after == "prep":
-        return result
-
-    # Phase 2 — upload
-    print(f"\n━━━ Phase 2/5 : UPLOAD ━━━")
-    if not use_api:
-        print("  use_api=False → upload skipped (à faire manuellement sur le portail)")
-        result.stopped_at = "upload"
-        result.waiting_for = "manual_upload"
-        return result
-
-    r = run_phase_upload(final_session, meta, dry_run=dry_run, token=token)
-    _print_steps(r, verbose=verbose)
-    if r.get("error"):
-        result.stopped_at = "upload"
-        result.errors.append(r["error"])
-        return result
-    result.phases_done.append("upload")
-    follow = upload_followup(r)
-    if stop_after == "upload":
-        return result
-
-    # Phase 3 — wait
-    print(f"\n━━━ Phase 3/5 : WAIT Tadarida ━━━")
-    if follow != "wait_fetch":
-        print("  nuit déjà analysée : pas d'attente Tadarida")
-    elif dry_run:
-        print("  dry-run → skip wait")
-    else:
-        r = run_phase_wait(final_session, token=token, poll_interval=poll_interval)
-        _print_steps(r, verbose=verbose)
-        if r.get("error"):
-            result.stopped_at = "wait"
-            result.errors.append(r["error"])
-            return result
-    result.phases_done.append("wait")
-    if stop_after == "wait":
-        return result
-
-    # Phase 4 — fetch
-    print(f"\n━━━ Phase 4/5 : FETCH observations ━━━")
-    if follow == "done":
-        print("  tableur déjà présent")
-    elif dry_run:
-        print("  dry-run → skip fetch")
-    else:
-        r = run_phase_fetch(final_session, token=token, force=force)
-        _print_steps(r, verbose=verbose)
-        if r.get("error"):
-            result.stopped_at = "fetch"
-            result.errors.append(r["error"])
-            return result
-    result.phases_done.append("fetch")
-    if stop_after == "fetch":
-        return result
-
-    # Phase 5 — cleanup
-    print(f"\n━━━ Phase 5/5 : CLEANUP ━━━")
-    r = run_phase_cleanup(
-        final_session, thresholds, disabled, silent_policy, unknown_action,
-        dry_run=dry_run, force=force, meta=meta,
-    )
-    _print_steps(r, verbose=verbose)
-    if r.get("errors"):
-        result.stopped_at = "cleanup"
-        result.errors.extend(r["errors"])
-        return result
-    result.phases_done.append("cleanup")
-    return result
-
-
 # Résumé 1-liner par étape pour le mode non-verbose
 def _summarize_step(step: dict) -> str:
     s = step.get("step", "")
@@ -2375,11 +2239,12 @@ def _print_steps(phase_result: dict, verbose: bool = False) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("session", type=Path)
-    ap.add_argument("--advance", action="store_true", help="enchaîne les phases")
-    ap.add_argument("--only", choices=PHASES, help="exécute UNE phase et s'arrête")
+    ap.add_argument("--only", choices=PHASES,
+                    help="exécute UNE phase et s'arrête")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
-    ap.add_argument("--use-api", action="store_true", help="active les phases cloud")
+    ap.add_argument("--use-api", action="store_true",
+                    help="charge le jeton enregistré (phases cloud)")
     ap.add_argument("--token", help="token API (sinon chargé depuis keyring). "
                     "Déconseillé : il reste dans l'historique du shell")
     ap.add_argument("--poll-interval", type=int, default=60)
@@ -2443,54 +2308,28 @@ def main() -> int:
     disabled: set[str] = {g for g in ("chiros", "orthos", "micromam", "oiseaux")
                           if getattr(args, f"disable_{g}")}
 
-    # Phase unique
-    if args.only:
-        if args.only == "prep":
-            r = run_phase_prep(args.session, meta, args.dry_run, args.force)
-        elif args.only == "upload":
-            r = run_phase_upload(args.session, meta, args.dry_run, token)
-        elif args.only == "wait":
-            r = run_phase_wait(args.session, token, args.poll_interval)
-        elif args.only == "fetch":
-            r = run_phase_fetch(args.session, token, args.force)
-        elif args.only == "cleanup":
-            r = run_phase_cleanup(args.session, thresholds, disabled,
-                                  args.silent_policy, args.unknown_action,
-                                  args.dry_run, args.force, meta=meta)
-        _print_steps(r, verbose=args.verbose)
-        if r.get("error") or r.get("errors"):
-            return 1
-        return 0
-
-    # Pipeline complet
-    if not args.advance:
-        print("ℹ  Rien à faire. Utilise --advance ou --only PHASE.", file=sys.stderr)
+    if not args.only:
+        print("ℹ  Rien à faire. Utilise --only PHASE (l'interface enchaîne "
+              "les phases).", file=sys.stderr)
         return 2
 
-    res = advance(
-        args.session, meta,
-        thresholds=thresholds, disabled=disabled,
-        silent_policy=args.silent_policy, unknown_action=args.unknown_action,
-        use_api=args.use_api, token=token,
-        dry_run=args.dry_run, force=args.force,
-        poll_interval=args.poll_interval,
-        verbose=args.verbose,
-    )
-    print(f"\n━━━ Récap ━━━")
-    print(f"  Phases terminées : {res.phases_done}")
-    if res.stopped_at:
-        print(f"  Stoppé à         : {res.stopped_at}")
-    if res.waiting_for:
-        print(f"  En attente de    : {res.waiting_for}")
-    if res.errors:
-        print(f"  Erreurs          :")
-        for e in res.errors:
-            print(f"    - {e}")
+    # Phase unique
+    if args.only == "prep":
+        r = run_phase_prep(args.session, meta, args.dry_run, args.force)
+    elif args.only == "upload":
+        r = run_phase_upload(args.session, meta, args.dry_run, token)
+    elif args.only == "wait":
+        r = run_phase_wait(args.session, token, args.poll_interval)
+    elif args.only == "fetch":
+        r = run_phase_fetch(args.session, token, args.force)
+    else:
+        r = run_phase_cleanup(args.session, thresholds, disabled,
+                              args.silent_policy, args.unknown_action,
+                              args.dry_run, args.force, meta=meta)
+    _print_steps(r, verbose=args.verbose)
+    if r.get("error") or r.get("errors"):
         return 1
-    if res.final_session_path:
-        print(f"  Session finale   : {res.final_session_path}")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

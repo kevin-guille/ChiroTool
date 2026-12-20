@@ -339,7 +339,7 @@ python vigiechiro_api.py save-token                 # token (saisie masquée)
 python rename.py <session> --auto                   # renommage
 python te10.py <dossier-des-WAV> <session>/Data_k   # expansion temporelle
 python cleanup.py <session> --threshold-chiros 0.5  # nettoyage par seuils
-python pipeline.py <session> --advance --use-api    # pipeline complet (cloud)
+python pipeline.py <session> --only prep            # une phase (prep, upload, wait, fetch, cleanup)
 python vigiechiro_api.py resolve-carre <lat> <lon>  # carré STOC (lecture)
 ```
 

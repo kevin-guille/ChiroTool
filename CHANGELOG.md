@@ -169,6 +169,8 @@ Correctifs de l'audit du 2026-12-18 :
   bandeau « Analyse terminée », mode portable, FAQ 0.7.2 et WAV déjà en
   TE×10, journal en mode portable, gain de l'extension Rust). La FAQ 0.7.2
   dit de garder le manifest d'une nuit déjà envoyée.
+- **Ligne de commande** : `pipeline.py --advance` est retiré ; l'interface
+  enchaîne les phases, `pipeline.py --only PHASE` reste pour une phase.
 - **Tests** : aucun test ne sort plus sur le réseau.
 - **Dépôt** : les consignes internes, la spécification de conception, les
   échantillons d'utilisateurs et les notes de version 0.6.0 à 0.8.5 ne
