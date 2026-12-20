@@ -124,7 +124,10 @@ administrateur requis.
 > **Passage à la 0.9.0** : rien à faire. Une nuit AudioMoth préparée avec
 > la 0.8.6 et pas encore envoyée se répare en relançant **Préparer**.
 > Vérifiez vos initiales dans Préférences → Général, et la hauteur de micro,
-> qui n'est plus pré-remplie.
+> qui n'est plus pré-remplie. Des défauts de la 0.8.6 et des versions
+> précédentes ont pu toucher certaines nuits, dans des cas précis : les
+> vérifications à faire sont en tête des
+> [notes de version 0.9.0](https://github.com/kevin-guille/ChiroTool/blob/main/docs/RELEASE_v0.9.0.md).
 >
 > **Passage à la 0.8.6** : rien à faire. Dossiers, manifests et registre sont
 > repris tels quels, les caches sont déplacés automatiquement. Revenir

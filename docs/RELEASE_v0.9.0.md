@@ -6,6 +6,27 @@ Cette release remplace la Latest [v0.8.6](https://github.com/kevin-guille/ChiroT
 
 On remplace l'exe. Dossiers, manifests, registre, Suivi, WAV et participations déjà créées restent.
 
+## ⚠️ Vous avez utilisé la 0.8.6 ou une version précédente ?
+
+La mise à jour ne change aucune donnée. Mais l'audit de cette version a trouvé, dans la 0.8.6 et avant, des défauts qui ont pu toucher certaines nuits, dans des cas précis. Ils sont corrigés pour la suite ; ce qui est déjà parti sur le portail, ou déjà supprimé, ne change pas tout seul. Voici quoi vérifier, selon ce que vous avez fait.
+
+**Sur le portail Vigie-Chiro** (ces valeurs se corrigent sur le portail) :
+
+- **Hauteur de micro.** Le formulaire de participation proposait 2 m. Si vous ne l'avez pas changée, c'est 2 m qui est parti.
+- **Nuits envoyées en lot.** Pour un SM4BAT dont la carte n'avait pas été formatée, le Summary couvre plusieurs nuits : dates et températures envoyées ont pu venir d'une autre nuit. Sans heures connues, ChiroTool inscrivait 20 h à 6 h, parfois avec un jour de décalage. Le n° de série de l'enregistreur ne partait pas.
+- **Carré changé à la main.** Point posé sur la carte, puis n° de carré de la nuit corrigé avant l'envoi : la participation a pu être créée sur l'ancien carré.
+- **Participation en double.** Un manifest illisible un instant (disque USB ou réseau) était remplacé par un manifest vide ; renvoyer ensuite la nuit a pu créer une seconde participation.
+- **Identifications envoyées.** Une identification modifiée dans Excel après son envoi restait « envoyée » sans repartir : rouvrez « Valider », la ligne y apparaît maintenant « modifiée », à renvoyer. Les identifications d'un son à deux taxons ne partaient jamais (corrigé pour les tableurs téléchargés avec la 0.9.0).
+
+**Sur votre disque** :
+
+- **Nettoyer une nuit sans son propre dossier `Data_k`** (dossier `Data_k` commun à la campagne, ou supprimé à la main) : après la seconde confirmation (« nuit quasi exclusivement du bruit »), les WAV bruts de la nuit ont pu être supprimés, sans passer par la corbeille. Seule une sauvegarde peut les rendre.
+- **Dossier `_doublons_casse` dans une nuit.** Un renommage qui ne changeait que la casse (`.WAV`, n° de série) y a déplacé tous les WAV, et la nuit semblait vide. Rien n'est perdu : remettez les WAV dans la nuit et relancez « Préparer ».
+- **Deux copies validées pour une nuit.** Les initiales de la copie validée changeaient selon le réseau (pseudo du portail en ligne, nom Windows hors ligne). Une nuit peut donc avoir deux copies, par exemple `…_KG.xlsx` et `…_KE.xlsx` : le travail fait hors ligne est dans la seconde. Fixez vos initiales dans Préférences → Général.
+- **Fichier Suivi Excel**, si vous en utilisez un : deux traitements simultanés pouvaient le rendre illisible, et « Nettoyer » remplaçait le commentaire saisi. ChiroTool garde les 20 dernières copies datées dans `_backups`, à côté du fichier.
+
+**Synthèses et graphes déjà exportés** : la Synthèse ignorait le taxon corrigé par le validateur du MNHN, et l'interprétation `_Vu` de l'onglet Activité mélangeait les nuits d'un même tableur. Si un rapport s'appuie sur l'un des deux, refaites l'export avec la 0.9.0.
+
 ## ✨ Nouveautés
 
 - **AudioMoth** ([#22](https://github.com/kevin-guille/ChiroTool/issues/22)). Les tranches TE×10 d'un nom à millièmes gardent un seul bloc de 3 chiffres (`…_220000_000.wav` au lieu de `…_220000_000_000.wav`) et passent le contrôle des noms. Une nuit préparée avec la 0.8.6 et pas encore envoyée se répare en relançant « Préparer ». Une nuit déjà envoyée garde ses noms, ceux du portail.
@@ -41,7 +62,7 @@ Mesures sur 40 nuits synthétiques (160 000 WAV) :
 
 ## 🗂️ Mise à jour des données
 
-Rien à faire.
+Rien à faire pour la mise à jour elle-même. Les vérifications sur les nuits déjà traitées sont en tête de ces notes.
 
 - Dossiers, manifests et registre sont repris tels quels.
 - « Absents du portail, gardés » et l'appariement de deux taxons d'un même son valent pour les tableurs téléchargés avec cette version.

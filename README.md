@@ -70,6 +70,12 @@ Rien à faire à la mise à jour : on remplace `ChiroTool.exe`. Dossiers,
 manifests et registre sont repris tels quels. Une nuit AudioMoth préparée
 avec la 0.8.6 et pas encore envoyée se répare en relançant « Préparer ».
 
+> **Vous avez utilisé la 0.8.6 ou une version précédente ?** Des défauts
+> corrigés ici ont pu toucher certaines nuits, dans des cas précis (hauteur
+> de micro envoyée à 2 m, dates d'un envoi en lot, Nettoyer sans `Data_k`…).
+> La liste des vérifications est en tête des
+> [notes de version](docs/RELEASE_v0.9.0.md).
+
 Note : [`docs/RELEASE_v0.9.0.md`](docs/RELEASE_v0.9.0.md).
 
 ## Nouveautés v0.8.6
