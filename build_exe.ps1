@@ -27,6 +27,8 @@
 #
 # Note : ce script est un raccourci de confort. La commande de reference reste
 #        .venv-build\Scripts\python.exe -m PyInstaller ChiroTool.spec --noconfirm --distpath dist\<version>
+# Journal du build : .\build_exe.ps1 *>&1 | Tee-Object build.log (fonctionne,
+# voir Invoke-Tool).
 # Encodage ASCII pur volontaire : Windows PowerShell 5.1 lit les .ps1 sans BOM
 # en ANSI ; rester en ASCII evite tout probleme de parsing.
 
@@ -42,6 +44,21 @@ function Fail($msg) {
     exit 1
 }
 
+# Outil externe (python, pip, maturin, PyInstaller). Ils ecrivent leur
+# progression sur stderr : sous Windows PowerShell 5.1, des que la sortie du
+# script est redirigee (fichier, Tee-Object, ISE), chaque ligne devient une
+# erreur et "Stop" arreterait le build a la premiere. Le code de sortie
+# ($LASTEXITCODE) decide seul ; les lignes sont affichees telles quelles.
+function Invoke-Tool([scriptblock]$cmd) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $cmd 2>&1 | ForEach-Object { Write-Host "$_" }
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { Fail "python introuvable" }
 
 # Environnement de build : .venv-build, versions figees
@@ -49,11 +66,11 @@ $venv = Join-Path $here ".venv-build"
 $py = Join-Path $venv "Scripts\python.exe"
 if (-not (Test-Path $py)) {
     Write-Host "`nCreation de .venv-build..." -ForegroundColor Yellow
-    python -m venv $venv
+    Invoke-Tool { python -m venv $venv }
     if ($LASTEXITCODE -ne 0) { Fail "creation de .venv-build" }
 }
 Write-Host "`nPaquets figes (requirements-build.txt)..." -ForegroundColor Yellow
-& $py -m pip install --disable-pip-version-check -q -r requirements-build.txt
+Invoke-Tool { & $py -m pip install --disable-pip-version-check -q -r requirements-build.txt }
 if ($LASTEXITCODE -ne 0) { Fail "installation de requirements-build.txt dans .venv-build" }
 
 # Version cible, lue dans version.py
@@ -106,14 +123,14 @@ if ($env:CHIROTOOL_BUILD_NO_RUST -ne "1") {
     $wheelDir = Join-Path $here "build\rust_wheel"
     Remove-Item -Recurse -Force $wheelDir -ErrorAction SilentlyContinue | Out-Null
     Push-Location $rustDir
-    & $py -m maturin build --release --interpreter $py --out $wheelDir
+    Invoke-Tool { & $py -m maturin build --release --interpreter $py --out $wheelDir }
     $code = $LASTEXITCODE
     Pop-Location
     Remove-Item Env:\CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
     if ($code -ne 0) { Fail "compilation de l'extension Rust (code $code)" }
     $whl = Get-ChildItem (Join-Path $wheelDir "chirotool_fast-*.whl") | Select-Object -First 1
     if (-not $whl) { Fail "roue chirotool_fast introuvable dans build\rust_wheel" }
-    & $py -m pip install --disable-pip-version-check -q --force-reinstall --no-deps $whl.FullName
+    Invoke-Tool { & $py -m pip install --disable-pip-version-check -q --force-reinstall --no-deps $whl.FullName }
     if ($LASTEXITCODE -ne 0) { Fail "installation de $($whl.Name) dans .venv-build" }
     Write-Host "  $($whl.Name)"
 }
@@ -124,7 +141,7 @@ Remove-Item -Recurse -Force build, $out -ErrorAction SilentlyContinue | Out-Null
 
 # Build (la reference : PyInstaller direct)
 Write-Host "`nCompilation (2-3 min)..." -ForegroundColor Yellow
-& $py -m PyInstaller --clean --noconfirm --distpath $out --workpath build ChiroTool.spec
+Invoke-Tool { & $py -m PyInstaller --clean --noconfirm --distpath $out --workpath build ChiroTool.spec }
 if ($LASTEXITCODE -ne 0) {
     Write-Host "`n[ECHEC] Compilation echouee (code $LASTEXITCODE)" -ForegroundColor Red
     exit $LASTEXITCODE
@@ -135,7 +152,7 @@ $exe = Join-Path $out "ChiroTool.exe"
 if (Test-Path $exe) {
     # Aucun chemin personnel du poste dans l'exe (extension, modules, donnees)
     Write-Host "`nControle des chemins personnels..." -ForegroundColor Yellow
-    & $py build_checks.py --scan-exe $exe
+    Invoke-Tool { & $py build_checks.py --scan-exe $exe }
     if ($LASTEXITCODE -ne 0) {
         Remove-Item -Force $exe -ErrorAction SilentlyContinue
         Fail "chemin personnel trouve dans l'exe : exe supprime"

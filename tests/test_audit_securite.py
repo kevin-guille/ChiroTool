@@ -614,10 +614,13 @@ class TestAucunCheminPersonnel:
         assert ".venv-build" in text
         assert "-r requirements-build.txt" in text
         assert "--remap-path-prefix=$($env:USERPROFILE)=/home" in text
-        assert "build_checks.py --scan-exe $exe" in text
+        assert "Invoke-Tool { & $py build_checks.py --scan-exe $exe }" in text
         # Plus aucun appel au Python du poste pour PyInstaller ou maturin.
         assert "python -m PyInstaller" not in text
-        assert "& $py -m PyInstaller" in text
+        assert "Invoke-Tool { & $py -m PyInstaller" in text
+        assert "Invoke-Tool { & $py -m maturin build" in text
+        # stderr d'un outil ne doit pas arrêter le build : seul son code compte.
+        assert '$ErrorActionPreference = "Continue"' in text
         assert ".venv-build/" in (ROOT / ".gitignore").read_text(encoding="utf-8")
 
     def test_versions_de_build_figees(self):
