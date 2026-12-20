@@ -95,7 +95,8 @@ Puis tester :
 
 ```powershell
 python te10.py "E:/.../une-session" --dry-run
-# La sortie doit afficher "Backend : Rust (chirotool_fast v0.2.1)"
+# La sortie doit afficher "Backend : Rust (chirotool_fast v0.2.2)"
+# Une version plus ancienne est ignorée : TE×10 passe en Python.
 ```
 
 ## Build pour distribution

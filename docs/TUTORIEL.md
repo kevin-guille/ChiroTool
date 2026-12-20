@@ -1452,7 +1452,12 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
   Ranger (`YYYY-MM-DD HH-MM-SS`, WAV > 5 s découpés en entier, voir
   [§12](#12--questions-fréquentes--dépannage)).
   Les AudioMoth bruts `…HHMMSS**T**.WAV` doivent d'abord être expandés
-  (Configuration App → *Expand*). Les noms **non datés** (Peersonic,
+  (Configuration App → *Expand*, noms `AAAAMMJJ_HHMMSS_mmm.WAV`). Leurs
+  tranches TE×10 gardent un seul bloc de millièmes :
+  `…_20260831_220000_000.wav`. Une nuit AudioMoth préparée avant ce
+  correctif (noms en `_000_000`) et pas encore envoyée se répare en
+  relançant **Préparer** ; une nuit déjà envoyée garde ses noms, ceux du
+  portail. Les noms **non datés** (Peersonic,
   Pettersson D500x) nécessitent un renommage préalable (XnView vers
   `YYYYMMDD_HHMMSS.wav`). Si **aucun** nom n'est lisible, Préparer s'arrête.
 - **Fichiers compressés `.wac` / `.w4v`** : non décompressés. Convertissez

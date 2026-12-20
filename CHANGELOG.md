@@ -19,7 +19,10 @@ Sur `main`, pas dans l'exe 0.8.6.
   dans les propriétés de l'exe (Commentaires) et `SHA256SUMS.txt` à côté
   de l'exe. `ChiroTool.spec` refuse une extension Rust qui ne vient pas du
   `rust_ext/src/lib.rs` actuel (`CHIROTOOL_BUILD_NO_RUST=1` : build sans
-  elle). Installer la roue `chirotool_fast` 0.2.1 avant le prochain build.
+  elle). L'extension Rust passe en 0.2.2 (issue #22, constat 41) :
+  `build_exe.ps1` la recompile depuis `rust_ext/src/lib.rs`. Une extension
+  plus ancienne installée à part est ignorée par TE×10, qui passe en
+  Python avec un avertissement dans le journal.
 - **CI** : permissions en lecture seule, job Windows Python 3.13,
   `cargo test` sur `rust_ext`.
 
@@ -176,6 +179,23 @@ Correctifs de l'audit du 2026-12-18 :
   dépendances) : l'extension est maintenant recompilée sans ce chemin, et
   l'exe construit est relu entièrement (`build_checks.py --scan-exe`) ;
   un chemin personnel trouvé, il est supprimé.
+- **AudioMoth (issue #22)** : une tranche TE×10 d'un nom AudioMoth à
+  millisecondes recevait un second bloc de 3 chiffres
+  (`…_220000_000_000.wav`), refusé par le contrôle des noms. Elle garde
+  maintenant un seul bloc (`…_220000_000.wav`), en Rust comme en Python ;
+  la vérification de couverture suit la même règle. Le contrôle lit tous
+  les noms et cite les doubles suffixes. Une nuit préparée avec une
+  ancienne version et pas encore envoyée se répare en relançant Préparer :
+  les tranches sont renommées si leur nom et leur taille correspondent
+  exactement, sans rien écraser. Une nuit déjà envoyée garde ses noms,
+  ceux du portail : Préparer s'arrête et le dit. Le scan ne prend plus un
+  bloc `_NNN` pour une expansion faite quand la fréquence du WAV dit le
+  contraire.
+- **TE×10, deux moteurs alignés (constat 41)** : une date ou une heure
+  impossible dans le nom (30 février, 25 h) est refusée avec le nom en
+  cause, au lieu d'une autre date écrite par Rust. Rust lit les WAV 12 et
+  20 bits octet par octet, comme Python ; au-delà de 4 octets par
+  échantillon, la source est refusée.
 - **Chemin trop long (issue #21)** : sur un dossier profond (partage
   réseau), une fois la nuit renommée, les fichiers de `Data_k` dépassaient
   259 caractères et la préparation s'arrêtait en cours de route. Préparer
