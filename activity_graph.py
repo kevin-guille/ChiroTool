@@ -846,23 +846,6 @@ def aggregate_loaded_tables(loaded: Iterable[tuple[Path, list, list]],
     return out
 
 
-def aggregate_multi_xlsx(paths: Iterable[Path], **kwargs
-                          ) -> dict[tuple[str, str], list[int]]:
-    """Agrège plusieurs xlsx / CSV ``_Vu`` en un seul dict cumulé.
-
-    Un ``_Vu`` prime sur l'xlsx pour la même nuit (même site / point /
-    passage / date). Les autres nuits de l'xlsx restent. Évite de perdre
-    une nuit 2 quand seul un ``_Vu`` nuit 1 existe.
-    """
-    loaded: list[tuple[Path, list, list]] = []
-    for p in paths:
-        pair = load_observation_table(Path(p))
-        if pair is None:
-            continue
-        loaded.append((Path(p), pair[0], pair[1]))
-    return aggregate_loaded_tables(loaded, **kwargs)
-
-
 def align_taxon_selection(
     selected: set[str],
     visible_ranked: list[tuple[str, int]],

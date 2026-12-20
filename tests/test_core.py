@@ -31,6 +31,17 @@ import pytest
 _TITLEY_LOG = Path(__file__).resolve().parent / "fixtures" / "titley_log_overnight.csv"
 
 
+def _aggregate_files(paths, **kwargs):
+    """Comme l'onglet Activité : chaque tableur chargé, puis agrégé."""
+    from activity_graph import aggregate_loaded_tables, load_observation_table
+    loaded = []
+    for p in paths:
+        pair = load_observation_table(Path(p))
+        if pair is not None:
+            loaded.append((Path(p), pair[0], pair[1]))
+    return aggregate_loaded_tables(loaded, **kwargs)
+
+
 # =========================================================================
 # naming
 # =========================================================================
@@ -1986,7 +1997,7 @@ class TestActivityAggregate:
         """Un _Vu nuit 1 ne doit pas faire disparaître la nuit 2 de l'xlsx."""
         import csv
         import openpyxl
-        from activity_graph import aggregate_multi_xlsx, list_nights
+        from activity_graph import list_nights
         n1 = self._fname("210000")
         n2 = "Car212097-2026-Pass1-Z1-SMU03126_20260822_210000.wav"
         csv_path = tmp_path / "Nuit_1-observations_Vu.csv"
@@ -2001,7 +2012,7 @@ class TestActivityAggregate:
         ws.append([n1, "Pippip", "", ""])
         ws.append([n2, "Barbar", "", ""])
         wb.save(xlsx)
-        agg = aggregate_multi_xlsx([xlsx, csv_path])
+        agg = _aggregate_files([xlsx, csv_path])
         nights = set(list_nights(agg))
         assert "2026-08-21" in nights
         assert "2026-08-22" in nights
@@ -6379,7 +6390,7 @@ class TestPreRelease082:
 
     def test_pick_fuller_local_mirror(self, tmp_path):
         import wave
-        from chiro_core import _pick_te10_mirror, analyze_session
+        from chiro_core import _select_te10_mirror, analyze_session
         from te10 import plan_file, write_segment
         session = tmp_path / "nuit"
         raw = session / "Data"
@@ -6397,7 +6408,7 @@ class TestPreRelease082:
             w.writeframes(b"\x00\x00" * (12 * 8000))
         for plan in plan_file(wav, local, 10, 5.0):
             write_segment(plan)
-        assert _pick_te10_mirror(session) == local
+        assert _select_te10_mirror(session)[0] == local
         assert analyze_session(session).flag_te10_done is True
 
     def test_scan_lists_one_mirror_once(self, tmp_path, monkeypatch):
@@ -8342,7 +8353,7 @@ class TestLot7Activity:
     def test_validation_copy_is_not_added_to_the_download(self, tmp_path):
         import os
         import time
-        from activity_graph import aggregate_multi_xlsx, discover_activity_sources
+        from activity_graph import discover_activity_sources
         sess = tmp_path / "camp" / "nuit"
         raw = sess / "participation-p1-observations.xlsx"
         kg = sess / "participation-p1-observations_KG.xlsx"
@@ -8351,7 +8362,7 @@ class TestLot7Activity:
         os.utime(raw, (time.time() - 60, time.time() - 60))
         found = discover_activity_sources(tmp_path)
         assert found == [kg]
-        agg = aggregate_multi_xlsx(found, bin_minutes=30)
+        agg = _aggregate_files(found, bin_minutes=30)
         assert sum(sum(b) for b in agg.values()) == 3
 
     def test_other_participations_are_all_kept(self, tmp_path):

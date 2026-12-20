@@ -1513,12 +1513,6 @@ def _select_te10_mirror(folder: Path) -> tuple[Path | None, set[str] | None]:
     return best, best_names
 
 
-def _pick_te10_mirror(folder: Path) -> Path | None:
-    """Miroir TE×10 le plus fourni. À nombre égal, le dossier local gagne."""
-    mirror, _names = _select_te10_mirror(folder)
-    return mirror
-
-
 def _dir_has_wavs(p: Path) -> bool:
     try:
         for child in p.iterdir():
