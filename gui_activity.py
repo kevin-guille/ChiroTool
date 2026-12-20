@@ -5,7 +5,7 @@ Permet de visualiser, pour une ou plusieurs nuits validées, le nombre de
 contacts par tranche horaire (15/30/60 minutes), filtrable par taxon.
 
 Source : xlsx d'observations (présents à la racine de chaque session, ou
-le suffixe ``_<initiales>.xlsx`` après validation dans le logiciel externe).
+le suffixe ``_<initiales>.xlsx`` après validation).
 
 Rendu : graphique linéaire sur ``tk.Canvas`` natif (cohérent avec le
 dashboard, zéro dépendance ajoutée).

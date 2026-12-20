@@ -3,7 +3,7 @@ activity_graph.py — agrégation et rendu d'un graphe d'activité horaire.
 
 Source de données : xlsx d'observations Vigie-Chiro (téléchargé via
 ``download_observations_as_xlsx`` ou présent à la racine de la session).
-On utilise en priorité le ``validateur_taxon`` (validation humaine via le logiciel externe), avec fallback sur ``observateur_taxon`` puis ``tadarida_taxon``.
+On utilise en priorité le ``validateur_taxon`` (validation humaine), avec fallback sur ``observateur_taxon`` puis ``tadarida_taxon``.
 
 L'heure de chaque contact est extraite du **nom du fichier WAV**, pas du
 champ ``temps_debut`` (qui est en secondes depuis le début de l'enregistrement

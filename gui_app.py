@@ -1228,7 +1228,9 @@ class ChiroToolApp(ctk.CTk):
                     log("")
                     log(f"=== Phase 2 : Wait Tadarida + Fetch xlsx ({len(pending)} sessions, en parallèle) ===")
                     log("Les analyses tournent en parallèle côté serveur Vigie-Chiro.")
-                    log("Chaque nuit terminée → fetch immédiat. Tu peux fermer l'app à tout moment.")
+                    log("Chaque nuit terminée → fetch immédiat. Tu peux fermer l'app : "
+                        "relance ▶ Upload sur ces nuits pour reprendre l'attente "
+                        "et le téléchargement.")
                     log("")
                     self._run_waits_in_parallel(pending, log, progress, _log)
 

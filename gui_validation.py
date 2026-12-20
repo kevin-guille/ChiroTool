@@ -28,9 +28,7 @@ Fonctionnalités :
 from __future__ import annotations
 
 import re
-import os
 import subprocess
-import sys
 import threading
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -39,7 +37,6 @@ from typing import Any
 import customtkinter as ctk
 
 from credentials import load_token
-from gui_config import Settings, save_settings
 from manifest import Manifest
 from gui_autocomplete import AutocompleteEntry
 from gui_tooltip import TreeCellTooltip
@@ -53,7 +50,7 @@ from taxon_index import (
 )
 from taxons import classify_taxon
 from vigiechiro_api import (
-    ApiError, NetworkError, NotFoundError, TokenExpiredError, VigieChiroClient,
+    NetworkError, NotFoundError, TokenExpiredError, VigieChiroClient,
     entries_from_donnees,
     load_observation_sidecar, observations_base_stem,
     observations_validation_stem, pick_observations_xlsx,
@@ -1127,7 +1124,7 @@ class ValidationView(ctk.CTkToplevel):
             # Tadarida propre à chaque ligne.
             self.sel_info_lbl.configure(
                 text=f"{len(sel)} lignes sélectionnées  ·  saisis un taxon puis "
-                     f"« Appliquer », ou O/P/S (reprend le Tadarida de chaque ligne)"
+                     f"« Appliquer + suivant », ou O/P/S (reprend le Tadarida de chaque ligne)"
             )
             return
         idx = int(sel[0])
@@ -1365,7 +1362,7 @@ class ValidationView(ctk.CTkToplevel):
         launch_chirosurf(self.chirosurf_path, wav_path, parent=self)
 
     def _open_chirosurf_nights_dialog(self):
-        """Issue #4.8 : CSV par nuit → graphes / validation dans le logiciel externe."""
+        """Issue #4.8 : CSV par nuit pour le logiciel externe."""
         opener = getattr(self.master, "_open_chirosurf_nights_for_path", None)
         if callable(opener):
             opener(self.session_path)

@@ -1026,8 +1026,9 @@ class PreferencesDialog(ctk.CTkToplevel):
         ctk.CTkLabel(
             intro,
             text=(
-                "Le nettoyage travaille sur le xlsx d'observations téléchargé "
-                "depuis Vigie-Chiro (participation-<id>-observations.xlsx). "
+                "Le nettoyage lit le tableur d'observations de la participation "
+                "de la nuit (participation-<id>-observations.xlsx, ou ta copie "
+                "validée …_XX.xlsx). "
                 "Il opère à deux niveaux :\n"
                 "   • contact par contact  (lignes du xlsx) → seuils ci-dessous\n"
                 "   • fichier par fichier  (WAV sur disque) → règle OR : un WAV "
@@ -1044,7 +1045,9 @@ class PreferencesDialog(ctk.CTkToplevel):
                                         padx=16, pady=(10, 2))
 
         ctk.CTkLabel(tab, text=(
-            "Un contact est conservé si tadarida_probabilite ≥ seuil du groupe."),
+            "Un contact est conservé si tadarida_probabilite ≥ seuil du groupe. "
+            "Une identification saisie (observateur ou validateur) n'est pas "
+            "soumise au seuil."),
                       font=ctk.CTkFont(size=11),
                       text_color=("gray30", "gray70"),
                       wraplength=640, justify="left", anchor="w").grid(
@@ -1088,9 +1091,10 @@ class PreferencesDialog(ctk.CTkToplevel):
         ctk.CTkLabel(
             always,
             text=(
-                "⚠  Toujours supprimés  (non configurable)\n"
+                "⚠  Supprimés quel que soit le seuil  (non configurable)\n"
                 "   • contacts classés « noise » par Tadarida (bruit identifié "
-                "comme tel dans la colonne tadarida_taxon)"
+                "comme tel dans la colonne tadarida_taxon), sauf si "
+                "l'observateur ou le validateur a saisi une autre espèce"
             ),
             font=ctk.CTkFont(size=11),
             text_color=("#7a5a00", "#e8c060"),

@@ -21,7 +21,6 @@ import threading
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Any
 
 import customtkinter as ctk
 
