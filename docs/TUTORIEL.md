@@ -545,6 +545,10 @@ Nettoyage) pour décider quels WAV garder :
 - Une **identification saisie** (colonne observateur ou validateur, par
   exemple dans 🔍 Valider) est **prioritaire** : elle n'est pas soumise au
   seuil. Un « noise » corrigé en espèce est donc gardé.
+- Le Nettoyage lit le **tableur de la nuit** le plus récent (votre copie
+  validée, sinon le téléchargement). Il ne lit **pas** les fichiers `_Vu`
+  du logiciel externe : une identification faite seulement dans un `_Vu`
+  ne protège pas son WAV. Vérifiez la simulation avant de confirmer.
 - Un WAV que le portail n'a **jamais reçu** (absent de la participation) est
   gardé et compté à part : « absents du portail, gardés ».
 
