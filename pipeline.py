@@ -107,11 +107,13 @@ def _thread_stdout():
 
 
 def classify_batch_row(row: dict) -> str:
-    """Classe une ligne de résultats batch : ``ok`` / ``skipped`` / ``error``.
+    """Classe une ligne de résultats batch : ``ok`` / ``sent`` / ``skipped``
+    / ``error``.
 
     Une nuit ignorée (meta incomplète, pas de wizard en batch) n'est **pas**
     un succès : le bilan ne doit plus l'afficher dans les OK (retour terrain
-    2026-09-19, ~15 Préparer, dernières sans renommage).
+    2026-09-19, ~15 Préparer, dernières sans renommage). Une nuit d'un lot
+    Upload déjà envoyée (``sent``) n'est ni un échec ni une nuit ignorée.
     """
     if not isinstance(row, dict):
         return "error"
@@ -126,6 +128,8 @@ def classify_batch_row(row: dict) -> str:
             return "error"
         if result.get("already_done"):
             return "ok"
+        if result.get("skipped") and result.get("already_uploaded"):
+            return "sent"
         if result.get("skipped"):
             return "skipped"
     return "ok"
@@ -143,27 +147,30 @@ def batch_bilan_lines(results: list, total: int | None = None) -> list[str]:
     """Lignes du bilan. Chaque nuit ignorée ou en erreur est nommée.
 
     Une nuit ``already_done`` reste un OK : elle n'apparaît pas dans
-    les ignorées.
+    les ignorées. Une nuit déjà envoyée est comptée à part.
     """
     rows = list(results or [])
     n = total if total is not None else len(rows)
     kinds = [classify_batch_row(r if isinstance(r, dict) else {}) for r in rows]
     n_ok = sum(k == "ok" for k in kinds)
+    n_sent = sum(k == "sent" for k in kinds)
     n_skip = sum(k == "skipped" for k in kinds)
     n_err = sum(k == "error" for k in kinds)
+    parts = [f"{n_ok}/{n} OK"]
+    if n_sent:
+        parts.append(f"{n_sent} déjà envoyée(s)")
     if n_skip:
-        lines = [
-            f"=== Bilan : {n_ok}/{n} OK, {n_skip} ignorée(s), {n_err} erreur(s) ===",
-            "Nuits ignorées :",
-        ]
+        parts.append(f"{n_skip} ignorée(s)")
+    parts.append(f"{n_err} erreur(s)")
+    lines = [f"=== Bilan : {', '.join(parts)} ==="]
+    if n_skip:
+        lines.append("Nuits ignorées :")
         for row, kind in zip(rows, kinds):
             if kind != "skipped" or not isinstance(row, dict):
                 continue
             result = row.get("result") if isinstance(row.get("result"), dict) else {}
             reason = row.get("error") or result.get("skipped") or "ignorée"
             lines.append(f"  {row.get('session') or '?'} : {_batch_reason(reason)}")
-    else:
-        lines = [f"=== Bilan : {n_ok}/{n} OK, {n_err} erreur(s) ==="]
     if n_err:
         lines.append("Nuits en erreur :")
         for row, kind in zip(rows, kinds):

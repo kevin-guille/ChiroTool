@@ -712,6 +712,24 @@ class TestBatchRowClassify:
             "session": "n5",
             "result": {"skipped": "déjà préparée", "already_done": True},
         }) == "ok"
+        assert classify_batch_row({
+            "session": "n6",
+            "result": {"skipped": "déjà uploadé selon le manifest",
+                       "already_uploaded": True},
+        }) == "sent"
+
+    def test_bilan_counts_already_sent_apart(self):
+        """Lot Upload relancé : une nuit déjà envoyée n'est pas « ignorée »."""
+        from pipeline import batch_bilan_lines
+        lines = batch_bilan_lines([
+            {"session": "nuit_envoyee",
+             "result": {"skipped": "déjà uploadé selon le manifest",
+                        "already_uploaded": True}},
+            {"session": "nuit_neuve", "result": {"phase": "upload"}},
+        ], total=2)
+        text = "\n".join(lines)
+        assert "1/2 OK, 1 déjà envoyée(s), 0 erreur(s)" in text
+        assert "ignorée" not in text
 
     def test_bilan_names_ignored_nights(self):
         from pipeline import batch_bilan_lines

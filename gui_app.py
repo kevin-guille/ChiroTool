@@ -1193,6 +1193,10 @@ class ChiroToolApp(ctk.CTk):
                         log(f"  erreur : {s.name} ({msg})")
                         _log.warning("Batch %s : session %d/%d %s erreur(s) : %s",
                                       phase, i, total, s.name, msg)
+                    elif isinstance(r, dict) and r.get("skipped") and r.get("already_uploaded"):
+                        log(f"  déjà envoyée : {s.name}")
+                        _log.info("Batch %s : session %d/%d déjà envoyée : %s",
+                                  phase, i, total, s.name)
                     elif isinstance(r, dict) and r.get("skipped") and not r.get("already_done"):
                         log(f"  ignorée : {s.name} ({r.get('skipped')})")
                         _log.warning("Batch %s : session %d/%d %s ignorée : %s",
@@ -1239,18 +1243,21 @@ class ChiroToolApp(ctk.CTk):
             from pipeline import batch_bilan_lines, classify_batch_row
             kinds = [classify_batch_row(r) for r in results]
             n_ok = sum(1 for k in kinds if k == "ok")
+            n_sent = sum(1 for k in kinds if k == "sent")
             n_skip = sum(1 for k in kinds if k == "skipped")
             n_err = sum(1 for k in kinds if k == "error")
             log("")
             for line in batch_bilan_lines(results, total=total):
                 log(line)
-            _log.info("=== Batch %s terminé : %d OK / %d ignorée(s) / %d erreur(s) ===",
-                      phase, n_ok, n_skip, n_err)
+            _log.info("=== Batch %s terminé : %d OK / %d déjà envoyée(s) / "
+                      "%d ignorée(s) / %d erreur(s) ===",
+                      phase, n_ok, n_sent, n_skip, n_err)
             # Strip session_obj qui n'est pas sérialisable proprement
             for r in results:
                 r.pop("session_obj", None)
             out = {"batch": True, "results": results,
-                   "n_ok": n_ok, "n_skipped": n_skip, "n_err": n_err}
+                   "n_ok": n_ok, "n_sent": n_sent, "n_skipped": n_skip,
+                   "n_err": n_err}
             if n_err:
                 out["error"] = f"{n_err} nuit(s) en erreur"
             elif n_skip:

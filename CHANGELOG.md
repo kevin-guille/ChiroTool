@@ -75,7 +75,8 @@ Correctifs de l'audit du 2026-12-18 :
     protocole Point Fixe ;
   - une finalisation déjà faite (réponse 409) compte comme un succès ;
   - lot relancé : une nuit déjà envoyée sans son tableur passe en
-    attente puis en téléchargement ;
+    attente puis en téléchargement ; le bilan la compte « déjà envoyée »,
+    plus « ignorée » ;
   - la hauteur de micro n'est plus pré-remplie à 2, ni dans le formulaire
     ni par Mes matériels : vide, elle n'est pas envoyée ;
   - une recherche de carré coupée (réseau, jeton expiré) n'annonce plus

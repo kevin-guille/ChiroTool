@@ -622,7 +622,9 @@ Le batch **n'ouvre pas** l'assistant métadonnées. Il transmet les heures
 et la météo déjà enregistrées sur chaque nuit, sans lister les WAV
 (exe 0.8.5). Une nuit sans carré, point ou passage
 (jamais préparée à la main) est **ignorée**. Le journal nomme cette nuit,
-et le bilan ne la compte plus comme un succès. Une nuit déjà renommée et déjà expansée n'est
+et le bilan ne la compte plus comme un succès. Dans un lot Upload, une
+nuit déjà envoyée est comptée à part (« déjà envoyée ») : ce n'est ni un
+échec ni une nuit ignorée. Une nuit déjà renommée et déjà expansée n'est
 pas refaite : les fichiers restent. S'il ne manque que l'expansion, elle
 continue. Avec un log Titley, les horaires sont lus dans ce log.
 
