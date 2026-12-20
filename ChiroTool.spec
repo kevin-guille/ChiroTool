@@ -2,7 +2,7 @@
 """
 PyInstaller spec pour ChiroTool.
 
-Produit un `.exe` unique portable (~80-120 MB) incluant :
+Produit un `.exe` unique portable (~36 MB) incluant :
   - l'interpréteur Python 3.13 embarqué
   - tous nos modules (gui_*, pipeline, vigiechiro_api, te10, etc.)
   - chirotool_fast.pyd (extension Rust, ×2 sur TE×10 NVMe)
@@ -11,8 +11,10 @@ Produit un `.exe` unique portable (~80-120 MB) incluant :
   - SpeciesListComplete.csv (754 taxons MNHN)
   - icône applicative (si présente)
 
-Build : pyinstaller ChiroTool.spec
-Sortie : dist/ChiroTool.exe
+Build : build_exe.ps1 (venv .venv-build aux versions figées de
+requirements-build.txt, extension Rust recompilée sans chemin du poste,
+exe relu par build_checks.py --scan-exe).
+Sortie : dist/<version>/ChiroTool.exe
 
 Mode par défaut : `--onefile --windowed` (un seul exe, pas de console).
 Pour iterer vite en dev, passer `--onedir` via `pyinstaller --onedir ChiroTool.spec`.
