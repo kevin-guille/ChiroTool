@@ -863,7 +863,7 @@ Bilan issues : SPEC §0.1 (#4) et §0.2 (#7).
 ### Tests
 
 - Bandes / F75 (graphe 102 / 71 / 78), bande F75 sautée, correction
-  Eptser → MyoGT, fixture Benjamin Nuit_1 (`Pippip` 184, `Pipkuh` 73).
+  Eptser → MyoGT, fixture Nuit_1 de l'issue #3 (`Pippip` 184, `Pipkuh` 73).
 - `_Vu` nuit 1 + xlsx nuit 2 : les deux nuits restent dans Activité.
 - Upload 409 = déjà enregistré ; repair sonde titres ; restauration
   des fenêtres après Afficher le bureau.
@@ -905,7 +905,7 @@ Correctifs terrain après 0.7.0 / pre-release 0.7.1
 ## [0.7.1] - 2026-08-31
 
 Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7)
-(Benjamin : liaison avec le logiciel externe).
+(liaison avec le logiciel externe).
 
 ### Corrigé
 
@@ -921,7 +921,7 @@ Issue [#7](https://github.com/kevin-guille/ChiroTool/issues/7)
 
 ### Tests
 
-- Naming Benjamin (`Nuit_1-observations_Vu.csv`) + préfixe avant
+- Nommage de l'issue #3 (`Nuit_1-observations_Vu.csv`) + préfixe avant
   `participation`.
 - Staging CSV → `Data_k/` ; refus sans WAV ; harvest `_Vu`.
 

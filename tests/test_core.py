@@ -21,12 +21,21 @@ Run :  pytest -q tests/
 
 from __future__ import annotations
 
-import sqlite3
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+
+def _issue3_sample(name: str) -> Path:
+    """Fichier d'exemple de l'issue #3. ``samples/`` reste local (non
+    publié) : sans lui, les tests qui le lisent se sautent."""
+    base = Path(__file__).resolve().parent.parent / "samples"
+    for folder in sorted(base.glob("issue3_*")):
+        if (folder / name).is_file():
+            return folder / name
+    return base / "issue3" / name
+
 
 _TITLEY_LOG = Path(__file__).resolve().parent / "fixtures" / "titley_log_overnight.csv"
 
@@ -1794,14 +1803,12 @@ class TestValidationFilters:
         assert d["n_total"] == 3
         assert d["n_validated"] == 1
 
-    def test_benjamin_vu_coherent_with_synthesis(self):
+    def test_issue3_vu_coherent_with_synthesis(self):
         """_Vu issue #3 : synthèse « validés seulement » = compteur observateur."""
-        from pathlib import Path
         from chirosurf_nights import read_csv
         from synthesis import compute_night_synthesis
         from gui_validation import count_observer_progress
-        sample = Path(__file__).resolve().parent.parent / (
-            "samples/issue3_benjamin/Nuit_1-observations_Vu.csv")
+        sample = _issue3_sample("Nuit_1-observations_Vu.csv")
         if not sample.is_file():
             import pytest
             pytest.skip("samples issue #3 absents")
@@ -4264,7 +4271,7 @@ class TestDiagnoseAndRepairSession:
         assert client.trigger_calls == 0
         assert any(s["action"] == "trigger_compute" for s in r1["skipped_actions"])
 
-        r2 = diagnose_and_repair_session(
+        diagnose_and_repair_session(
             session, apply=True, client=client, allow_trigger=False,
             confirm_trigger=True,
         )
@@ -4870,14 +4877,12 @@ class TestPointSelection:
 
 
 class TestChiroSurfNights:
-    def test_split_biological_nights_benjamin(self):
+    def test_split_biological_nights_issue3(self):
         """Fixtures issue #3 : 8000 + 7839 = multi."""
-        from pathlib import Path
         from chirosurf_nights import (
-            read_csv, split_rows_by_biological_night, biological_night_key,
+            read_csv, split_rows_by_biological_night,
         )
-        sample = Path(__file__).resolve().parent.parent / (
-            "samples/issue3_benjamin/multi_nuits-observations.csv")
+        sample = _issue3_sample("multi_nuits-observations.csv")
         if not sample.is_file():
             pytest.skip("samples issue #3 absents")
         headers, rows = read_csv(sample)
@@ -4897,7 +4902,6 @@ class TestChiroSurfNights:
         assert vu_csv_name(1, stem) == f"Nuit1_{stem}_Vu.csv"
 
     def test_prepare_writes_lazy(self, tmp_path):
-        from pathlib import Path
         from chirosurf_nights import (
             prepare_chirosurf_nights, list_chirosurf_nights,
         )
@@ -4989,13 +4993,11 @@ class TestChiroSurfNights:
         assert biological_night_key("2026-07-17_06-30-00.wav") == "2026-07-16"
 
     def test_synthesis_night_menu_and_resolve(self):
-        from pathlib import Path
         from chirosurf_nights import (
             read_csv, split_rows_by_biological_night,
             synthesis_night_menu, resolve_synthesis_table,
         )
-        sample = Path(__file__).resolve().parent.parent / (
-            "samples/issue3_benjamin/multi_nuits-observations.csv")
+        sample = _issue3_sample("multi_nuits-observations.csv")
         if not sample.is_file():
             pytest.skip("samples issue #3 absents")
         headers, rows = read_csv(sample)
@@ -5063,7 +5065,7 @@ class TestChiroSurfNights:
         assert r == rows
         assert mixed is False
 
-    def test_parse_names_d11_and_benjamin(self):
+    def test_parse_names_d11_and_issue3(self):
         from chirosurf_nights import parse_chirosurf_csv_name
         assert parse_chirosurf_csv_name(
             "Nuit1_participation-6a5f2ea5178f3d99b4025b84-observations.csv"
@@ -5084,12 +5086,11 @@ class TestChiroSurfNights:
         assert orphan is not None and orphan[0] is None and orphan[1] is True
         assert parse_chirosurf_csv_name("random.csv") is None
 
-    def test_list_recognizes_benjamin_nuit_underscore(self, tmp_path):
+    def test_list_recognizes_issue3_nuit_underscore(self, tmp_path):
         """Issue #7 : ``Nuit_1-observations_Vu.csv`` (fixtures #3) est vu."""
         from shutil import copy2
         from chirosurf_nights import list_chirosurf_nights
-        sample = Path(__file__).resolve().parent.parent / (
-            "samples/issue3_benjamin/Nuit_1-observations_Vu.csv")
+        sample = _issue3_sample("Nuit_1-observations_Vu.csv")
         if not sample.is_file():
             pytest.skip("samples issue #3 absents")
         cs = tmp_path / "sess" / "chirosurf"
@@ -5118,8 +5119,7 @@ class TestChiroSurfNights:
         ws.append(["Car381009-2026-Pass1-Z1-SMU_20260728_220000_000",
                     "Pippip", 0.9, "", "", 0, 1, 40, "", "", ""])
         wb.save(xlsx)
-        sample = Path(__file__).resolve().parent.parent / (
-            "samples/issue3_benjamin/Nuit_1-observations_Vu.csv")
+        sample = _issue3_sample("Nuit_1-observations_Vu.csv")
         if not sample.is_file():
             pytest.skip("samples issue #3 absents")
         cs = session / "chirosurf"
@@ -5349,11 +5349,9 @@ class TestMnhnSynthesis:
         assert len(yielded) == syn["total_contacts"] == 102
 
     def test_does_not_break_validated_only_contract(self):
-        from pathlib import Path
         from chirosurf_nights import read_csv
         from synthesis import compute_night_synthesis, compute_mnhn_synthesis
-        sample = Path(__file__).resolve().parent.parent / (
-            "samples/issue3_benjamin/Nuit_1-observations_Vu.csv")
+        sample = _issue3_sample("Nuit_1-observations_Vu.csv")
         if not sample.is_file():
             import pytest
             pytest.skip("samples issue #3 absents")

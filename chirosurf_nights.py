@@ -183,7 +183,7 @@ def parse_chirosurf_csv_name(
     Retourne ``(night_index | None, is_vu, stem)``. ``None`` si le fichier
     n'est pas un CSV ChiroSurf reconnaissable.
 
-    Accepte D11 (``Nuit1_stem.csv``) et la convention Benjamin
+    Accepte D11 (``Nuit1_stem.csv``) et la convention de l'issue #3
     (``Nuit_1_stem.csv``, ``Nuit_1-observations_Vu.csv``). Un ``*_Vu.csv``
     sans préfixe Nuit est un orphelin (index ``None``) à rattacher par date.
     """

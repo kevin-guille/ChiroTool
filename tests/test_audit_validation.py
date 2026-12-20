@@ -17,7 +17,17 @@ from types import SimpleNamespace
 
 import pytest
 
-_SAMPLES = Path(__file__).resolve().parent.parent / "samples" / "issue3_benjamin"
+
+
+def _issue3_sample(name: str) -> Path:
+    """Fichier d'exemple de l'issue #3. ``samples/`` reste local (non
+    publié) : sans lui, le test se saute."""
+    base = Path(__file__).resolve().parent.parent / "samples"
+    for folder in sorted(base.glob("issue3_*")):
+        if (folder / name).is_file():
+            return folder / name
+    return base / "issue3" / name
+
 
 OBS_HEADERS = [
     "nom du fichier", "temps_debut", "temps_fin", "frequence_mediane",
@@ -235,7 +245,7 @@ class TestMatchKeyTadarida:
     def test_export_reel_issue3(self):
         """Export réel #3 : 1 235 lignes non appariables sur 15 839 avec
         l'ancienne clé, 4 avec le code Tadarida."""
-        sample = _SAMPLES / "multi_nuits-observations.csv"
+        sample = _issue3_sample("multi_nuits-observations.csv")
         if not sample.is_file():
             pytest.skip("samples issue #3 absents")
         from chirosurf_nights import read_csv
