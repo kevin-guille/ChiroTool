@@ -289,3 +289,127 @@ class TestActivityAggregate:
         assert best_taxon(row, 9, 7, 4) == "Pippip"
         assert best_taxon(row, 20, None, 4) == "Pippip"   # colonne absente
         assert best_taxon(["f", None], 9, 7, 1) is None
+
+
+# =========================================================================
+# Scan : chaque dossier listé une fois par nuit
+# =========================================================================
+
+def _wav(path: Path, sr: int) -> None:
+    import wave
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(b"\x00\x00" * 20)
+
+
+class TestAnalyzeSessionListingOnce:
+
+    def _layouts(self, tmp_path):
+        """Dispositions du scan : racine, Data/, Data_k seul, miroirs."""
+        camp = tmp_path / "Contrat"
+        a = camp / "20250903_site212097_Z3_Pass2_enr07"      # WAV racine
+        for i in range(3):
+            _wav(a / f"{PREFIX}22{i:02d}00.wav", 384000)
+        (a / "notes.txt").write_text("x", encoding="utf-8")
+        (a / "x.WAV").mkdir()                                  # dossier .WAV
+        b = camp / "SD1"                                       # Data/ brut
+        for i in range(4):
+            _wav(b / "Data" / f"SMU03126_20250903_22{i:02d}00.wav", 384000)
+        (b / "Data" / "SMU03126_Summary.txt").write_text(
+            "DATE,TIME,LAT,,LON,,POWER(V),TEMP(C),#FILES,#FS-FILES\n",
+            encoding="utf-8")
+        _wav(b / "Data_k" / f"{_te(0)}.wav", 38400)
+        c = camp / "20250904_site212097_Z3_Pass2_enr07"       # Data_k seul
+        for i in range(5):
+            _wav(c / "Data_k" / f"{_te(i)}.wav", 38400)
+        (c / "Data_k" / "1.w4v").write_bytes(b"x")
+        (c / "participation-abc-observations.xlsx").write_bytes(b"PK")
+        (c / "_stats_before_cleanup.json").write_text("{}", encoding="utf-8")
+        d = camp / "20250905_site212097_Z3_Pass2_enr07"       # 3 miroirs
+        for i in range(2):
+            _wav(d / "Data_k" / f"{_te(i)}.wav", 38400)
+        _wav(d / "1-K" / f"{_te(8)}.wav", 38400)
+        for i in range(3):
+            _wav(camp / "Data_k" / d.name / f"{_te(i)}.wav", 38400)
+        return [a, b, c, c / "Data_k", d, d / "1-K"]
+
+    def test_same_state_with_and_without_listing_cache(self, tmp_path):
+        from chiro_core import (_LISTINGS, _analyze_session_root,
+                                analyze_session, resolve_session_root)
+        for folder in self._layouts(tmp_path):
+            cached = analyze_session(folder)
+            assert _LISTINGS.get() is None
+            direct = _analyze_session_root(resolve_session_root(folder), 3)
+            assert cached.to_dict() == direct.to_dict(), folder.name
+            for n in (0, 1, -1):
+                assert (analyze_session(folder, n).to_dict()
+                        == _analyze_session_root(
+                            resolve_session_root(folder), n).to_dict())
+
+    def test_counts_and_flags(self, tmp_path):
+        from chiro_core import analyze_session
+        a, b, c, _, d, _ = self._layouts(tmp_path)
+        sa = analyze_session(a)
+        assert (sa.n_wav, sa.n_wav_vigiechiro, sa.n_wav_raw) == (3, 3, 0)
+        sb = analyze_session(b)
+        assert (sb.n_wav, sb.n_wav_raw, sb.has_summary_txt) == (4, 4, True)
+        assert sb.has_data_k_mirror
+        sc = analyze_session(c)
+        assert (sc.n_wav, sc.n_w4v, sc.n_wav_with_000_suffix) == (5, 1, 5)
+        assert sc.flag_analyzed and sc.flag_cleaned and sc.flag_te10_done
+        assert sc.sr_samples == [38400, 38400, 38400]
+        sd = analyze_session(d)        # premier miroir local garni
+        assert sd.n_wav in (1, 2) and sd.has_data_k_mirror
+
+    def test_no_listing_kept_between_two_scans(self, tmp_path):
+        """Un fichier ajouté entre deux scans est vu au second."""
+        from chiro_core import analyze_session
+        c = self._layouts(tmp_path)[2]
+        assert analyze_session(c).n_wav == 5
+        _wav(c / "Data_k" / f"{_te(7)}.wav", 38400)
+        assert analyze_session(c).n_wav == 6
+
+    def test_listing_error_mid_way_keeps_the_old_answers(self, tmp_path,
+                                                         monkeypatch):
+        """Erreur pendant un listing : chaque fonction rend ce qu'elle
+        rendait (iterdir : rien ; scan des WAV : les entrées déjà lues)."""
+        import os
+        import chiro_core
+        from chiro_core import (SessionState, _dir_has_wavs,
+                                _files_with_suffixes, _listing_scope,
+                                _scan_wavs)
+        d = tmp_path / "d"
+        for i in range(3):
+            _wav(d / f"{_te(i)}.wav", 38400)
+        real = os.scandir
+
+        class _Broken:
+            def __init__(self, path):
+                self._it = real(path)
+                self._n = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self._it.close()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if self._n == 2:
+                    raise OSError("disque débranché")
+                self._n += 1
+                return next(self._it)
+
+        monkeypatch.setattr(chiro_core.os, "scandir", _Broken)
+        with _listing_scope():
+            assert _dir_has_wavs(d) is False
+            assert _files_with_suffixes(d, (".wav",)) is None
+            st = SessionState(path=d, name="d", campaign="")
+            _scan_wavs(d, st)
+            assert st.n_wav == 2

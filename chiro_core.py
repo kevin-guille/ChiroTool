@@ -9,10 +9,12 @@ Zéro dépendance hors stdlib (on utilisera openpyxl ailleurs uniquement pour le
 
 from __future__ import annotations
 
+import contextvars
 import csv
 import os
 import re
 import wave
+from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1456,6 +1458,58 @@ RAW_WAV_SUBDIR_NAMES = {"data", "wavs", "wave", "records", "recordings"}
 MIRROR_PARENT_NAMES = {"data_k", "1-k", "1k", "data_te", "te10"}
 
 
+# Listings d'une même analyse de nuit : chaque dossier est lu une fois.
+# Les recherches (WAV directs, Data/, Data_k, annexes, miroir TE×10)
+# relisaient le même dossier jusqu'à six fois par nuit. Variable de
+# contexte : un fil (scan en parallèle) ne voit pas les listings d'un autre.
+_LISTINGS: contextvars.ContextVar = contextvars.ContextVar(
+    "chiro_core_listings", default=None)
+
+
+@contextmanager
+def _listing_scope():
+    """Pendant le bloc, un dossier listé l'est une seule fois.
+
+    Le listing garde les entrées lues avant une éventuelle erreur et
+    l'erreur elle-même : chaque fonction rend ce qu'elle rendait avec son
+    propre listing. Hors bloc, rien ne change.
+    """
+    if _LISTINGS.get() is not None:
+        yield
+        return
+    token = _LISTINGS.set({})
+    try:
+        yield
+    finally:
+        _LISTINGS.reset(token)
+
+
+def _cached_listing(folder) -> tuple[list, OSError | None] | None:
+    """``(entrées, erreur)`` de ``folder`` dans un bloc actif, sinon None."""
+    memo = _LISTINGS.get()
+    if memo is None:
+        return None
+    key = os.fspath(folder)
+    hit = memo.get(key)
+    if hit is None:
+        entries: list = []
+        error = None
+        try:
+            with os.scandir(folder) as it:
+                for entry in it:
+                    entries.append(entry)
+        except OSError as e:
+            error = e
+        hit = memo[key] = (entries, error)
+    return hit
+
+
+def _name_suffix_lower(name: str) -> str:
+    """``Path(name).suffix.lower()`` sans construire de chemin."""
+    i = name.rfind(".")
+    return name[i:].lower() if 0 < i < len(name) - 1 else ""
+
+
 def resolve_session_root(folder: Path | str) -> Path:
     """Si ``folder`` est un miroir TE×10 (Data_k, 1-K, …), remonte au parent.
 
@@ -1484,6 +1538,19 @@ def _top_wav_names(p: Path) -> set[str]:
     se liste une fois, pas deux.
     """
     names: set[str] = set()
+    cached = _cached_listing(p)
+    if cached is not None:
+        entries, error = cached
+        if error is not None:
+            return set()
+        for entry in entries:
+            try:
+                is_file = entry.is_file(follow_symlinks=False)
+            except OSError:
+                continue
+            if is_file and entry.name.lower().endswith(".wav"):
+                names.add(entry.name.lower())
+        return names
     try:
         with os.scandir(p) as it:
             for entry in it:
@@ -1573,6 +1640,19 @@ def _select_te10_mirror(folder: Path) -> tuple[Path | None, set[str] | None]:
 
 
 def _dir_has_wavs(p: Path) -> bool:
+    cached = _cached_listing(p)
+    if cached is not None:
+        entries, error = cached
+        if error is not None:       # iterdir : tout le listing ou rien
+            return False
+        try:
+            for entry in entries:
+                if (_name_suffix_lower(entry.name) in (".wav", ".w4v")
+                        and entry.is_file()):
+                    return True
+        except OSError:
+            pass
+        return False
     try:
         for child in p.iterdir():
             if child.suffix.lower() in (".wav", ".w4v") and child.is_file():
@@ -1584,6 +1664,9 @@ def _dir_has_wavs(p: Path) -> bool:
 
 def _find_raw_wav_subdir(session_root: Path) -> Path | None:
     """Si les WAV sont logés dans un sous-dossier (ex: Data/), le retourner."""
+    cached = _cached_listing(session_root)
+    if cached is not None:
+        return _first_subdir_with_wavs(cached, RAW_WAV_SUBDIR_NAMES)
     try:
         for child in session_root.iterdir():
             # Nom d'abord : un is_dir() par WAV coûtait 0,5 ms sur disque USB.
@@ -1597,12 +1680,32 @@ def _find_raw_wav_subdir(session_root: Path) -> Path | None:
 
 def _find_data_k_subdir(session_root: Path) -> Path | None:
     """Sous-dossier miroir TE×10 local (Data_k/, 1-K/, …) s'il contient des WAV."""
+    cached = _cached_listing(session_root)
+    if cached is not None:
+        return _first_subdir_with_wavs(cached, MIRROR_PARENT_NAMES)
     try:
         for child in session_root.iterdir():
             if child.name.lower() in MIRROR_PARENT_NAMES and child.is_dir():
                 if _dir_has_wavs(child):
                     return child
     except (OSError, PermissionError):
+        pass
+    return None
+
+
+def _first_subdir_with_wavs(cached, names: set[str]) -> Path | None:
+    """Version listée une fois de ``_find_raw_wav_subdir`` /
+    ``_find_data_k_subdir`` : premier sous-dossier nommé et garni de WAV."""
+    entries, error = cached
+    if error is not None:
+        return None
+    try:
+        for entry in entries:
+            if entry.name.lower() in names and entry.is_dir():
+                child = Path(entry.path)
+                if _dir_has_wavs(child):
+                    return child
+    except OSError:
         pass
     return None
 
@@ -1654,6 +1757,20 @@ def _files_with_suffixes(folder: Path, suffixes: tuple) -> list[Path] | None:
     None si le dossier est illisible.
     """
     out: list[Path] = []
+    cached = _cached_listing(folder)
+    if cached is not None:
+        entries, error = cached
+        if error is not None:
+            return None
+        for entry in entries:
+            if not entry.name.lower().endswith(suffixes):
+                continue
+            try:
+                if entry.is_file():
+                    out.append(Path(entry.path))
+            except OSError:
+                continue
+        return out
     try:
         with os.scandir(folder) as it:
             for entry in it:
@@ -1688,53 +1805,68 @@ def _collect_annexes(folder: Path, state: SessionState) -> None:
             state.has_stats_snapshot = True
 
 
-def _scan_wavs(wav_dir: Path, state: SessionState, sample_wav_for_sr: int = 3) -> list[tuple[Path, int]]:
-    """Liste les WAV du dossier brut. Retourne (chemin, taille) pour le contrôle TE.
+def _scan_wavs(wav_dir: Path, state: SessionState, sample_wav_for_sr: int = 3) -> None:
+    """Compte les WAV du dossier (noms, tailles) et lit la fréquence des
+    ``sample_wav_for_sr`` premiers.
 
     ``os.scandir`` : la taille est déjà dans l'entrée de répertoire Windows,
-    sans un second appel par fichier.
+    sans un second appel par fichier. Un chemin n'est construit que pour
+    les WAV dont l'en-tête est lu.
     """
-    sized: list[tuple[Path, int]] = []
-    try:
-        with os.scandir(wav_dir) as it:
-            for entry in it:
-                try:
-                    is_file = entry.is_file(follow_symlinks=False)
-                except OSError:
-                    continue
-                if not is_file:
-                    continue
-                low = entry.name.lower()
-                if low.endswith(".wav"):
-                    state.n_wav += 1
-                    try:
-                        size = entry.stat(follow_symlinks=False).st_size
-                    except OSError:
-                        size = 0
-                    sized.append((Path(entry.path), size))
-                    state.total_bytes += size
-                    cls = classify_wav_name(entry.name)
-                    if cls == "vigiechiro":
-                        state.n_wav_vigiechiro += 1
-                        m = VIGIECHIRO_RE.match(entry.name)
-                        if m and m.group("suffix"):
-                            state.n_wav_with_000_suffix += 1
-                    elif cls == "raw":
-                        state.n_wav_raw += 1
-                    else:
-                        state.n_wav_unknown += 1
-                elif low.endswith(".w4v"):
-                    state.n_w4v += 1
-    except (OSError, PermissionError):
-        pass
+    sample: list[str] = []
+    # Comme une tranche ``[:n]`` de tous les WAV, n négatif compris.
+    keep_all = sample_wav_for_sr < 0
 
-    for wav, _size in sized[:sample_wav_for_sr]:
-        info = read_wav_info(wav)
+    def _count(entry) -> None:
+        try:
+            is_file = entry.is_file(follow_symlinks=False)
+        except OSError:
+            return
+        if not is_file:
+            return
+        name = entry.name
+        low = name.lower()
+        if low.endswith(".wav"):
+            state.n_wav += 1
+            try:
+                size = entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                size = 0
+            if keep_all or len(sample) < sample_wav_for_sr:
+                sample.append(entry.path)
+            state.total_bytes += size
+            m = VIGIECHIRO_RE.match(name)
+            if m:
+                state.n_wav_vigiechiro += 1
+                if m.group("suffix"):
+                    state.n_wav_with_000_suffix += 1
+            elif classify_wav_name(name) == "raw":
+                state.n_wav_raw += 1
+            else:
+                state.n_wav_unknown += 1
+        elif low.endswith(".w4v"):
+            state.n_w4v += 1
+
+    cached = _cached_listing(wav_dir)
+    if cached is not None:
+        # Entrées lues avant une erreur de listing comprises, comme le
+        # parcours direct ci-dessous.
+        for entry in cached[0]:
+            _count(entry)
+    else:
+        try:
+            with os.scandir(wav_dir) as it:
+                for entry in it:
+                    _count(entry)
+        except (OSError, PermissionError):
+            pass
+
+    for wav in (sample[:sample_wav_for_sr] if keep_all else sample):
+        info = read_wav_info(Path(wav))
         if info:
             state.sr_samples.append(info.sample_rate)
     if state.sr_samples:
         state.looks_time_expanded = rates_look_time_expanded(state.sr_samples)
-    return sized
 
 
 def rates_look_time_expanded(rates) -> bool | None:
@@ -1798,6 +1930,12 @@ def analyze_session(folder: Path, sample_wav_for_sr: int = 3) -> SessionState:
     dans `<session>/Data_k/`.
     """
     folder = resolve_session_root(folder)
+    with _listing_scope():
+        return _analyze_session_root(folder, sample_wav_for_sr)
+
+
+def _analyze_session_root(folder: Path, sample_wav_for_sr: int) -> SessionState:
+    """Corps d'``analyze_session`` : chaque dossier y est listé une fois."""
     s = SessionState(
         path=folder,
         name=folder.name,
