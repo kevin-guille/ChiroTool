@@ -3,9 +3,9 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
-## [Non publié]
+## [0.9.0] - 2026-12-20
 
-Sur `main`, pas dans l'exe 0.8.6.
+`version.py` = `0.9.0` (build 2026-12-20).
 
 - **Logiciel externe** : aucun logiciel d'écoute ou de validation n'est
   plus nommé, ni dans l'interface (Synthèse, CSV nuits, bulles d'aide),
@@ -64,7 +64,7 @@ Correctifs de l'audit du 2026-12-18 :
   Un WAV flottant est refusé aussi en Rust. Un WAV tronqué ou vide est
   une erreur de ce fichier, la préparation continue. Deux tranches au
   même nom : une seule est écrite, l'autre est signalée en avertissement
-  de Préparer. Extension Rust 0.2.1.
+  de Préparer.
 - **Préparer** : une expansion coupée (ChiroTool fermé, PC éteint) est
   repérée. La nuit affiche « TE×10 interrompu », l'Upload est refusé et
   Préparer reprend l'expansion ; l'Historique la montre « commencé, pas
