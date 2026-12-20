@@ -638,6 +638,9 @@ class TestAucunCheminPersonnel:
                 nom = line.split(">=")[0].split("==")[0].strip().lower()
                 assert nom in noms, nom
         assert {"pyinstaller", "maturin"} <= noms
+        # openpyxl lit les tableurs avec defusedxml s'il est présent : sans
+        # lui, l'exe perdait cette protection (constaté sur le 1er build).
+        assert {"defusedxml", "lxml"} <= noms
 
 
 # ---------------------------------------------------------------------------

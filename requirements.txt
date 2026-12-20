@@ -2,6 +2,7 @@
 
 # --- Moteur CLI ---
 openpyxl>=3.1        # lecture/écriture xlsx (Suivi, observations)
+defusedxml>=0.7      # openpyxl : lecture des tableurs protégée contre un XML piégé
 requests>=2.31       # API Vigie-Chiro + Nominatim
 keyring>=24.0        ; sys_platform == "win32"   # stockage token Windows
 
