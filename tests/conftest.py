@@ -23,6 +23,21 @@ def _isolated_appdata(tmp_path_factory, monkeypatch):
                        str(tmp_path_factory.mktemp("localappdata")))
 
 
+@pytest.fixture(autouse=True)
+def _isolated_suivi(tmp_path_factory, monkeypatch):
+    """Aucun test n'écrit dans le vrai Suivi de l'utilisateur.
+
+    Sans Suivi dans les préférences ni dans le dossier courant,
+    ``suivi._resolve_workspace_root`` prend le dossier parent du code : sur
+    le poste du développeur, celui du vrai « Suivi analyse Chiros AAAA.xlsx ».
+    Le dossier de travail est donc un dossier temporaire vide. Un test qui
+    a besoin d'un Suivi remplace toujours ``suivi._default_path``.
+    """
+    import suivi
+    workspace = tmp_path_factory.mktemp("workspace")
+    monkeypatch.setattr(suivi, "_resolve_workspace_root", lambda: workspace)
+
+
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", ""}
 
 
