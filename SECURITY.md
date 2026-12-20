@@ -63,7 +63,10 @@ Depuis la version qui suit la 0.8.6, chaque exe construit par
 propriétés (Détails, Commentaires) et dans `SHA256SUMS.txt` à côté de l'exe.
 Vérification : `Get-FileHash ChiroTool.exe -Algorithm SHA256`
 sous Windows, ou `sha256sum -c SHA256SUMS.txt`. L'extension Rust embarquée
-vient du `rust_ext/src/lib.rs` du même commit.
+vient du `rust_ext/src/lib.rs` du même commit. Les paquets embarqués ont les
+versions de `requirements-build.txt` au même commit, et l'exe ne contient
+aucun chemin du poste de build (`python build_checks.py --scan-exe
+ChiroTool.exe` le vérifie).
 
 ## Données sensibles
 

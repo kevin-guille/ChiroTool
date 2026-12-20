@@ -10,12 +10,17 @@ Pas importé par l'application. Testable seul.
   demande explicitement (``CHIROTOOL_BUILD_NO_RUST=1``) : l'extension n'est
   alors pas embarquée.
 - La ressource de version de l'exe porte le commit d'où il vient.
+- Aucun chemin personnel du poste de build (``C:\\Users\\<nom>``) ne doit
+  finir dans l'exe : ni dans l'extension Rust avant le build, ni dans
+  l'exe construit (``python build_checks.py --scan-exe <exe>``, lancé par
+  ``build_exe.ps1``).
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 NO_RUST_ENV = "CHIROTOOL_BUILD_NO_RUST"
@@ -40,11 +45,90 @@ def rust_source_hash(lib_rs: Path) -> int:
 
 def _rebuild_hint(lib_rs: Path) -> str:
     return (
-        "Reconstruire et installer la roue depuis ce dépôt :\n"
-        f"  cd {Path(lib_rs).parent.parent}\n"
-        "  maturin build --release\n"
-        "  pip install --user --force-reinstall <roue de target/wheels>\n"
+        "build_exe.ps1 recompile l'extension depuis ce dépôt (sans chemin "
+        "personnel) et l'installe dans .venv-build.\n"
         f"Ou construire sans Rust : {NO_RUST_ENV}=1 (TE×10 en Python seul).")
+
+
+def personal_markers(env=None) -> list[str]:
+    """Chemins du poste de build qui ne doivent jamais finir dans l'exe.
+
+    Le dossier personnel (``USERPROFILE``) sous ses deux écritures, et
+    ``\\Users\\<nom>`` pour un chemin sur un autre disque. Le nom seul n'est
+    pas cherché : un nom court (« user ») se trouve partout dans le code.
+    """
+    env = os.environ if env is None else env
+    out: list[str] = []
+    home = str(env.get("USERPROFILE") or "").strip().rstrip("\\/")
+    user = str(env.get("USERNAME") or "").strip()
+    if home:
+        out += [home, home.replace("\\", "/")]
+    if user:
+        out += [f"\\Users\\{user}\\", f"/Users/{user}/"]
+    seen, uniq = set(), []
+    for m in out:
+        if m.lower() not in seen:
+            seen.add(m.lower())
+            uniq.append(m)
+    return uniq
+
+
+def find_personal_paths(data: bytes, markers) -> list[str]:
+    """Marqueurs présents dans ``data`` (UTF-8 ou UTF-16, casse ignorée)."""
+    low = bytes(data).lower()
+    found = []
+    for m in markers:
+        for enc in ("utf-8", "utf-16-le"):
+            if m.lower().encode(enc) in low:
+                found.append(m)
+                break
+    return found
+
+
+def exe_personal_paths(exe: Path, markers) -> list[str]:
+    """Entrées de l'exe PyInstaller où figure un chemin personnel.
+
+    Lit l'exe brut, chaque entrée de l'archive (décompressée), et chaque
+    module Python de l'archive PYZ. Retourne ``["<entrée> : <marqueur>"]``.
+    """
+    import tempfile
+    from PyInstaller.archive.readers import CArchiveReader, ZlibArchiveReader
+    exe = Path(exe)
+    hits = [f"(exe) : {m}" for m in find_personal_paths(exe.read_bytes(), markers)]
+    car = CArchiveReader(str(exe))
+    for name in car.toc:
+        try:
+            data = car.extract(name)
+        except Exception:
+            continue
+        if not isinstance(data, (bytes, bytearray)):
+            continue
+        hits += [f"{name} : {m}" for m in find_personal_paths(data, markers)]
+        if not name.lower().endswith(".pyz"):
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            pyz_path = Path(tmp) / "archive.pyz"
+            pyz_path.write_bytes(data)
+            pyz = ZlibArchiveReader(str(pyz_path))
+            for mod in pyz.toc:
+                try:
+                    raw = pyz.extract(mod, raw=True)
+                except Exception:
+                    continue
+                if isinstance(raw, (bytes, bytearray)):
+                    hits += [f"{name}/{mod} : {m}"
+                             for m in find_personal_paths(raw, markers)]
+    return hits
+
+
+def _extension_files(mod) -> list[Path]:
+    """Fichiers binaires de l'extension importée (``.pyd`` / ``.so``)."""
+    where = getattr(mod, "__file__", None)
+    if not where:
+        return []
+    folder = Path(where).parent
+    return sorted(p for p in folder.iterdir()
+                  if p.suffix.lower() in (".pyd", ".so") and p.is_file())
 
 
 def rust_extension_to_embed(lib_rs: Path, *, env=None, import_module=None) -> bool:
@@ -78,6 +162,14 @@ def rust_extension_to_embed(lib_rs: Path, *, env=None, import_module=None) -> bo
             "Build refusé : l'extension chirotool_fast installée ne vient pas "
             f"du lib.rs actuel (empreinte {got:016x}, attendu {want:016x}).\n"
             + _rebuild_hint(lib_rs))
+    markers = personal_markers(env)
+    for binary in _extension_files(mod):
+        leaked = find_personal_paths(binary.read_bytes(), markers)
+        if leaked:
+            raise SystemExit(
+                f"Build refusé : l'extension {binary.name} contient un chemin "
+                f"personnel du poste ({leaked[0]}). La compiler avec "
+                "build_exe.ps1, qui retire ces chemins (--remap-path-prefix).")
     return True
 
 
@@ -135,3 +227,28 @@ def version_info_text(version: str, comments: str) -> str:
         "  ]\n"
         ")\n"
     )
+
+
+def main(argv=None) -> int:
+    """``python build_checks.py --scan-exe <exe>`` : 0 si l'exe ne contient
+    aucun chemin personnel du poste, 1 sinon (entrées nommées)."""
+    import argparse
+    ap = argparse.ArgumentParser(description="Contrôles de build ChiroTool")
+    ap.add_argument("--scan-exe", type=Path, required=True)
+    args = ap.parse_args(argv)
+    markers = personal_markers()
+    if not markers:
+        print("Contrôle des chemins personnels impossible : USERPROFILE vide.")
+        return 1
+    hits = exe_personal_paths(args.scan_exe, markers)
+    if hits:
+        print(f"[ECHEC] {len(hits)} chemin(s) personnel(s) dans l'exe :")
+        for h in hits[:20]:
+            print(f"  {h}")
+        return 1
+    print("Aucun chemin personnel dans l'exe.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -169,6 +169,13 @@ Correctifs de l'audit du 2026-12-18 :
   bandeau « Analyse terminée », mode portable, FAQ 0.7.2 et WAV déjà en
   TE×10, journal en mode portable, gain de l'extension Rust). La FAQ 0.7.2
   dit de garder le manifest d'une nuit déjà envoyée.
+- **Construction de l'exe** : `build_exe.ps1` construit dans `.venv-build`
+  avec les versions figées de `requirements-build.txt`, plus avec les
+  paquets du poste. L'exe 0.8.6 contenait, dans l'extension Rust, le
+  chemin du dossier personnel du poste de build (messages de panique des
+  dépendances) : l'extension est maintenant recompilée sans ce chemin, et
+  l'exe construit est relu entièrement (`build_checks.py --scan-exe`) ;
+  un chemin personnel trouvé, il est supprimé.
 - **Ligne de commande** : `pipeline.py --advance` est retiré ; l'interface
   enchaîne les phases, `pipeline.py --only PHASE` reste pour une phase.
 - **Tests** : aucun test ne sort plus sur le réseau.

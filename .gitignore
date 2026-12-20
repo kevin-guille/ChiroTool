@@ -65,3 +65,6 @@ docs/_preview*.png
 docs/_p1*.png
 docs/_chk.png
 docs/_v.png
+
+# Environnement de build (build_exe.ps1)
+.venv-build/

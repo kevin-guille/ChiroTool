@@ -511,6 +511,133 @@ class TestLienExeCommit:
 
 
 # ---------------------------------------------------------------------------
+# B4 : aucun chemin personnel du poste de build dans l'exe
+# ---------------------------------------------------------------------------
+
+HOME = r"C:\Users\testeur"
+ENV_PERSO = {"USERPROFILE": HOME, "USERNAME": "testeur"}
+
+
+class TestAucunCheminPersonnel:
+
+    def test_marqueurs_du_poste(self):
+        from build_checks import personal_markers
+        marks = personal_markers(ENV_PERSO)
+        assert HOME in marks and "C:/Users/testeur" in marks
+        assert "\\Users\\testeur\\" in marks
+        assert personal_markers({}) == []
+
+    @pytest.mark.parametrize("data, trouve", [
+        (b"panic at C:\\Users\\testeur\\.cargo\\registry", True),
+        ("c:\\users\\TESTEUR\\x".encode("utf-16-le"), True),
+        (b"D:\\Users\\testeur\\projet", True),
+        (b"/cargo/registry/hashbrown", False),
+        (b"C:\\Users\\autre\\x", False),
+    ])
+    def test_recherche_dans_des_octets(self, data, trouve):
+        from build_checks import find_personal_paths, personal_markers
+        assert bool(find_personal_paths(data, personal_markers(ENV_PERSO))) is trouve
+
+    def _ext(self, tmp_path, contenu):
+        pkg = tmp_path / "site" / "chirotool_fast"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "chirotool_fast.cp313-win_amd64.pyd").write_bytes(contenu)
+        return types.SimpleNamespace(
+            source_hash=lambda: 0x85944171f73967e8,
+            __file__=str(pkg / "__init__.py"))
+
+    def _lib(self, tmp_path):
+        lib = tmp_path / "rust_ext" / "src" / "lib.rs"
+        lib.parent.mkdir(parents=True)
+        lib.write_bytes(b"foobar")
+        return lib
+
+    def test_extension_avec_chemin_personnel_refusee(self, tmp_path):
+        from build_checks import rust_extension_to_embed
+        mod = self._ext(tmp_path, b"MZ..rayon " + HOME.encode() + b"\\.cargo")
+        with pytest.raises(SystemExit, match="chemin personnel"):
+            rust_extension_to_embed(self._lib(tmp_path), env=ENV_PERSO,
+                                    import_module=lambda n: mod)
+
+    def test_extension_propre_embarquee(self, tmp_path):
+        from build_checks import rust_extension_to_embed
+        mod = self._ext(tmp_path, b"MZ..rayon /cargo/registry/rayon")
+        assert rust_extension_to_embed(
+            self._lib(tmp_path), env=ENV_PERSO,
+            import_module=lambda n: mod) is True
+
+    def _exe(self, tmp_path, ou):
+        pytest.importorskip("PyInstaller")
+        from PyInstaller.archive.writers import CArchiveWriter, ZlibArchiveWriter
+        chemin = HOME + "\\projet\\cache"
+        src = f"X = {chemin!r}\n" if ou == "module" else "X = 1\n"
+        pyz = tmp_path / "a.pyz"
+        ZlibArchiveWriter(str(pyz), [("outil", "outil.py", "PYMODULE")],
+                          code_dict={"outil": compile(src, "outil.py", "exec")})
+        donnee = tmp_path / "donnee.txt"
+        donnee.write_text(chemin if ou == "donnee" else "neutre",
+                          encoding="utf-8")
+        exe = tmp_path / "ChiroTool.exe"
+        CArchiveWriter(str(exe), [("PYZ.pyz", str(pyz), False, "z"),
+                                  ("donnee.txt", str(donnee), True, "x")],
+                       "python313.dll")
+        return exe
+
+    @pytest.mark.parametrize("ou, entree", [
+        ("module", "PYZ.pyz/outil"),      # chemin en dur dans un module
+        ("donnee", "donnee.txt"),         # donnée compressée de l'archive
+        ("nulle_part", None),
+    ])
+    def test_exe_relu_entierement(self, tmp_path, ou, entree):
+        from build_checks import exe_personal_paths, personal_markers
+        hits = exe_personal_paths(self._exe(tmp_path, ou),
+                                  personal_markers(ENV_PERSO))
+        if entree is None:
+            assert hits == []
+        else:
+            assert hits and all(h.startswith(entree + " : ") for h in hits)
+
+    def test_commande_scan_exe(self, tmp_path, monkeypatch, capsys):
+        import build_checks
+        exe = self._exe(tmp_path, "donnee")
+        monkeypatch.setenv("USERPROFILE", HOME)
+        monkeypatch.setenv("USERNAME", "testeur")
+        assert build_checks.main(["--scan-exe", str(exe)]) == 1
+        assert "donnee.txt" in capsys.readouterr().out
+        (tmp_path / "p").mkdir()
+        propre = self._exe(tmp_path / "p", "nulle_part")
+        assert build_checks.main(["--scan-exe", str(propre)]) == 0
+
+    def test_build_exe_venv_fige_et_controle(self):
+        text = (ROOT / "build_exe.ps1").read_text(encoding="ascii")
+        assert ".venv-build" in text
+        assert "-r requirements-build.txt" in text
+        assert "--remap-path-prefix=$($env:USERPROFILE)=/home" in text
+        assert "build_checks.py --scan-exe $exe" in text
+        # Plus aucun appel au Python du poste pour PyInstaller ou maturin.
+        assert "python -m PyInstaller" not in text
+        assert "& $py -m PyInstaller" in text
+        assert ".venv-build/" in (ROOT / ".gitignore").read_text(encoding="utf-8")
+
+    def test_versions_de_build_figees(self):
+        lignes = [l.split("#")[0].strip() for l in (
+            ROOT / "requirements-build.txt").read_text(
+                encoding="utf-8").splitlines()]
+        pins = dict(l.split("==", 1) for l in lignes if l)
+        assert all(v and "*" not in v for v in pins.values())
+        noms = {n.lower().replace("_", "-") for n in pins}
+        # Chaque dépendance de l'application est figée pour l'exe.
+        for line in (ROOT / "requirements.txt").read_text(
+                encoding="utf-8").splitlines():
+            line = line.split("#")[0].split(";")[0].strip()
+            if line:
+                nom = line.split(">=")[0].split("==")[0].strip().lower()
+                assert nom in noms, nom
+        assert {"pyinstaller", "maturin"} <= noms
+
+
+# ---------------------------------------------------------------------------
 # B5 : CI
 # ---------------------------------------------------------------------------
 

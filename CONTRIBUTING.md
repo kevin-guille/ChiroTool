@@ -74,10 +74,14 @@ tout fonctionne en Python pur.
 Construire l'exe : `.\build_exe.ps1`. Le script refuse un arbre avec des
 modifications non committées, écrit le commit dans les propriétés de l'exe
 (Commentaires) et un `SHA256SUMS.txt` à côté de l'exe, dans
-`dist\<version>\`. Le build s'arrête si l'extension Rust installée ne
-vient pas du `rust_ext/src/lib.rs` actuel ; `CHIROTOOL_BUILD_NO_RUST=1`
-construit sans elle. Un exe publié n'est jamais remplacé sous le même
-numéro : une correction donne une nouvelle version.
+`dist\<version>\`. Il construit dans `.venv-build` (ignoré par git) avec
+les versions figées de `requirements-build.txt`, jamais avec les paquets du
+poste. Il recompile l'extension Rust depuis `rust_ext/src/lib.rs` sans
+chemin du poste (`--remap-path-prefix`) ; il faut donc `cargo`, ou
+`CHIROTOOL_BUILD_NO_RUST=1` pour construire sans elle. Après le build,
+l'exe est relu entièrement : un chemin `C:\Users\<nom>` trouvé, il est
+supprimé. Un exe publié n'est jamais remplacé sous le même numéro : une
+correction donne une nouvelle version.
 
 ---
 

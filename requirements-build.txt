@@ -1,0 +1,42 @@
+# Versions figées pour construire ChiroTool.exe (build_exe.ps1).
+# Installées dans .venv-build, à côté de ce fichier, jamais dans le Python
+# de l'utilisateur : l'exe ne dépend pas de ce qui traîne sur le poste.
+# Windows, Python 3.13. Changer une version ici, c'est changer l'exe :
+# relancer la suite de tests avant le build.
+
+# Application
+customtkinter==5.2.2
+darkdetect==0.8.0
+tkintermapview==1.29
+geocoder==1.38.1
+click==8.1.8
+colorama==0.4.6
+decorator==5.2.1
+future==1.0.0
+ratelim==0.1.6
+six==1.17.0
+pyperclip==1.11.0
+openpyxl==3.1.5
+et-xmlfile==2.0.0
+requests==2.33.0
+certifi==2025.10.5
+charset-normalizer==3.4.2
+idna==3.10
+urllib3==2.4.0
+keyring==25.7.0
+jaraco.classes==3.4.0
+jaraco.context==6.1.2
+jaraco.functools==4.4.0
+more-itertools==11.0.2
+pywin32-ctypes==0.2.3
+pywin32==311
+pillow==13.0.0
+
+# Construction
+pyinstaller==6.19.0
+pyinstaller-hooks-contrib==2026.4
+altgraph==0.17.4
+pefile==2024.8.26
+packaging==25.0
+setuptools==82.0.0
+maturin==1.13.1

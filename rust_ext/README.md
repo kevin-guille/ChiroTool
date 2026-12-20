@@ -108,11 +108,17 @@ maturin build --release
 pip install --force-reinstall target/wheels/chirotool_fast-*.whl
 ```
 
+Pour l'exe, ne pas utiliser cette roue : `build_exe.ps1` recompile
+l'extension avec `--remap-path-prefix` (les messages de panique des
+dépendances gardent sinon le chemin `C:\Users\<nom>\...\.cargo`) et
+l'installe dans `.venv-build`.
+
 `ChiroTool.spec` n'embarque l'extension que si elle vient du
 `src/lib.rs` actuel : `source_hash()` (empreinte FNV-1a 64 bits de
-`lib.rs`, calculée à la compilation) doit correspondre au fichier.
-Sinon le build s'arrête : reconstruire et réinstaller la roue. Pour
-construire l'exe sans l'extension : `CHIROTOOL_BUILD_NO_RUST=1`.
+`lib.rs`, calculée à la compilation) doit correspondre au fichier, et
+le `.pyd` ne doit contenir aucun chemin du poste. Sinon le build
+s'arrête. Pour construire l'exe sans l'extension :
+`CHIROTOOL_BUILD_NO_RUST=1`.
 L'empreinte dépend des octets du fichier, fins de ligne comprises :
 compiler et construire l'exe depuis le même arbre.
 

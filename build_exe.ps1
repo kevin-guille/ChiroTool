@@ -1,13 +1,16 @@
 # build_exe.ps1 - compile ChiroTool.exe depuis ce dossier.
 #
-# Prerequis (deja installes si tu peux lancer gui_app.py) :
-#   - Python 3.13+
-#   - pip install pyinstaller customtkinter tkintermapview openpyxl requests keyring Pillow
-#   - (optionnel, acceleration x2 sur NVMe local) :
-#       - rustup + cargo (scoop install rustup puis rustup default stable)
-#       - pip install maturin
-#       - cd rust_ext ; maturin build --release
-#       - pip install --user --force-reinstall (Get-ChildItem target/wheels/*.whl).FullName
+# Prerequis :
+#   - Python 3.13 (python dans le PATH)
+#   - pour l'extension Rust (acceleration x2 sur NVMe local) : rustup + cargo
+#     (scoop install rustup puis rustup default stable)
+#   - reseau au premier build (remplissage de .venv-build)
+#
+# Le build se fait dans .venv-build, a cote de ce script, avec les versions
+# figees de requirements-build.txt : l'exe ne depend pas des paquets
+# installes sur le poste. L'extension Rust est recompilee depuis
+# rust_ext/src/lib.rs, sans chemin personnel du poste (--remap-path-prefix),
+# puis installee dans .venv-build. CHIROTOOL_BUILD_NO_RUST=1 : build sans Rust.
 #
 # Usage  : .\build_exe.ps1
 # Sortie : dist\<version>\ChiroTool.exe (~36 MB), version lue dans version.py,
@@ -18,10 +21,12 @@
 # correspondre exactement a un commit. Le commit est ecrit dans la ressource
 # de version de l'exe (Proprietes, Details, Commentaires).
 # ChiroTool.spec refuse aussi une extension Rust qui ne vient pas du
-# rust_ext/src/lib.rs actuel (CHIROTOOL_BUILD_NO_RUST=1 : build sans Rust).
+# rust_ext/src/lib.rs actuel, ou qui contient un chemin personnel.
+# Apres le build, l'exe est relu entierement (build_checks.py --scan-exe) :
+# un chemin personnel (C:\Users\<nom>) trouve, l'exe est supprime.
 #
 # Note : ce script est un raccourci de confort. La commande de reference reste
-#        python -m PyInstaller ChiroTool.spec --noconfirm --distpath dist\<version>
+#        .venv-build\Scripts\python.exe -m PyInstaller ChiroTool.spec --noconfirm --distpath dist\<version>
 # Encodage ASCII pur volontaire : Windows PowerShell 5.1 lit les .ps1 sans BOM
 # en ANSI ; rester en ASCII evite tout probleme de parsing.
 
@@ -32,23 +37,27 @@ Set-Location $here
 Write-Host "=== ChiroTool build ===" -ForegroundColor Cyan
 Write-Host "  cwd : $here"
 
-# Verifs : python present, et PyInstaller lancable via python -m
-$missing = @()
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) { $missing += "python" }
-$hasPyi = $true
-try {
-    python -m PyInstaller --version | Out-Null
-    if ($LASTEXITCODE -ne 0) { $hasPyi = $false }
-} catch { $hasPyi = $false }
-if (-not $hasPyi) { $missing += "pyinstaller" }
-if ($missing.Count -gt 0) {
-    Write-Host "Manquant : $($missing -join ', ')" -ForegroundColor Red
-    Write-Host "Installe avec : python -m pip install --user pyinstaller"
+function Fail($msg) {
+    Write-Host "[ECHEC] $msg" -ForegroundColor Red
     exit 1
 }
 
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) { Fail "python introuvable" }
+
+# Environnement de build : .venv-build, versions figees
+$venv = Join-Path $here ".venv-build"
+$py = Join-Path $venv "Scripts\python.exe"
+if (-not (Test-Path $py)) {
+    Write-Host "`nCreation de .venv-build..." -ForegroundColor Yellow
+    python -m venv $venv
+    if ($LASTEXITCODE -ne 0) { Fail "creation de .venv-build" }
+}
+Write-Host "`nPaquets figes (requirements-build.txt)..." -ForegroundColor Yellow
+& $py -m pip install --disable-pip-version-check -q -r requirements-build.txt
+if ($LASTEXITCODE -ne 0) { Fail "installation de requirements-build.txt dans .venv-build" }
+
 # Version cible, lue dans version.py
-$ver = (python -c "from version import __version__; print(__version__)" | Out-String).Trim()
+$ver = (& $py -c "from version import __version__; print(__version__)" | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $ver) {
     Write-Host "[ECHEC] version.py illisible" -ForegroundColor Red
     exit 1
@@ -78,13 +87,44 @@ if ($dirty) {
 }
 Write-Host "  commit  : $commit"
 
+# Extension Rust : recompilee sans chemin personnel, installee dans .venv-build
+if ($env:CHIROTOOL_BUILD_NO_RUST -ne "1") {
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        Fail "cargo introuvable : installer rustup, ou CHIROTOOL_BUILD_NO_RUST=1 pour un build sans Rust"
+    }
+    Write-Host "`nExtension Rust (sans chemin personnel)..." -ForegroundColor Yellow
+    $cargoHome = $env:CARGO_HOME
+    if (-not $cargoHome) { $cargoHome = Join-Path $env:USERPROFILE ".cargo" }
+    $rustDir = Join-Path $here "rust_ext"
+    # Separateur 0x1f : un chemin avec espaces reste un seul argument.
+    $flags = @(
+        "--remap-path-prefix=$($env:USERPROFILE)=/home",
+        "--remap-path-prefix=$cargoHome=/cargo",
+        "--remap-path-prefix=$rustDir=/rust_ext"
+    )
+    $env:CARGO_ENCODED_RUSTFLAGS = ($flags -join [char]0x1f)
+    $wheelDir = Join-Path $here "build\rust_wheel"
+    Remove-Item -Recurse -Force $wheelDir -ErrorAction SilentlyContinue | Out-Null
+    Push-Location $rustDir
+    & $py -m maturin build --release --interpreter $py --out $wheelDir
+    $code = $LASTEXITCODE
+    Pop-Location
+    Remove-Item Env:\CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
+    if ($code -ne 0) { Fail "compilation de l'extension Rust (code $code)" }
+    $whl = Get-ChildItem (Join-Path $wheelDir "chirotool_fast-*.whl") | Select-Object -First 1
+    if (-not $whl) { Fail "roue chirotool_fast introuvable dans build\rust_wheel" }
+    & $py -m pip install --disable-pip-version-check -q --force-reinstall --no-deps $whl.FullName
+    if ($LASTEXITCODE -ne 0) { Fail "installation de $($whl.Name) dans .venv-build" }
+    Write-Host "  $($whl.Name)"
+}
+
 # Nettoyage : dossier de travail et sortie de CETTE version seulement
 Write-Host "`nNettoyage..." -ForegroundColor Yellow
 Remove-Item -Recurse -Force build, $out -ErrorAction SilentlyContinue | Out-Null
 
 # Build (la reference : PyInstaller direct)
 Write-Host "`nCompilation (2-3 min)..." -ForegroundColor Yellow
-python -m PyInstaller --clean --noconfirm --distpath $out --workpath build ChiroTool.spec
+& $py -m PyInstaller --clean --noconfirm --distpath $out --workpath build ChiroTool.spec
 if ($LASTEXITCODE -ne 0) {
     Write-Host "`n[ECHEC] Compilation echouee (code $LASTEXITCODE)" -ForegroundColor Red
     exit $LASTEXITCODE
@@ -93,6 +133,13 @@ if ($LASTEXITCODE -ne 0) {
 # Recap : taille, FileVersion et empreinte a reporter dans les notes de release
 $exe = Join-Path $out "ChiroTool.exe"
 if (Test-Path $exe) {
+    # Aucun chemin personnel du poste dans l'exe (extension, modules, donnees)
+    Write-Host "`nControle des chemins personnels..." -ForegroundColor Yellow
+    & $py build_checks.py --scan-exe $exe
+    if ($LASTEXITCODE -ne 0) {
+        Remove-Item -Force $exe -ErrorAction SilentlyContinue
+        Fail "chemin personnel trouve dans l'exe : exe supprime"
+    }
     $item = Get-Item $exe
     Write-Host "`n[OK] Build reussi" -ForegroundColor Green
     Write-Host ("  {0,-30} {1,8:N1} MB" -f $exe, ($item.Length / 1MB))
