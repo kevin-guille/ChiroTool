@@ -112,6 +112,8 @@ Correctifs de l'audit du 2026-12-18 :
     erreur à chaque envoi ;
   - les initiales de la copie de validation sont devinées une seule fois,
     sans le portail, ou reprises d'une copie déjà validée, puis gardées ;
+    elles se lisent et se changent dans Préférences → Général (1 à 5
+    lettres) ;
   - une ligne changée dans Excel après envoi apparaît « modifiée » ;
   - pendant un envoi, la saisie et la fermeture de la fenêtre sont
     refusées ; jeton expiré ou réseau coupé : le lot s'arrête et donne le

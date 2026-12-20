@@ -683,7 +683,7 @@ class TestJeton:
         gui_onboarding.OnboardingWizard._on_test_token_step(fake)
         assert "injoignable" in status[-1]
 
-    def _prefs(self, monkeypatch, token, rows=None):
+    def _prefs(self, monkeypatch, token, rows=None, initiales=""):
         import gui_preferences
         saved = {"token": [], "settings": [], "materiels": []}
         errors = []
@@ -709,7 +709,8 @@ class TestJeton:
             threshold_sliders={k: (_Var(0.5),) for k in
                                ("chiros", "orthos", "micromam", "oiseaux")},
             silent_var=_Var("keep"), unknown_var=_Var("keep"),
-            chirosurf_var=_Var(""), on_apply=None,
+            chirosurf_var=_Var(""), initiales_var=_Var(initiales),
+            on_apply=None,
             master=SimpleNamespace(after=lambda ms, fn: None),
             destroy=lambda: destroyed.append(1),
             _materiel_rows=rows or [], _materiels=[],
@@ -759,6 +760,44 @@ class TestJeton:
         _bind(gui_onboarding.OnboardingWizard, fake, "_save_token_step")
         gui_onboarding.OnboardingWizard._on_next(fake)
         assert saved == [GOOD] and rendered == [1]
+
+
+# ---------------------------------------------------------------------------
+# Initiales de la copie validée, dans Préférences
+# ---------------------------------------------------------------------------
+
+class TestInitialesPreferences:
+
+    def _save(self, monkeypatch, text):
+        import gui_preferences
+        fake, saved, errors, destroyed = TestJeton()._prefs(
+            monkeypatch, "", initiales=text)
+        gui_preferences.PreferencesDialog._on_save(fake)
+        return fake, saved, errors, destroyed
+
+    def test_saisie_mise_en_majuscules(self, monkeypatch):
+        fake, saved, errors, destroyed = self._save(monkeypatch, " kg ")
+        assert errors == [] and destroyed == [1]
+        assert fake.settings.validation_initiales == "KG"
+
+    def test_vide_redevient_devine(self, monkeypatch):
+        fake, saved, errors, destroyed = self._save(monkeypatch, "")
+        assert errors == [] and fake.settings.validation_initiales is None
+
+    @pytest.mark.parametrize("text", ["K G", "KÉ", "K1", "ABCDEF", "_KG"])
+    def test_saisie_refusee_rien_enregistre(self, monkeypatch, text):
+        fake, saved, errors, destroyed = self._save(monkeypatch, text)
+        assert saved["settings"] == [] and saved["token"] == []
+        assert errors and "1 à 5 lettres" in errors[0]
+        assert destroyed == []
+
+    def test_la_validation_reprend_les_initiales_saisies(self, tmp_path):
+        """Valider lit la valeur des préférences avant toute devinette."""
+        import gui_app
+        from types import SimpleNamespace
+        fake = SimpleNamespace(settings=SimpleNamespace(
+            validation_initiales="AB"))
+        assert gui_app.ChiroToolApp._guess_initiales(fake, tmp_path) == "AB"
 
 
 # ---------------------------------------------------------------------------

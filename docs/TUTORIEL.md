@@ -673,7 +673,8 @@ les envoie, suit l'analyse et archive. Deux usages restent **distincts** :
      logiciel indiqué dans Préférences → Outils externes. C'est une écoute, pas une
      validation.
 4. Vos validations sont sauvegardées dans un nouveau tableur suffixé de vos
-   initiales (ex : `…_AB.xlsx`). Un bandeau **« ● modifications non
+   initiales (ex : `…_AB.xlsx`), à régler dans **Préférences → Général →
+   Initiales** (vides, elles sont devinées une fois puis gardées). Un bandeau **« ● modifications non
    enregistrées »** (titre + bouton *Enregistrer* orangé) vous rappelle de
    sauvegarder ; il disparaît après enregistrement.
 

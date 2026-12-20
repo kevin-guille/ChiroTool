@@ -62,6 +62,22 @@ def materiel_rows_problem(rows) -> str | None:
     return None
 
 
+
+def initiales_from_text(text: str | None) -> tuple[str | None, str | None]:
+    """Initiales saisies → ``(valeur, problème)``.
+
+    Vide : ``(None, None)``, elles seront devinées à la prochaine
+    validation. Sinon 1 à 5 lettres sans accent, mises en majuscules :
+    elles entrent dans le nom du fichier (``…_KG.xlsx``).
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None, None
+    if not (raw.isascii() and raw.isalpha() and len(raw) <= 5):
+        return None, ("Initiales : 1 à 5 lettres sans accent ni espace "
+                      f"(saisi : « {raw} »).")
+    return raw.upper(), None
+
 class PreferencesDialog(ctk.CTkToplevel):
     """Fenêtre modale de préférences."""
 
@@ -202,9 +218,30 @@ class PreferencesDialog(ctk.CTkToplevel):
             anchor="w", justify="left", wraplength=560).grid(
             row=10, column=0, sticky="ew", padx=16, pady=(0, 8))
 
-        ctk.CTkLabel(tab, text="Stockage des préférences",
+        # --- Validation : initiales de la copie validée (…_KG.xlsx)
+        ctk.CTkLabel(tab, text="Validation",
                       font=ctk.CTkFont(size=14, weight="bold"),
                       anchor="w").grid(row=11, column=0, sticky="ew",
+                                        padx=16, pady=(16, 4))
+        ini_row = ctk.CTkFrame(tab, fg_color="transparent")
+        ini_row.grid(row=12, column=0, sticky="ew", padx=16, pady=(0, 2))
+        ctk.CTkLabel(ini_row, text="Initiales :", width=120,
+                      anchor="w").pack(side="left")
+        self.initiales_var = ctk.StringVar(
+            value=getattr(self.settings, "validation_initiales", None) or "")
+        ctk.CTkEntry(ini_row, textvariable=self.initiales_var,
+                      width=80).pack(side="left")
+        ctk.CTkLabel(
+            tab, text="Ajoutées au nom de la copie validée d'une nuit "
+                      "(ex : …_KG.xlsx). 1 à 5 lettres. Vide : devinées à la "
+                      "prochaine validation.",
+            font=ctk.CTkFont(size=10), text_color=("gray50", "gray60"),
+            anchor="w", justify="left", wraplength=560).grid(
+            row=13, column=0, sticky="ew", padx=16, pady=(0, 8))
+
+        ctk.CTkLabel(tab, text="Stockage des préférences",
+                      font=ctk.CTkFont(size=14, weight="bold"),
+                      anchor="w").grid(row=14, column=0, sticky="ew",
                                         padx=16, pady=(16, 4))
 
         from gui_config import storage_info
@@ -219,7 +256,7 @@ class PreferencesDialog(ctk.CTkToplevel):
                       font=ctk.CTkFont(size=11),
                       text_color=("gray30", "gray70"),
                       justify="left", anchor="w", wraplength=560).grid(
-            row=12, column=0, sticky="ew", padx=16, pady=(0, 16))
+            row=15, column=0, sticky="ew", padx=16, pady=(0, 16))
 
     def _on_remember_ws_toggle(self):
         """Persiste le choix de mémoriser le dernier dossier."""
@@ -1219,6 +1256,14 @@ class PreferencesDialog(ctk.CTkToplevel):
                 parent=self,
             )
             return
+        initiales, ini_problem = initiales_from_text(self.initiales_var.get())
+        if ini_problem:
+            messagebox.showerror(
+                "Initiales",
+                f"{ini_problem}\n\nRien n'a été enregistré.",
+                parent=self,
+            )
+            return
         problem = materiel_rows_problem(getattr(self, "_materiel_rows", []))
         if problem:
             messagebox.showerror(
@@ -1246,6 +1291,7 @@ class PreferencesDialog(ctk.CTkToplevel):
         self.settings.silent_policy = self.silent_var.get()
         self.settings.unknown_action = self.unknown_var.get()
         self.settings.chirosurf_path = self.chirosurf_var.get().strip() or None
+        self.settings.validation_initiales = initiales
 
         save_settings(self.settings)
 
