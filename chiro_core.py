@@ -181,12 +181,6 @@ class SummaryInfo:
     battery_end: float | None = None
     n_fs_files_total: int = 0
 
-    @property
-    def temp_range_str(self) -> str:
-        if self.temp_start is not None and self.temp_end is not None:
-            return f"{self.temp_start:.0f}-{self.temp_end:.0f}"
-        return ""
-
 
 @dataclass
 class TitleyLogInfo:

@@ -175,15 +175,6 @@ def _col_map(headers: list[str]) -> dict[str, int]:
 # Décision par contact puis par fichier
 # ---------------------------------------------------------------------------
 
-DECISIONS = (
-    "kept",
-    "deleted_noise",
-    "deleted_low_confidence",
-    "deleted_group_disabled",
-    "deleted_unknown_group",   # par défaut gardé, mais paramétrable
-)
-
-
 def decide_contact(
     taxon: str | None,
     proba: float | None,

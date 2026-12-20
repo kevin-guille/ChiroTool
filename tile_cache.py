@@ -30,7 +30,6 @@ _log = logging.getLogger("chirotool.tiles")
 
 TILE_MAX_AGE_S = 7 * 24 * 3600     # OSM : max-age ~1 j + stale-while-revalidate 7 j
 TILE_CACHE_MAX = 20000             # ~20 Ko la tuile OSM : de l'ordre de 400 Mo
-TILE_TIMEOUT_S = 20
 
 _SCHEMA = (
     # Tables de tkintermapview (chargeur hors ligne), à l'identique.

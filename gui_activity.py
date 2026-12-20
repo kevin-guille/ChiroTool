@@ -653,12 +653,6 @@ class ActivityPanel(ctk.CTkFrame):
         self._refresh_filters_ui()
         self._redraw()
 
-    def _discover_xlsx(self) -> list[Path]:
-        """Compat tests / appels externes : même règle que le cache disque."""
-        if self.workspace is None:
-            return []
-        return discover_activity_sources(self.workspace)
-
     # =========================================================================
     # Filtres : checkboxes nuits + taxons
     # =========================================================================

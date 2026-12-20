@@ -37,13 +37,6 @@ COUVERTURE_VALUES = [
 
 # meteo.temperature_debut / fin : INTEGER (pas de décimales)
 
-# observateur_probabilite (valeurs attendues dans les xlsx d'obs)
-OBSERVATEUR_CONFIDENCE = [
-    ("POSSIBLE", "Possible"),
-    ("PROBABLE", "Probable"),
-    ("SUR", "Sûr"),
-]
-
 
 # ============================================================================
 # OBSERVÉ (frontend + terrain) — liste recommandée, pas imposée par le serveur
@@ -89,12 +82,6 @@ MICRO_MODELES = [
 # Convention observée : valeur négative si détecteur en gîte (grotte, combles...)
 # Exemples : 1.5, 2, 4, 10, -2 (gîte 2m sous plafond)
 
-# --- Points fixes ---
-# Code point = lettre + chiffre (A1-A4, B1-B4, C1-C4, D1-D4 = 16 pastilles STOC)
-# Autres codes courants observés : Z1, Z2, ... (points "opportunistes" hors grille)
-POINT_CODE_HINT = "lettre A→Z + chiffre 1→9 (ex A1, C2, Z4)"
-
-
 # ============================================================================
 # Helpers
 # ============================================================================
@@ -130,10 +117,3 @@ def couverture_from_label(label: str) -> str | None:
             return v
     return None
 
-
-def confidence_options() -> list[str]:
-    return [v for v, _ in OBSERVATEUR_CONFIDENCE]
-
-
-def confidence_labels() -> list[str]:
-    return [label for _v, label in OBSERVATEUR_CONFIDENCE]

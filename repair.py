@@ -72,7 +72,6 @@ _ETAT_NO_RETRIGGER = frozenset({
     "PLANIFIE", "EN_COURS", "RETRY", "TERMINE", "FINI",
 })
 _ETAT_DONE = frozenset({"TERMINE", "FINI"})
-_ETAT_ERROR = frozenset({"ERROR", "ERREUR"})
 
 ACTION_SET_UPLOADED = "set_uploaded_true"
 ACTION_RESUME_UPLOAD = "resume_upload_missing"
@@ -80,15 +79,6 @@ ACTION_TRIGGER = "trigger_compute"
 ACTION_FETCH = "fetch_xlsx"
 ACTION_SYNC_META = "sync_participation_meta"
 ACTION_NOOP = "noop"
-
-SUGGESTED_ACTIONS = (
-    ACTION_SET_UPLOADED,
-    ACTION_RESUME_UPLOAD,
-    ACTION_TRIGGER,
-    ACTION_FETCH,
-    ACTION_SYNC_META,
-    ACTION_NOOP,
-)
 
 
 # ---------------------------------------------------------------------------

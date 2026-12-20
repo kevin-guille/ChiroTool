@@ -40,7 +40,6 @@ AUTHOR_LINKEDIN = "https://fr.linkedin.com/in/kevin-guille-764b6a150"
 # Protocole et écosystème
 PROTOCOL_NAME = "Vigie-Chiro Point Fixe, MNHN"
 PROTOCOL_URL = "https://www.vigienature.fr/fr/chauves-souris"
-PORTAL_URL = "https://vigiechiro.herokuapp.com/"
 
 # Licence
 LICENSE_NAME = "MIT"

@@ -124,21 +124,6 @@ class CampaignLog:
                 if limit and n >= limit:
                     return
 
-    def last_event(
-        self,
-        *,
-        session: str | None = None,
-        phase: str | None = None,
-        action: str | None = None,
-    ) -> dict | None:
-        """Retourne le dernier événement matching (lecture en avant, OK car fichiers petits)."""
-        last: dict | None = None
-        for ev in self.events(session=session, phase=phase):
-            if action and ev.get("action") != action:
-                continue
-            last = ev
-        return last
-
     def count(self, **filters) -> int:
         return sum(1 for _ in self.events(**filters))
 

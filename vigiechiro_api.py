@@ -742,10 +742,6 @@ class VigieChiroClient:
     def max_retries(self) -> int:
         return self._RETRY_POLICY[self.source]["max_retries"]
 
-    @property
-    def retry_backoff(self) -> float:
-        return self._RETRY_POLICY[self.source]["base_backoff"]
-
     # -- bas niveau ---------------------------------------------------------
 
     def _request(self, method: str, path: str, *,

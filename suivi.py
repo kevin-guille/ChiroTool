@@ -448,15 +448,6 @@ class Suivi:
                 return e
         return None
 
-    def resolve_enregistreur(self, value) -> Enregistreur | None:
-        """Accepte un n° (int ou str numérique) ou un numéro de série."""
-        as_int = _to_int(value)
-        if as_int is not None and as_int in self.enregistreurs:
-            return self.enregistreurs[as_int]
-        if isinstance(value, str):
-            return self.enregistreur_by_serial(value)
-        return None
-
     def find_row_for_session(
         self,
         *,
