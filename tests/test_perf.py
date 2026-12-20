@@ -108,3 +108,44 @@ class TestCleanupAnnotatedSheet:
         assert files["bytes_total"] == 100 + 2000 + 30 + 4 + 7
         assert files["bytes_to_delete"] == 2000 + 30 + 7
         assert files["planned_deleted"] == 3
+
+
+# =========================================================================
+# Registre : export xlsx
+# =========================================================================
+
+class TestRegistryExportXlsx:
+
+    def test_rows_colored_by_state_on_full_width(self, tmp_path):
+        """Chaque ligne d'une nuit à l'état connu est colorée sur toute la
+        largeur de l'en-tête, colonnes personnalisées comprises."""
+        import openpyxl
+        from registry import Registry
+
+        reg = Registry(tmp_path)
+        try:
+            reg.add_custom_column("labo", "Labo")
+            reg.upsert_session({"id": "a", "date_debut": "2026-06-03",
+                                "renamed": 1, "te10_done": 1,
+                                "custom_fields": {"labo": "X"}})
+            reg.upsert_session({"id": "b", "date_debut": "2026-06-02"})
+            reg.upsert_session({"id": "c", "date_debut": "2026-06-01",
+                                "renamed": 1, "te10_done": 1, "uploaded": 1,
+                                "analyzed": 1, "cleaned": 1})
+            rows = reg.all_sessions(include_archived=True)
+            dest = reg.export_to_xlsx(tmp_path / "r.xlsx")
+        finally:
+            reg.close()
+        colors = {"not_started": "00FFE6E6", "prepared": "00FFE8CC",
+                  "in_progress": "00FFFDE6", "processed": "00E6FFE6"}
+        wb = openpyxl.load_workbook(dest)
+        ws = wb.active
+        width = ws.max_column
+        assert ws.max_row == len(rows) + 1
+        assert ws.cell(row=1, column=width).value == "Labo"
+        for n, s in enumerate(rows, start=2):
+            for col in range(1, width + 1):
+                assert ws.cell(row=n, column=col).fill.fgColor.rgb \
+                    == colors[s["etat_global"]], (n, col)
+        assert ws.cell(row=1, column=1).fill.fill_type is None
+        wb.close()

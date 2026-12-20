@@ -1362,6 +1362,11 @@ class Registry:
             "archived":    PatternFill(fgColor="E0E0E0", fill_type="solid"),
         }
 
+        # Numéro de ligne suivi ici : ``ws[ws.max_row]`` parcourait toutes
+        # les cellules déjà écrites à chaque ligne (temps quadratique).
+        # Toutes les lignes ont la largeur de l'en-tête.
+        width = len(all_cols)
+        n_row = 1
         for s in self.all_sessions(include_archived=True):
             cf = load_custom_fields(s.get("custom_fields"))
             row_data = []
@@ -1374,10 +1379,11 @@ class Registry:
                     row_data.append("")
             # Texte qui commence par « = » : cellule texte, pas formule.
             ws.append(xlsx_safe_row(ws, row_data))
+            n_row += 1
             etat = s.get("etat_global", "")
             if etat in fills:
-                for cell in ws[ws.max_row]:
-                    cell.fill = fills[etat]
+                for col in range(1, width + 1):
+                    ws.cell(row=n_row, column=col).fill = fills[etat]
 
         dest = Path(dest)
         wb.save(str(dest))
