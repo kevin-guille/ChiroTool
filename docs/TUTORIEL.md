@@ -8,7 +8,7 @@
 
 ![Icône ChiroTool](captures/icon_256.png)
 
-**Version 0.8.6** · Tutoriel utilisateur. Release stable : [v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.6). L'exe publié précédent est la [v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5).
+**Version 0.9.0** · Tutoriel utilisateur. Release stable : [v0.9.0](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.9.0). L'exe publié précédent est la [v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.6).
 
 </div>
 
@@ -103,8 +103,8 @@ repartent vers le portail national en un clic.
 ChiroTool est un **logiciel portable** : pas d'installation, pas de droits
 administrateur requis.
 
-1. Récupérez le fichier **`ChiroTool.exe`** (≈ 36 Mo) auprès de votre référent ou
-   sur la [dernière release](https://github.com/kevin-guille/ChiroTool/releases/latest) (v0.8.6).
+1. Récupérez le fichier **`ChiroTool.exe`** (≈ 30 Mo) auprès de votre référent ou
+   sur la [dernière release](https://github.com/kevin-guille/ChiroTool/releases/latest) (v0.9.0).
 2. Placez-le où vous voulez (Bureau, clé USB, disque dur externe…).
 3. Double-cliquez pour le lancer.
 
@@ -120,6 +120,11 @@ administrateur requis.
 > le registre, le fichier Suivi et les participations déjà créées restent.
 > Un envoi coupé se reprend avec **Upload**. Une nuit déjà analysée sur le
 > portail n'est pas renvoyée ni relancée.
+>
+> **Passage à la 0.9.0** : rien à faire. Une nuit AudioMoth préparée avec
+> la 0.8.6 et pas encore envoyée se répare en relançant **Préparer**.
+> Vérifiez vos initiales dans Préférences → Général, et la hauteur de micro,
+> qui n'est plus pré-remplie.
 >
 > **Passage à la 0.8.6** : rien à faire. Dossiers, manifests et registre sont
 > repris tels quels, les caches sont déplacés automatiquement. Revenir

@@ -2,7 +2,7 @@
 """
 PyInstaller spec pour ChiroTool.
 
-Produit un `.exe` unique portable (~36 MB) incluant :
+Produit un `.exe` unique portable (~30 MB) incluant :
   - l'interpréteur Python 3.13 embarqué
   - tous nos modules (gui_*, pipeline, vigiechiro_api, te10, etc.)
   - chirotool_fast.pyd (extension Rust, ×2 sur TE×10 NVMe)

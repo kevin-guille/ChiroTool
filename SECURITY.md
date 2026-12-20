@@ -58,7 +58,7 @@ reçoivent ni votre token, ni vos contrats, ni vos fichiers.
 
 ## Vérifier un exe
 
-Depuis la version qui suit la 0.8.6, chaque exe construit par
+Depuis la 0.9.0, chaque exe construit par
 `build_exe.ps1` vient d'un arbre propre. Son commit figure dans ses
 propriétés (Détails, Commentaires) et dans `SHA256SUMS.txt` à côté de l'exe.
 Vérification : `Get-FileHash ChiroTool.exe -Algorithm SHA256`

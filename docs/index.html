@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
 <title>ChiroTool : automatiser le traitement Vigie-Chiro Point Fixe (chiroptères)</title>
-<meta name="description" content="ChiroTool v0.8.6 prépare, envoie et suit les nuits Vigie-Chiro Point Fixe (MNHN) : renommage, TE×10, upload, Tadarida, synthèse de campagne, CSV par nuit optionnel, Titley, Vérifier/Réparer, carte, nettoyage et registre. Logiciel libre, pas un outil officiel du MNHN.">
+<meta name="description" content="ChiroTool v0.9.0 prépare, envoie et suit les nuits Vigie-Chiro Point Fixe (MNHN) : renommage, TE×10, upload, Tadarida, synthèse de campagne, CSV par nuit optionnel, Titley, Vérifier/Réparer, carte, nettoyage et registre. Logiciel libre, pas un outil officiel du MNHN.">
 <meta name="keywords" content="ChiroTool, Vigie-Chiro, Point Fixe, chiroptères, chauves-souris, Tadarida, Kaleidoscope, expansion temporelle, bioacoustique, ultrasons, MNHN, logiciel libre, open source, bureau d'études, Kevin Guille">
 <meta name="author" content="Kevin Guille">
 <link rel="canonical" href="https://kevin-guille.github.io/ChiroTool/">
@@ -13,14 +13,14 @@
 <!-- Open Graph / réseaux sociaux -->
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fr_FR">
-<meta property="og:title" content="ChiroTool v0.8.6 : le traitement Vigie-Chiro Point Fixe automatisé">
+<meta property="og:title" content="ChiroTool v0.9.0 : le traitement Vigie-Chiro Point Fixe automatisé">
 <meta property="og:description" content="Logiciel libre pour naturalistes et BE : renommage, TE×10 (Titley compris), upload, Tadarida, synthèse de campagne, CSV par nuit optionnel.">
 <meta property="og:url" content="https://kevin-guille.github.io/ChiroTool/">
 <meta property="og:image" content="https://kevin-guille.github.io/ChiroTool/captures/05-fenetre-principale.png">
 <meta property="og:site_name" content="ChiroTool">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="ChiroTool v0.8.6 : traitement Vigie-Chiro Point Fixe automatisé">
-<meta name="twitter:description" content="v0.8.6 : préparation, envoi et suivi des nuits Point Fixe. Carte, scan et onglet Activité plus rapides.">
+<meta name="twitter:title" content="ChiroTool v0.9.0 : traitement Vigie-Chiro Point Fixe automatisé">
+<meta name="twitter:description" content="v0.9.0 : préparation, envoi et suivi des nuits Point Fixe. Nettoyage plus sûr et plus rapide, AudioMoth, chaîne testée de bout en bout.">
 <meta name="twitter:image" content="https://kevin-guille.github.io/ChiroTool/captures/05-fenetre-principale.png">
 
 <link rel="icon" type="image/png" href="captures/icon_256.png">
@@ -36,7 +36,7 @@
       "operatingSystem": "Windows",
       "applicationCategory": "ScientificApplication",
       "applicationSubCategory": "Bioacoustique / traitement Vigie-Chiro",
-      "softwareVersion": "0.8.6",
+      "softwareVersion": "0.9.0",
       "description": "Logiciel libre qui prépare, envoie et suit les enregistrements ultrason du protocole Vigie-Chiro Point Fixe (MNHN) : renommage, expansion temporelle TE×10, participation et upload API, suivi Tadarida, synthèse de campagne, CSV optionnel pour ouvrir une nuit dans le logiciel externe, Titley Swift/Ranger, Vérifier/Réparer, carte, nettoyage, registre. ChiroTool n'est pas un outil officiel du MNHN.",
       "url": "https://kevin-guille.github.io/ChiroTool/",
       "downloadUrl": "https://github.com/kevin-guille/ChiroTool/releases/latest",
@@ -375,12 +375,12 @@
     <a class="brand" href="#">
       <img src="captures/icon_256.png" alt="Logo ChiroTool">
       ChiroTool
-      <span class="ver">v0.8.6</span>
+      <span class="ver">v0.9.0</span>
     </a>
     <span class="spacer"></span>
     <div class="links">
       <a class="link hide-sm" href="#pourquoi">Pourquoi</a>
-      <a class="link hide-sm" href="#nouveautes">v0.8.6</a>
+      <a class="link hide-sm" href="#nouveautes">v0.9.0</a>
       <a class="link hide-sm" href="#fonctions">Fonctions</a>
       <a class="link hide-sm" href="#apercu">Aperçu</a>
       <a class="link hide-sm" href="#public">Pour qui</a>
@@ -393,7 +393,7 @@
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <div class="pill"><span class="dot"></span> v0.8.6 : carte, scan, suivi</div>
+      <div class="pill"><span class="dot"></span> v0.9.0 : fiabilité, AudioMoth, performances</div>
       <h1>Préparer, envoyer et suivre vos nuits chiroptères.</h1>
       <p class="tag">Logiciel libre pour le protocole Vigie-Chiro Point Fixe (MNHN).</p>
       <p class="lead">
@@ -417,7 +417,7 @@
       <div class="hero-shot-wrap">
         <img class="hero-shot" src="captures/05-fenetre-principale.png"
              alt="Fenêtre principale de ChiroTool : liste des nuits et détail de session">
-        <div class="hero-badge">Interface v0.8.6 · préparation et suivi</div>
+        <div class="hero-badge">Interface v0.9.0 · préparation et suivi</div>
       </div>
     </div>
   </div>
@@ -499,62 +499,62 @@
   <div class="wrap">
     <div class="banner-v">
       <div>
-        <strong>v0.8.6</strong>
-        <span> : carte, scan et onglet Activité nettement plus rapides. « 📍 Carte » va sur le point de la nuit, la fiche de point est compacte, une commune se cherche par nom ou par code postal. Le jeton est vérifié à l'ouverture, un bandeau annonce les analyses terminées. Pas de participation en double, reprise d'upload exacte, points hors A1 à H2 ou Z1, Z2… refusés dès les métadonnées. Le Registre garde ses commentaires et suit les dossiers renommés. Le dernier point créé sur la carte ne se mêle plus à la saisie d'une autre nuit. On remplace seulement l'exe : dossiers, manifests et registre sont repris tels quels, les caches sont déplacés automatiquement. Revenir à la 0.8.5 est déconseillé.</span>
+        <strong>v0.9.0</strong>
+        <span> : un audit complet du code. Nettoyer ne perd plus de WAV bruts, refuse un tableur sans contact et garde les WAV jamais reçus par le portail ; en lot, simulation puis aperçu chiffré. Tranches AudioMoth bien nommées, chemin trop long signalé avant Préparer, expansion interrompue reprise. Nettoyage, scan et onglet Activité beaucoup plus rapides. Chaîne testée de bout en bout contre un portail simulé. On remplace seulement l'exe : dossiers, manifests et registre sont repris tels quels.</span>
       </div>
       <a class="btn outline sm" href="https://github.com/kevin-guille/ChiroTool/releases">Voir les releases →</a>
     </div>
 
     <div class="section-head">
-      <div class="eyebrow">Nouveautés v0.8.6</div>
-      <h2>Plus rapide sur la carte, au scan et dans l’onglet Activité.</h2>
+      <div class="eyebrow">Nouveautés v0.9.0</div>
+      <h2>Plus sûr, plus rapide, testé de bout en bout.</h2>
       <p class="lead-c">
-        La <strong>v0.8.6</strong> fait gagner du temps à chaque ouverture et surveille
-        pour vous le jeton et les analyses en cours.
+        La <strong>v0.9.0</strong> reprend un audit complet du code et teste toute la
+        chaîne contre un portail Vigie-Chiro simulé.
       </p>
     </div>
 
     <div class="news-grid">
       <div class="news">
-        <div class="ic">🗺️</div>
+        <div class="ic">🧹</div>
         <div>
-          <h3>Carte rapide, centrée sur la nuit</h3>
-          <p>Tuiles gardées sur le disque : une vue déjà vue s’affiche presque sans réseau. « 📍 Carte » va sur le point de la nuit, même sur le carré d’un autre observateur. Fiche de point compacte, une ligne par nuit. Le dernier point créé ne remplit plus qu’une nuit sans carré ni point, et s’oublie d’un clic.</p>
+          <h3>Nettoyer plus sûr</h3>
+          <p>Une nuit sans <code>Data_k</code> local ne perd plus ses WAV bruts. Un tableur sans contact est refusé dès la simulation, un WAV jamais reçu par le portail est gardé. En lot : simulation de chaque nuit, puis aperçu chiffré, réponse Non par défaut.</p>
         </div>
       </div>
       <div class="news">
-        <div class="ic">🔎</div>
+        <div class="ic">🎙️</div>
         <div>
-          <h3>Recherche de commune</h3>
-          <p>Par nom ou par code postal, réponse quasi immédiate via le service officiel geo.api.gouv.fr. Résultat « commune · code postal · département ».</p>
+          <h3>AudioMoth et chemins longs</h3>
+          <p>Les tranches TE×10 d’un nom AudioMoth gardent un seul bloc de millièmes et passent le contrôle des noms (<a href="https://github.com/kevin-guille/ChiroTool/issues/22">#22</a>). Sur un dossier réseau trop profond, « Préparer » prévient avant de commencer (<a href="https://github.com/kevin-guille/ChiroTool/issues/21">#21</a>).</p>
         </div>
       </div>
       <div class="news">
         <div class="ic">⚡</div>
         <div>
-          <h3>Scan et onglet Activité</h3>
-          <p>Scan environ 40 fois plus rapide en moyenne (un dossier de 14 nuits sur disque USB). L’onglet Activité garde les tableurs déjà lus entre deux lancements.</p>
+          <h3>Beaucoup plus rapide</h3>
+          <p>Nettoyer une nuit de 3 865 WAV : 3,4 s au lieu de 15 s. Scan de 40 nuits : 1,1 s au lieu de 4,4 s. Onglet Activité : 0,7 s au lieu de 2,5 s par calcul. Moins d’accès disque, surtout sensible sur disque USB.</p>
         </div>
       </div>
       <div class="news">
-        <div class="ic">🔑</div>
+        <div class="ic">⏸️</div>
         <div>
-          <h3>Jeton et analyses surveillés</h3>
-          <p>Jeton expiré : un bandeau le dit dès l’ouverture, avec « Renouveler le jeton ». Un bandeau « Analyse terminée » annonce les nuits prêtes : relancer « ☁ Upload » télécharge le tableur.</p>
+          <h3>Reprise après coupure</h3>
+          <p>ChiroTool fermé ou PC éteint pendant TE×10 : la nuit affiche « TE×10 interrompu », l’Upload est refusé et « Préparer » reprend. Un manifest illisible n’est plus remplacé par un manifest vide.</p>
         </div>
       </div>
       <div class="news">
-        <div class="ic">☁️</div>
+        <div class="ic">🏷️</div>
         <div>
-          <h3>Upload sans doublon</h3>
-          <p>Après un délai dépassé, ChiroTool reprend la participation créée sur le portail au lieu d’en créer une seconde. Seuls les WAV manquants repartent. Un point hors A1 à H2 ou Z1, Z2… est refusé dès les métadonnées.</p>
+          <h3>Identifications</h3>
+          <p>Deux taxons d’un même son partent chacun sur leur contact. Initiales de la copie validée dans les Préférences. Nuit recalculée sur le portail : l’envoi s’arrête et dit où restent vos identifications.</p>
         </div>
       </div>
       <div class="news">
-        <div class="ic">🗂️</div>
+        <div class="ic">🔒</div>
         <div>
-          <h3>Registre et Vérifier / Réparer</h3>
-          <p>Le scan n’efface plus les commentaires. La ligne suit le dossier renommé. « Nettoyer les doublons » traite les renommages faits hors de ChiroTool. Vérifier / Réparer affiche la cause d’une analyse en erreur.</p>
+          <h3>Données protégées, exe vérifiable</h3>
+          <p>Le Suivi n’est plus corrompu par deux écritures, un texte en « = » n’est plus écrit comme une formule. Exe construit avec des versions figées, plus léger (29,9 Mo au lieu de 37,7) : commit dans ses propriétés, empreinte SHA-256 publiée.</p>
         </div>
       </div>
     </div>
@@ -783,14 +783,14 @@
 
 <section id="telecharger" class="dl">
   <div class="wrap">
-    <div class="pill" style="margin:0 auto 18px"><span class="dot"></span> v0.8.6 · novembre 2026</div>
-    <h2>Téléchargez ChiroTool v0.8.6</h2>
+    <div class="pill" style="margin:0 auto 18px"><span class="dot"></span> v0.9.0 · décembre 2026</div>
+    <h2>Téléchargez ChiroTool v0.9.0</h2>
     <p>
       Logiciel portable Windows (≈&nbsp;36&nbsp;Mo). Aucune installation,
       aucun droit administrateur. Traitez une nuit test dès ce soir.
     </p>
     <div class="cta">
-      <a class="btn lg" href="https://github.com/kevin-guille/ChiroTool/releases/latest">⬇ ChiroTool v0.8.6 (.exe)</a>
+      <a class="btn lg" href="https://github.com/kevin-guille/ChiroTool/releases/latest">⬇ ChiroTool v0.9.0 (.exe)</a>
       <a class="btn lg ghost" href="ChiroTool-Tutoriel.pdf">📖 Tutoriel complet (PDF)</a>
       <a class="btn lg ghost" href="https://github.com/kevin-guille/ChiroTool">Code source</a>
     </div>
@@ -809,8 +809,8 @@
       <a href="https://github.com/kevin-guille/ChiroTool/issues">issues</a>.
     </p>
     <p class="small">
-      Empreinte SHA-256 de <code>ChiroTool.exe</code> v0.8.6&nbsp;:
-      <code style="word-break:break-all">66B9BE9ED4BBD7121581B955AC6C70D38D819D959C96AD2DBD772821E9EC6208</code>
+      Empreinte SHA-256 de <code>ChiroTool.exe</code> v0.9.0&nbsp;:
+      <code style="word-break:break-all">59781E869F6BC69511B466BD7E22F0F43DDE0B8DA40A4BA15E2FDC7A1A9396E2</code>
     </p>
   </div>
 </section>
@@ -828,7 +828,7 @@
       <h4>Le projet</h4>
       <p>
         <a href="https://github.com/kevin-guille/ChiroTool">Code source (GitHub)</a><br>
-        <a href="https://github.com/kevin-guille/ChiroTool/releases/latest">Télécharger v0.8.6</a><br>
+        <a href="https://github.com/kevin-guille/ChiroTool/releases/latest">Télécharger v0.9.0</a><br>
         <a href="ChiroTool-Tutoriel.pdf">Tutoriel PDF</a><br>
         <a href="https://github.com/kevin-guille/ChiroTool/blob/main/README.md">README</a><br>
         <a href="https://github.com/kevin-guille/ChiroTool/blob/main/CHANGELOG.md">Changelog</a><br>

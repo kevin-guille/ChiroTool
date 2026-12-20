@@ -15,8 +15,8 @@ Outil libre pour le protocole **[Vigie-Chiro Point Fixe](https://www.vigienature
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-portable-0d419d.svg)](#installation)
 
-**[⬇ v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/latest)** ·
-[v0.8.5](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.5) ·
+**[⬇ v0.9.0](https://github.com/kevin-guille/ChiroTool/releases/latest)** ·
+[v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.6) ·
 **[📖 Tutoriel PDF](docs/ChiroTool-Tutoriel.pdf)** ·
 **[💬 Ouvrir une issue](https://github.com/kevin-guille/ChiroTool/issues)**
 
@@ -48,6 +48,30 @@ Idéal pour les **bureaux d’études**, **associations** et **observateurs** qu
 
 ---
 
+## Nouveautés v0.9.0
+
+La **v0.9.0** reprend un audit complet du code : nettoyage, envoi,
+identifications et registre plus sûrs, fichiers AudioMoth bien nommés,
+nettoyage et scan beaucoup plus rapides. Toute la chaîne est testée de
+bout en bout contre un portail Vigie-Chiro simulé. Elle remplace la
+[v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/tag/v0.8.6).
+
+| | Nouveauté | Bénéfice terrain |
+|---|-----------|------------------|
+| 🎙️ | **AudioMoth** ([#22](https://github.com/kevin-guille/ChiroTool/issues/22)) | Les tranches TE×10 d'un nom à millièmes gardent un seul bloc de 3 chiffres et passent le contrôle des noms. Une nuit préparée avec la 0.8.6 et pas encore envoyée se répare en relançant « Préparer » |
+| 📂 | **Chemin trop long** ([#21](https://github.com/kevin-guille/ChiroTool/issues/21)) | Sur un dossier profond (partage réseau), « Préparer » prévient avant de commencer, avec la marche à suivre, au lieu de s'arrêter en cours de route |
+| 🧹 | **Nettoyer plus sûr** | Une nuit sans `Data_k` local ne perd plus ses WAV bruts, un tableur sans contact est refusé, un WAV jamais reçu par le portail est gardé. En lot : simulation de chaque nuit puis aperçu chiffré, réponse Non par défaut |
+| ⚡ | **Plus rapide** | Nettoyer une nuit de 3 865 WAV : 3,4 s au lieu de 15 s. Scan de 40 nuits : 1,1 s au lieu de 4,4 s. Onglet Activité : 0,7 s au lieu de 2,5 s par calcul |
+| ⏸️ | **Expansion interrompue** | ChiroTool fermé ou PC éteint pendant TE×10 : la nuit affiche « TE×10 interrompu », l'Upload est refusé et « Préparer » reprend |
+| 🏷️ | **Identifications** | Deux taxons d'un même son partent chacun sur leur contact. Initiales de la copie validée dans Préférences → Général. Nuit recalculée sur le portail : l'envoi s'arrête et dit pourquoi |
+| 🔒 | **Données et exe** | Un manifest illisible n'est plus remplacé par un manifest vide, le Suivi n'est plus corrompu par deux écritures, un texte en `=` n'est plus écrit comme une formule. Exe construit avec des versions figées, plus léger (29,9 Mo au lieu de 37,7), commit et SHA-256 vérifiables |
+
+Rien à faire à la mise à jour : on remplace `ChiroTool.exe`. Dossiers,
+manifests et registre sont repris tels quels. Une nuit AudioMoth préparée
+avec la 0.8.6 et pas encore envoyée se répare en relançant « Préparer ».
+
+Note : [`docs/RELEASE_v0.9.0.md`](docs/RELEASE_v0.9.0.md).
+
 ## Nouveautés v0.8.6
 
 La **v0.8.6** rend la carte, le scan et l'onglet Activité nettement plus
@@ -74,6 +98,7 @@ automatiquement. Revenir ensuite à la 0.8.5 est déconseillé : son premier
 scan efface les commentaires et colonnes personnalisées du Registre.
 
 Note : [`docs/RELEASE_v0.8.6.md`](docs/RELEASE_v0.8.6.md).
+La v0.8.6 a été la release stable du 2026-11-30 jusqu'à la 0.9.0.
 
 ## Nouveautés v0.8
 
@@ -249,7 +274,7 @@ Les fichiers compressés Wildlife **`.wac`** (SM2, parfois SM3) et **`.w4v`** ne
 ### Option A : Exe portable (recommandé sur le terrain)
 
 1. Téléchargez **`ChiroTool.exe`** depuis la
-   [dernière release](https://github.com/kevin-guille/ChiroTool/releases/latest) (v0.8.6).
+   [dernière release](https://github.com/kevin-guille/ChiroTool/releases/latest) (v0.9.0).
 2. Placez-le où vous voulez (clé USB, dossier campagne…).
 3. Double-cliquez pour lancer.
 
@@ -378,7 +403,7 @@ Tests : `pytest tests/` (également en [CI GitHub Actions](https://github.com/ke
 
 Vous avez une saison Point Fixe devant vous ? **ChiroTool est fait pour ça.**
 
-1. **[Téléchargez la v0.8.6](https://github.com/kevin-guille/ChiroTool/releases/latest)** (exe ou sources).
+1. **[Téléchargez la v0.9.0](https://github.com/kevin-guille/ChiroTool/releases/latest)** (exe ou sources).
 2. Traitez une nuit test de bout en bout
 3. Envoyez un retour (bug, idée, besoin de formation)
    via une [**issue GitHub**](https://github.com/kevin-guille/ChiroTool/issues)

@@ -5,7 +5,10 @@ Les versions publiées suivent le SemVer du fichier `version.py` / tags GitHub.
 
 ## [0.9.0] - 2026-12-20
 
-`version.py` = `0.9.0` (build 2026-12-20).
+`version.py` = `0.9.0` (build 2026-12-20). `ChiroTool.exe` :
+29927357 octets, FileVersion 0.9.0.0, SHA-256
+`59781E869F6BC69511B466BD7E22F0F43DDE0B8DA40A4BA15E2FDC7A1A9396E2`
+(`dist/0.9.0/ChiroTool.exe`, construit depuis `9785e1e`).
 
 - **Logiciel externe** : aucun logiciel d'écoute ou de validation n'est
   plus nommé, ni dans l'interface (Synthèse, CSV nuits, bulles d'aide),
@@ -178,7 +181,12 @@ Correctifs de l'audit du 2026-12-18 :
   chemin du dossier personnel du poste de build (messages de panique des
   dépendances) : l'extension est maintenant recompilée sans ce chemin, et
   l'exe construit est relu entièrement (`build_checks.py --scan-exe`) ;
-  un chemin personnel trouvé, il est supprimé.
+  un chemin personnel trouvé, il est supprimé. L'exe passe de 37,7 à
+  29,9 Mo : les paquets du poste qu'il embarquait sans s'en servir
+  (cryptography, pythonnet, brotli…) n'y sont plus ; defusedxml et lxml,
+  dont openpyxl se sert pour lire et écrire les tableurs, restent. Une
+  sortie redirigée (`Tee-Object`, fichier) n'arrête plus le build sur la
+  progression des outils.
 - **AudioMoth (issue #22)** : une tranche TE×10 d'un nom AudioMoth à
   millisecondes recevait un second bloc de 3 chiffres
   (`…_220000_000_000.wav`), refusé par le contrôle des noms. Elle garde

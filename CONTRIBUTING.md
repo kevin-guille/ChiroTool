@@ -35,6 +35,7 @@ décrivant :
 | Document | Rôle |
 |----------|------|
 | [`CHANGELOG.md`](CHANGELOG.md) | Ce qui change à chaque version. Les notes de chaque version sont sur la [page Releases](https://github.com/kevin-guille/ChiroTool/releases). |
+| [`docs/RELEASE_v0.9.0.md`](docs/RELEASE_v0.9.0.md) | Note de la version 0.9.0. |
 | [`docs/RELEASE_v0.8.6.md`](docs/RELEASE_v0.8.6.md) | Note de la version 0.8.6. |
 | [`docs/TUTORIEL.md`](docs/TUTORIEL.md) | Guide utilisateur. |
 | [`docs/ChiroTool-Tutoriel.pdf`](docs/ChiroTool-Tutoriel.pdf) | PDF du guide, généré par `python docs/build_pdf.py`. À régénérer après toute modification de `TUTORIEL.md`. |
