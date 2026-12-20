@@ -432,8 +432,13 @@ class TestCleanupRecapDiskBlock:
         (d / "c.wav.bak").write_bytes(b"x" * 100)
         (d / "dossier.wav").mkdir()
         (d / "dossier.wav" / "d.wav").write_bytes(b"x" * 100)
-        expected_n = sum(1 for _ in d.glob("*.wav"))
-        expected_bytes = sum(p.stat().st_size for p in d.glob("*.wav"))
+        # Référence : d.glob("*.wav") tel que Windows le lit, sans casse.
+        # Sous Linux, glob distingue la casse et oublierait B.WAV.
+        import fnmatch
+        ref = [p for p in d.iterdir()
+               if fnmatch.fnmatch(p.name.lower(), "*.wav")]
+        expected_n = len(ref)
+        expected_bytes = sum(p.stat().st_size for p in ref)
         assert _wav_count_and_size(d) == (expected_n, expected_bytes)
         assert _wav_count_and_size(d)[0] == 4
         assert _wav_count_and_size(tmp_path / "absent") == (0, 0)
