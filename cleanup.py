@@ -59,6 +59,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 import warnings
 from collections import Counter, defaultdict
@@ -244,6 +245,28 @@ def _wav_dir_to_clean(session: Path) -> Path | None:
     if sub is not None:
         return sub
     return session if _dir_has_wavs(session) else None
+
+
+def _wav_sizes(folder: Path) -> dict[Path, int]:
+    """WAV directement dans ``folder`` et leur taille, dans l'ordre du dossier.
+
+    Même tri que ``Path.suffix == ".wav"`` (casse ignorée) et ``is_file``.
+    Une taille illisible compte 0, comme avant.
+    """
+    sizes: dict[Path, int] = {}
+    with os.scandir(folder) as it:
+        for entry in it:
+            name = entry.name
+            if not (len(name) > 4 and name.lower().endswith(".wav")):
+                continue
+            if not entry.is_file():
+                continue
+            try:
+                size = entry.stat().st_size
+            except OSError:
+                size = 0
+            sizes[Path(entry.path)] = size
+    return sizes
 
 
 def _to_float(v) -> float | None:
@@ -432,8 +455,12 @@ def cleanup_session(
         if any(c["decision"] == "kept" for c in contacts):
             file_kept.add(stem)
 
-    # --- balayage des WAV physiques
-    wavs = [p for p in data_k.iterdir() if p.is_file() and p.suffix.lower() == ".wav"]
+    # --- balayage des WAV physiques. Le nom d'abord, le disque ensuite :
+    # ``os.scandir`` donne le type et la taille de chaque fichier sans un
+    # appel disque par WAV (Windows), au lieu d'un ``is_file`` puis de deux
+    # ``stat`` par WAV.
+    wav_sizes = _wav_sizes(data_k)
+    wavs = list(wav_sizes)
     total_wav = len(wavs)
     to_delete: list[Path] = []
     silent_files: list[Path] = []
@@ -462,19 +489,9 @@ def cleanup_session(
         kept_files.extend(silent_files)
     kept_files.extend(absent_from_portal)
 
-    # --- stats avant suppression
-    total_bytes_to_delete = 0
-    for p in to_delete:
-        try:
-            total_bytes_to_delete += p.stat().st_size
-        except OSError:
-            pass
-    total_bytes_all = 0
-    for p in wavs:
-        try:
-            total_bytes_all += p.stat().st_size
-        except OSError:
-            pass
+    # --- stats avant suppression (tailles relevées au balayage)
+    total_bytes_to_delete = sum(wav_sizes[p] for p in to_delete)
+    total_bytes_all = sum(wav_sizes.values())
 
     def _pdist(lst: list[float]) -> dict | None:
         if not lst:
@@ -564,16 +581,26 @@ def cleanup_session(
         # Coloration légère des lignes supprimées
         fill_del = PatternFill(start_color="FFE6E6", end_color="FFE6E6", fill_type="solid")
         fill_keep = PatternFill(start_color="EFFFE6", end_color="EFFFE6", fill_type="solid")
+        # Numéro et largeur de la ligne suivis ici : ``ws.max_row`` et
+        # ``ws[n]`` (qui lit ``ws.max_column``) parcourent toutes les
+        # cellules déjà écrites, soit un temps quadratique (100 s pour
+        # 15 000 contacts). Mêmes cellules colorées : de la colonne 1 à la
+        # plus large ligne écrite jusque-là, comme ``ws[n]``.
+        last_row = 1
+        width = len(new_headers)
         for row in enriched_rows:
             ws.append(xlsx_safe_row(ws, row))
-            last_row = ws.max_row
+            last_row += 1
+            width = max(width, len(row))
             dec = row[-2]
             if dec.startswith("deleted"):
-                for c in ws[last_row]:
-                    c.fill = fill_del
+                fill = fill_del
             elif dec == "kept":
-                for c in ws[last_row]:
-                    c.fill = fill_keep
+                fill = fill_keep
+            else:
+                continue
+            for col in range(1, width + 1):
+                ws.cell(row=last_row, column=col).fill = fill
         wb.save(out_xlsx)
 
         # GARDE-FOU : si on s'apprête à supprimer > ``mass_delete_ratio`` des
