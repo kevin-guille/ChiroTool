@@ -19,6 +19,7 @@ pour décider du verdict. Uniquement l'état réel des fichiers.
 
 from __future__ import annotations
 
+import os
 import re
 import wave
 from dataclasses import dataclass, field
@@ -76,6 +77,26 @@ class VerifyResult:
 # Rename
 # ---------------------------------------------------------------------------
 
+def _wav_files(folder: Path) -> list[Path]:
+    """WAV du premier niveau de ``folder``, triés.
+
+    Un seul listing : l'entrée du répertoire dit déjà si c'est un fichier,
+    sans appel disque par WAV (des milliers sur un disque USB). Même règle
+    que ``p.is_file() and p.suffix.lower() == ".wav"``.
+    """
+    out: list[Path] = []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if os.path.splitext(entry.name)[1].lower() != ".wav":
+                continue
+            try:
+                if entry.is_file():
+                    out.append(Path(folder) / entry.name)
+            except OSError:
+                continue
+    return sorted(out)
+
+
 def verify_rename(session: Path, expected_serial: str | None = None) -> VerifyResult:
     """
     Invariants après ``rename`` :
@@ -93,8 +114,7 @@ def verify_rename(session: Path, expected_serial: str | None = None) -> VerifyRe
         r.verdict = "FAIL"
         return r
 
-    wavs = sorted(p for p in wav_dir.iterdir()
-                  if p.is_file() and p.suffix.lower() == ".wav")
+    wavs = _wav_files(wav_dir)
     r.stats["n_wav"] = len(wavs)
     if not wavs:
         r.add(False, "liste WAV vide")
@@ -208,8 +228,7 @@ def verify_te10(session: Path, expected_factor: int = 10,
         return r
     r.add(True, f"Data_k/ trouvé : {data_k.relative_to(session.parent)}")
 
-    segments = sorted(p for p in data_k.iterdir()
-                      if p.is_file() and p.suffix.lower() == ".wav")
+    segments = _wav_files(data_k)
     r.stats["n_segments"] = len(segments)
     if not segments:
         r.add(False, "Data_k/ vide")
@@ -271,8 +290,7 @@ def verify_te10(session: Path, expected_factor: int = 10,
     # ``<stem>.wav`` si la source porte ses millisecondes).
     wav_dir = session if _dir_has_wavs(session) else _find_raw_wav_subdir(session)
     if wav_dir and wav_dir != data_k:
-        raws = [p for p in wav_dir.iterdir()
-                if p.is_file() and p.suffix.lower() == ".wav"]
+        raws = _wav_files(wav_dir)
         n_raws = len(raws)
         r.stats["n_raws"] = n_raws
         seg_names = {p.name for p in segments}

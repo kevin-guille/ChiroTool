@@ -311,8 +311,10 @@ def _iter_candidate_csvs(session_path: Path) -> list[Path]:
         if not d.is_dir():
             continue
         try:
+            # Nom d'abord : Data_k contient des milliers de WAV, un appel
+            # disque par fichier coûtait ~2 s par nuit sur disque USB.
             for p in sorted(d.iterdir()):
-                if p.is_file() and p.suffix.lower() == ".csv":
+                if p.suffix.lower() == ".csv" and p.is_file():
                     out.append(p)
         except OSError:
             continue

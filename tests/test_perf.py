@@ -438,3 +438,71 @@ class TestCleanupRecapDiskBlock:
         assert _wav_count_and_size(d)[0] == 4
         assert _wav_count_and_size(tmp_path / "absent") == (0, 0)
         assert _wav_count_and_size(d / "a.wav") == (0, 0)
+
+
+# =========================================================================
+# Vérifier : WAV listés sans appel disque par fichier
+# =========================================================================
+
+class TestVerifyListing:
+
+    def _reference(self, folder: Path) -> list[Path]:
+        return sorted(p for p in folder.iterdir()
+                      if p.is_file() and p.suffix.lower() == ".wav")
+
+    def test_same_files_as_is_file_per_entry(self, tmp_path):
+        from verify import _wav_files
+        for name in ("b.wav", "A.WAV", "c.Wav", ".wav", "notes.txt", "x.wav.tmp"):
+            (tmp_path / name).write_bytes(b"x")
+        (tmp_path / "dossier.wav").mkdir()
+        assert _wav_files(tmp_path) == self._reference(tmp_path)
+        assert {p.name for p in _wav_files(tmp_path)} == {"b.wav", "A.WAV", "c.Wav"}
+
+    def test_no_stat_per_wav(self, tmp_path, monkeypatch):
+        """verify_rename et verify_te10 sur 60 tranches : le nombre
+        d'appels ``is_file`` ne dépend plus du nombre de WAV."""
+        import pathlib
+        from verify import verify_rename, verify_te10
+        night = tmp_path / "20260619_site212097_Z3_Pass2_enr07"
+        raw = night / "Data"
+        dk = night / "Data_k"
+        raw.mkdir(parents=True)
+        dk.mkdir()
+        for i in range(60):
+            stem = f"Car212097-2026-Pass2-Z3-SMU03126_20260619_2{i // 60:01d}{i % 60:02d}00"
+            _wav(raw / f"{stem}.wav", 384_000)
+            _wav(dk / f"{stem}_000.wav", 38_400)
+        calls = []
+        real = pathlib.Path.is_file
+
+        def counting(self):
+            calls.append(self.name)
+            return real(self)
+        monkeypatch.setattr(pathlib.Path, "is_file", counting)
+        assert verify_rename(night).verdict == "PASS"
+        assert verify_te10(night).verdict == "PASS"
+        assert sum(n.lower().endswith(".wav") for n in calls) < 10, len(calls)
+
+
+class TestNightCsvListing:
+
+    def test_no_stat_per_wav(self, tmp_path, monkeypatch):
+        """CSV par nuit : les WAV de Data_k ne sont plus interrogés un par
+        un, seuls les ``.csv`` le sont."""
+        import pathlib
+        from chirosurf_nights import _iter_candidate_csvs
+        dk = tmp_path / "Data_k"
+        dk.mkdir()
+        for i in range(200):
+            (dk / f"t{i:03d}_000.wav").write_bytes(b"")
+        (dk / "Nuit1_obs.csv").write_text("x", encoding="utf-8")
+        (dk / "dossier.csv").mkdir()
+        calls = []
+        real = pathlib.Path.is_file
+
+        def counting(self):
+            calls.append(self.name)
+            return real(self)
+        monkeypatch.setattr(pathlib.Path, "is_file", counting)
+        assert [p.name for p in _iter_candidate_csvs(tmp_path)] == ["Nuit1_obs.csv"]
+        assert not any(n.endswith(".wav") for n in calls)
