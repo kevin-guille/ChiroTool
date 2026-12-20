@@ -289,17 +289,17 @@ class TestInitiales:
             return {"pseudo": "Kevin Guille"}
         monkeypatch.setattr(vigiechiro_api.VigieChiroClient, "me", fake_me)
         monkeypatch.setattr(gui_app, "load_token", lambda: "A" * 32)
-        monkeypatch.setenv("USERNAME", "kegui")
+        monkeypatch.setenv("USERNAME", "dupont")
         fake = SimpleNamespace(settings=gui_config.Settings())
         first = gui_app.ChiroToolApp._guess_initiales(fake)
         monkeypatch.setenv("USERNAME", "zorro")
         again = gui_app.ChiroToolApp._guess_initiales(fake)
         assert calls == []                              # aucun appel au portail
-        assert first == again == "KE"
-        assert gui_config.load_settings().validation_initiales == "KE"
+        assert first == again == "DU"
+        assert gui_config.load_settings().validation_initiales == "DU"
         # Nouveau lancement : les préférences relues gardent les mêmes initiales.
         fresh = SimpleNamespace(settings=gui_config.load_settings())
-        assert gui_app.ChiroToolApp._guess_initiales(fresh) == "KE"
+        assert gui_app.ChiroToolApp._guess_initiales(fresh) == "DU"
 
     def test_copie_deja_validee_donne_les_initiales(self, tmp_path,
                                                     monkeypatch):
@@ -308,7 +308,7 @@ class TestInitiales:
         du nom Windows : la validation continue dans le même fichier."""
         import gui_app
         import gui_config
-        monkeypatch.setenv("USERNAME", "kegui")
+        monkeypatch.setenv("USERNAME", "dupont")
         nuit = tmp_path / "nuit"
         nuit.mkdir()
         (nuit / "participation-abc-observations.xlsx").write_bytes(b"")
