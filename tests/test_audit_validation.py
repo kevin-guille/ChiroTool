@@ -730,11 +730,14 @@ class TestTaxonGroups:
         assert classify_taxon(code.lower()) == group
         assert lookup_taxon(code)["group"] == group
 
-    @pytest.mark.parametrize("code", ["Anoalp", "Gligli"])
-    def test_introuvables_non_classes(self, code):
-        """Ni le genre ni le nom français dans les listes du dépôt."""
+    @pytest.mark.parametrize("code, group", [
+        ("Anoalp", "orthos"), ("Anosp", "orthos"), ("Gligli", "micromam"),
+    ])
+    def test_absents_des_listes_classes_par_libelle(self, code, group):
+        """Ni le genre ni le nom français dans les listes du dépôt : groupe
+        d'après le libellé du portail (sauterelles, loir)."""
         from taxons import classify_taxon
-        assert classify_taxon(code) == "unknown"
+        assert classify_taxon(code) == group
 
     def test_listes_inchangees(self):
         from taxons import classify_taxon

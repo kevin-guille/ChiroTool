@@ -100,9 +100,10 @@ Correctifs de l'audit du 2026-12-18 :
   l'observateur, puis sur Tadarida. Dans l'Activité, l'interprétation
   `_Vu` se calcule nuit par nuit, comme dans la Synthèse. « Toute la
   participation » additionne les nuits. Un `_Vu` réenregistré par Excel
-  est lu, la virgule décimale est acceptée. 11 codes du portail absents
+  est lu, la virgule décimale est acceptée. 14 codes du portail absents
   de la liste des espèces sont classés (Barobt et Myogla ne sont plus des
-  chiroptères).
+  chiroptères ; Anoalp et Anosp vont aux orthoptères, Gligli aux
+  micromammifères).
 - **Identifications envoyées** :
   - deux taxons d'un même son sont appariés par leur code Tadarida
     (tableurs téléchargés avec cette version). Une ligne encore impossible

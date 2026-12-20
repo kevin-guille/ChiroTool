@@ -94,8 +94,9 @@ SPECIAL: dict[str, str] = {
 # SpeciesListComplete.csv. Groupe établi d'après le libellé du portail et
 # les espèces du même genre (ou du même nom français) de SpeciesListComplete.
 # Sans cette table, le repli par préfixe classait Barobt et Myogla en chiros
-# et laissait les autres en « unknown ». Anoalp (Anonconotus) et Gligli
-# (Glis, « Loir ») n'ont aucun appui dans ces deux listes : non classés.
+# et laissait les autres en « unknown ». Anoalp, Anosp (Anonconotus) et
+# Gligli (Glis) n'ont aucun appui dans ces deux listes : classés d'après
+# leur libellé (sauterelles, loir).
 PORTAL_CODES: dict[str, str] = {
     "barobt": "orthos",      # Barbitistes : Barfis, Barsan, Barser (bush-cricket)
     "myogla": "micromam",    # « Campagnol » : Arv*, Mic*, Chioniv (other-mammal)
@@ -108,6 +109,9 @@ PORTAL_CODES: dict[str, str] = {
     "phalat": "orthos",      # Phaneroptera : Phafal, Phanan (bush-cricket)
     "rhapon": "orthos",      # Rhacocleis : Ptebon, Ptecor, Pteger (bush-cricket)
     "ratrat": "micromam",    # Rattus : Ratnor (other-mammal)
+    "anoalp": "orthos",      # « Analote des Alpes » (Anonconotus alpinus)
+    "anosp": "orthos",       # « Analote indéterminée » (Anonconotus sp.)
+    "gligli": "micromam",    # « Loir gris » (Glis glis), rongeur
 }
 
 
