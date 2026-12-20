@@ -176,6 +176,12 @@ Correctifs de l'audit du 2026-12-18 :
   dépendances) : l'extension est maintenant recompilée sans ce chemin, et
   l'exe construit est relu entièrement (`build_checks.py --scan-exe`) ;
   un chemin personnel trouvé, il est supprimé.
+- **Chemin trop long (issue #21)** : sur un dossier profond (partage
+  réseau), une fois la nuit renommée, les fichiers de `Data_k` dépassaient
+  259 caractères et la préparation s'arrêtait en cours de route. Préparer
+  le signale maintenant avant de commencer, avec la marche à suivre ; en
+  lot, la nuit est ignorée avant tout renommage. Rien ne change si Windows
+  accepte les chemins longs.
 - **Ligne de commande** : `pipeline.py --advance` est retiré ; l'interface
   enchaîne les phases, `pipeline.py --only PHASE` reste pour une phase.
 - **Tests** : aucun test ne sort plus sur le réseau.

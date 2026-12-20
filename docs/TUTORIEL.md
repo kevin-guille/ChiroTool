@@ -1161,6 +1161,17 @@ Certains enregistreurs produisent occasionnellement des fichiers mal nommés ou 
 double. Vérifiez le dossier `Data/` et retirez les fichiers manifestement
 corrompus, puis relancez.
 
+**« Préparer annonce un chemin trop long pour Windows. »**
+Une fois la nuit renommée, les fichiers de `Data_k` dépasseraient 259
+caractères, la limite de Windows quand les chemins longs ne sont pas
+activés. C'est fréquent sur un partage réseau aux dossiers profonds.
+Copiez la nuit dans un dossier au chemin court (par exemple
+`C:\Chiros\Contrat_1\`), choisissez `C:\Chiros` avec « Parcourir… » et
+relancez. Une fois la nuit envoyée et analysée, vous pouvez la recopier sur
+le serveur. En lot, une telle nuit est ignorée avant tout renommage et le
+bilan la cite. Si votre service informatique active les chemins longs de
+Windows, l'avertissement disparaît.
+
 **« L'application se ferme toute seule pendant la préparation. »**
 Certains antivirus d'entreprise (Trend Micro, etc.) coupent l'application quand
 elle crée beaucoup de fichiers d'un coup (renommage/expansion), qu'ils prennent

@@ -1407,6 +1407,12 @@ class ChiroToolApp(ctk.CTk):
                 return {"skipped": "métadonnées incomplètes (saisie wizard requise)"}
             log(f"  méta : site {meta.n_site_tadarida} / {meta.n_point_fixe} "
                 f"/ Pass{meta.n_passage} / enr#{meta.n_enregistreur}")
+            from chiro_core import long_path_problem
+            too_long = long_path_problem(s.path, meta)
+            if too_long:
+                # Avant tout renommage : la nuit reste telle quelle.
+                log(f"  ⚠ {s.name} : {too_long} Session ignorée.")
+                return {"skipped": "chemin trop long pour Windows"}
             try:
                 from chiro_core import find_titley_log
                 # Même règle que l'upload unitaire (issue #9) : un log Titley
@@ -2614,6 +2620,14 @@ class ChiroToolApp(ctk.CTk):
                 warn_block = "\n\n⚠ " + info["warning"] + "\n"
         except Exception:
             pass
+        try:
+            from chiro_core import long_path_problem
+            too_long = long_path_problem(s.path, meta)
+        except Exception:
+            too_long = None
+        if too_long:
+            warn_block += ("\n" if warn_block else "\n\n") + (
+                "⚠ " + too_long[0].upper() + too_long[1:] + "\n")
         # Confirmation : n'annonce que ce qui sera vraiment fait.
         actions = self._prep_action_lines(s, meta)
         if not messagebox.askyesno(

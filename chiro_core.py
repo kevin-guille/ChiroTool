@@ -531,6 +531,70 @@ def _summary_night_window(summary, anchor: datetime, *,
     return start, end, temps[0], temps[-1]
 
 
+# Longueur maximale d'un chemin de fichier sous Windows sans chemins longs
+# (MAX_PATH = 260, caractère nul final compris). Issue #21.
+WINDOWS_PATH_LIMIT = 259
+
+
+def windows_long_paths_enabled() -> bool:
+    """True si Windows accepte les chemins de plus de 259 caractères.
+
+    L'exe (PyInstaller) et python.exe les déclarent ; Windows ne les
+    accepte que si ``LongPathsEnabled`` vaut 1 (registre ou stratégie de
+    groupe). Hors Windows : toujours True.
+    """
+    import sys
+    if sys.platform != "win32":
+        return True
+    try:
+        import winreg
+        with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+            return int(winreg.QueryValueEx(key, "LongPathsEnabled")[0]) == 1
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def prep_longest_path(session: Path, meta) -> int | None:
+    """Longueur du plus long chemin que Préparer va écrire.
+
+    Le fichier temporaire d'une tranche TE×10 dans ``Data_k`` du dossier
+    renommé : ``<parent>/<nom canonique>/Data_k/<préfixe>_AAAAMMJJ_HHMMSS_mmm_000.wav.tmp``.
+    Les millièmes sont comptés même si les WAV n'en ont pas (borne haute).
+    None si la méta ne permet pas de construire les noms.
+    """
+    try:
+        from naming import build_wav_name, canonical_session_dirname
+        final = Path(session).parent / canonical_session_dirname(meta)
+        name = build_wav_name(meta, datetime(2000, 1, 1), ms=0,
+                              segment_suffix=0)
+    except Exception:
+        return None
+    return len(str(final / "Data_k" / (name + ".tmp")))
+
+
+def long_path_problem(session: Path, meta, *,
+                      long_paths: bool | None = None) -> str | None:
+    """Texte à afficher si Préparer va dépasser la limite de Windows.
+
+    None si les chemins tiennent, ou si Windows accepte les chemins longs.
+    """
+    n = prep_longest_path(session, meta)
+    if n is None or n <= WINDOWS_PATH_LIMIT:
+        return None
+    if long_paths is None:
+        long_paths = windows_long_paths_enabled()
+    if long_paths:
+        return None
+    return (f"chemin trop long pour Windows : une fois la nuit renommée, "
+            f"les fichiers de Data_k auront jusqu'à {n} caractères, "
+            f"Windows en accepte {WINDOWS_PATH_LIMIT} sur ce poste. La "
+            f"préparation s'arrêterait en cours de route. Copiez la nuit "
+            f"dans un dossier au chemin court (par exemple C:\\Chiros\\), "
+            f"puis choisissez-le avec « Parcourir… ».")
+
+
 def find_titley_log(folder: Path) -> Path | None:
     """Trouve un log Titley validé à la racine de session ou dans Data/."""
     folder = Path(folder)
