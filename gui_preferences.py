@@ -701,7 +701,7 @@ class PreferencesDialog(ctk.CTkToplevel):
                       font=ctk.CTkFont(size=10),
                       text_color=("gray40", "gray60")).grid(
             row=0, column=2, padx=(0, 4), sticky="w")
-        hauteur_var = ctk.StringVar(value=str(m.hauteur_m) if m.hauteur_m is not None else "2")
+        hauteur_var = ctk.StringVar(value=str(m.hauteur_m) if m.hauteur_m is not None else "")
         ctk.CTkEntry(mic_serie_frame, textvariable=hauteur_var, width=60).grid(
             row=0, column=3, sticky="w")
 

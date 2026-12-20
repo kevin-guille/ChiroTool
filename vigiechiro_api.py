@@ -1118,6 +1118,8 @@ class VigieChiroClient:
                                   params={"q": str(numero).strip(),
                                           "protocole": pf,
                                           "max_results": 40})
+        except (NetworkError, TokenExpiredError):
+            raise          # pas « aucun carré » : la recherche n'a pas eu lieu
         except ApiError:
             return None
         items = (data.get("_items") or []) if isinstance(data, dict) else []

@@ -563,6 +563,32 @@ class _Var:
 
 
 class TestMicrophoneHeightIsNotInvented:
+    def test_materiel_without_height_sends_none(self, tmp_path, monkeypatch):
+        """Un matériel ajouté depuis l'accueil, ou d'un materiels.json sans
+        hauteur, n'en reçoit pas une de 2 m (ni formulaire, ni lot)."""
+        import json
+        import materiels as mm
+        from chiro_core import (collect_local_participation_fields,
+                                collect_wizard_prefill)
+        assert mm.Materiel(id=7).hauteur_m is None
+        path = tmp_path / "materiels.json"
+        path.write_text(json.dumps({"schema_version": 1, "materiels": [
+            {"id": 7, "modele": "SM4BAT FS", "micro_modele": "SMX-U1"}]}),
+            encoding="utf-8")
+        monkeypatch.setattr(mm, "_materiels_path", lambda: path)
+        assert mm.load_materiels()[0].hauteur_m is None
+        sess = tmp_path / "nuit"
+        sess.mkdir()
+        pre = collect_wizard_prefill(sess, n_enregistreur=7,
+                                     allow_wav_listing=False,
+                                     apply_cache=False)
+        assert pre.get("micro0_modele") == "SMX-U1"
+        assert "micro0_hauteur" not in pre
+        _write_manifest(sess, meta={"n_enregistreur": 7})
+        cfg = collect_local_participation_fields(sess).get(
+            "configuration") or {}
+        assert cfg.get("micro0_hauteur") in (None, "")
+
     def test_height_fields_start_empty(self, monkeypatch):
         from unittest.mock import MagicMock
         import gui_participation_wizard as gpw
@@ -829,6 +855,25 @@ class TestSiteSearchIsPointFixeOnly:
                                  server_filters=False)
         site = c.find_site_by_numero("130286")
         assert site is not None and site.id == "S_PF"
+
+    @pytest.mark.parametrize("error", ["network", "token"])
+    def test_failed_global_search_is_not_no_square(self, error):
+        """Réseau coupé ou jeton expiré pendant la recherche globale :
+        l'erreur remonte, jamais « aucun carré, créez-le » (audit 40)."""
+        from vigiechiro_api import NetworkError, TokenExpiredError
+        exc = (NetworkError("réseau coupé") if error == "network"
+               else TokenExpiredError("jeton expiré"))
+        c, _calls = self._client(mine=[], everyone=[])
+        inner = c._request
+
+        def failing(method, path, params=None, **kw):
+            if path == "/sites":
+                raise exc
+            return inner(method, path, params=params, **kw)
+
+        c._request = failing
+        with pytest.raises(type(exc)):
+            c.find_site_by_numero("130286")
 
     def test_no_point_fixe_square_gives_none(self):
         c, _calls = self._client(mine=[self.CARRE], everyone=[self.CARRE],

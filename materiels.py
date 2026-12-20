@@ -72,7 +72,7 @@ class Materiel:
     serie_enr: str | None = None      # ex: "S4U04784"
     micro_modele: str | None = None   # ex: "SMX-U1"
     micro_serie: str | None = None    # ex: "U1-12345"
-    hauteur_m: float | None = 2.0
+    hauteur_m: float | None = None    # vide : non envoyée au portail
     stereo: bool = False
     micro2_modele: str | None = None
     micro2_serie: str | None = None
