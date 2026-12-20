@@ -115,6 +115,10 @@ Correctifs de l'audit du 2026-12-18 :
   - pendant un envoi, la saisie et la fermeture de la fenêtre sont
     refusées ; jeton expiré ou réseau coupé : le lot s'arrête et donne le
     nombre de lignes non envoyées ;
+  - nuit recalculée sur le portail (contacts introuvables) : le lot
+    s'arrête, rien n'est marqué envoyé, et le message dit que le portail a
+    effacé les identifications de la nuit et où restent les vôtres, au lieu
+    de conseiller un retéléchargement qui ne réglait rien ;
   - un code saisi est ramené à la casse du référentiel, un taxon sans
     confiance est signalé.
 - **Carte** :

@@ -896,7 +896,22 @@ class TestPushRecomputedParticipation:
         assert all(p[1] for p in pushes)                # bilan non relancé
         assert fatal is None and bilan_err is None
         assert not any(r[0] == "synced" for r in results.values())
-        assert "recalculées" in stopped and "retéléchargez" in stopped.lower()
+        assert "recalculées" in stopped and "efface" in stopped
+        assert "retéléchargez" not in stopped.lower()
+
+    def test_message_nomme_la_copie_validee(self, monkeypatch, tmp_path):
+        """Les identifications restent dans la copie ``_KG`` : le message
+        la nomme, au lieu de conseiller un retéléchargement impossible."""
+        self._client(monkeypatch, push_fail_at=1)
+        afters = []
+        fake = _validation_fake(
+            rows=self._rows(), row_keys={0: "d0#0", 1: "d1#0", 2: "d2#0"},
+            xlsx_path=tmp_path / f"participation-{'a' * 24}-observations.xlsx",
+            initiales="KG",
+            after=lambda ms, fn, *args: afters.append((fn, args)))
+        fake._push_worker("T" * 32, [0, 1, 2])
+        stopped = afters[0][1][5]
+        assert f"participation-{'a' * 24}-observations_KG.xlsx" in stopped
 
     def test_taxon_inconnu_reste_une_erreur_de_ligne(self, monkeypatch):
         rows = self._rows()

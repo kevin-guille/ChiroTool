@@ -1539,15 +1539,22 @@ class ValidationView(ctk.CTkToplevel):
                     # Code de taxon inconnu du portail : erreur de cette ligne.
                     results[idx] = (SYNC_ERROR, str(e), None, None)
                 else:
-                    # Donnée introuvable : une relance du traitement Tadarida
-                    # supprime les données et les recrée avec de nouveaux
-                    # identifiants. Le tableur et son appariement sont périmés.
+                    # Donnée introuvable : une relance du traitement par le
+                    # portail (réservée à ses administrateurs sur le site)
+                    # supprime toutes les données de la nuit et les recrée
+                    # avec de nouveaux identifiants, sans les identifications.
+                    # ChiroTool ne les rattache pas aux nouvelles données.
                     recomputed = True
                     stopped = (
-                        "Envoi arrêté : les observations de cette participation "
-                        "ont été recalculées sur le portail (donnée introuvable). "
-                        "Retéléchargez les observations avant d'envoyer. "
-                        "Aucune ligne de ce lot n'est marquée envoyée.")
+                        "Envoi arrêté : le portail ne trouve plus les contacts "
+                        "de cette nuit. Ses observations ont été recalculées "
+                        "ou supprimées sur le portail, ce qui efface toutes "
+                        "ses identifications, celles déjà envoyées comprises : "
+                        "les pastilles vertes de cette nuit ne correspondent "
+                        "plus au portail. Vos identifications restent dans "
+                        f"{self._validation_copy_name()}. ChiroTool ne peut pas "
+                        "les renvoyer sur les nouvelles données. Aucune ligne "
+                        "de ce lot n'est marquée envoyée.")
             except Exception as e:
                 results[idx] = (SYNC_ERROR, str(e), None, None)
             if stopped:
@@ -1661,6 +1668,15 @@ class ValidationView(ctk.CTkToplevel):
                 exc_info=True)
 
     # -- Sauvegarde ---------------------------------------------------------
+
+    def _validation_copy_name(self) -> str:
+        """Nom de la copie validée (``…_XX.xlsx``) où restent les lignes."""
+        try:
+            stem = observations_validation_stem(self.xlsx_path.stem,
+                                                self.initiales)
+            return f"{stem}.xlsx"
+        except Exception:
+            return "la copie validée de cette nuit"
 
     def _save(self, silent: bool = False):
         """Enregistre dans un fichier <nom>_<initiales>.xlsx pour préserver

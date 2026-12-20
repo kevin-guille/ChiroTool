@@ -792,6 +792,13 @@ Une **pastille** dans la colonne de gauche vous indique l'état de chaque contac
 En bas, un compteur suit l'avancement : **« ⬆ 12 / 15 identifications envoyées »**.
 Le Registre affiche aussi, par nuit, ce qui reste à remonter.
 
+> ⚠️ **Nuit recalculée sur le portail** : quand le traitement d'une nuit est
+> relancé sur le portail (bouton réservé à ses administrateurs), le portail
+> supprime ses données et les recrée **sans les identifications**, celles
+> déjà envoyées comprises. ChiroTool arrête alors l'envoi et le dit. Vos
+> identifications restent dans la copie validée (`…_XX.xlsx`) ; ChiroTool ne
+> sait pas les renvoyer sur les nouvelles données.
+
 > 💡 **Une identification n'est envoyable qu'avec un taxon ET une confiance** :
 > c'est ce qu'exige le portail. Une ligne que ChiroTool ne sait pas rattacher
 > à un contact du portail (« non mappés serveur » en haut de la fenêtre) n'est
