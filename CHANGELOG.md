@@ -42,7 +42,11 @@ Correctifs de l'audit du 2026-12-18 :
     Non par défaut. Une nuit qui supprimerait plus de 80 % de ses WAV se
     nettoie seule, avec sa confirmation ;
   - `_stats_before_cleanup.json` n'est écrit qu'après la suppression. Une
-    vérification en échec ne laisse plus la nuit « nettoyée ».
+    vérification en échec ne laisse plus la nuit « nettoyée » ;
+  - la confirmation montre le dossier nettoyé et le nombre de WAV retrouvés
+    dans le tableur. Les Préférences décrivent la règle réelle : une
+    identification saisie n'est pas soumise au seuil, un « noise » corrigé
+    en espèce est gardé.
 - **Manifest** : un manifest illisible (fichier abîmé, disque USB ou
   réseau momentanément indisponible) n'est plus remplacé par un manifest
   vide. La phase s'arrête avec un message, rien n'est écrit.
@@ -58,6 +62,11 @@ Correctifs de l'audit du 2026-12-18 :
   une erreur de ce fichier, la préparation continue. Deux tranches au
   même nom : une seule est écrite, l'autre est signalée en avertissement
   de Préparer. Extension Rust 0.2.1.
+- **Préparer** : une expansion coupée (ChiroTool fermé, PC éteint) est
+  repérée. La nuit affiche « TE×10 interrompu », l'Upload est refusé et
+  Préparer reprend l'expansion ; l'Historique la montre « commencé, pas
+  terminé ». Des WAV déjà en TE×10 (fréquence déjà divisée par 10) sont
+  refusés, rien n'est renommé ni écrit.
 - **Envoi** :
   - un Summary SM4 qui couvre plusieurs nuits est borné à la nuit de la
     méta ; le n° de série de la méta part aussi ;
@@ -67,8 +76,12 @@ Correctifs de l'audit du 2026-12-18 :
   - une finalisation déjà faite (réponse 409) compte comme un succès ;
   - lot relancé : une nuit déjà envoyée sans son tableur passe en
     attente puis en téléchargement ;
-  - la hauteur de micro n'est plus pré-remplie à 2 : vide, elle n'est
-    pas envoyée.
+  - la hauteur de micro n'est plus pré-remplie à 2, ni dans le formulaire
+    ni par Mes matériels : vide, elle n'est pas envoyée ;
+  - une recherche de carré coupée (réseau, jeton expiré) n'annonce plus
+    « aucun carré, créez-le » ;
+  - sans heures connues, la fin par défaut vaut 06:00 pile ;
+  - la reprise d'un envoi relève les fichiers déjà reçus en une requête.
 - **Registre et Sync** :
   - un nouvel état du portail est écrit, un état vide n'efface rien ;
     « envoyé » seulement si le traitement est lancé ou fini ;
@@ -121,6 +134,27 @@ Correctifs de l'audit du 2026-12-18 :
   - une coupure pendant l'envoi ne recopie plus l'adresse S3 signée dans
     les messages ni dans `chirotool.log` ;
   - `pipeline.py --token` avertit que le jeton reste dans l'historique.
+- **Interface** :
+  - une fenêtre de suivi mise en arrière-plan revient devant à la fin du
+    traitement, succès ou échec ; après une erreur, la liste est rescannée ;
+  - fermer ChiroTool avec une vue Valider ouverte propose d'enregistrer ;
+  - l'export de nuits compte parmi les traitements en cours (fermeture,
+    second export, Nettoyer des mêmes nuits) ; ✎ Métadonnées est refusé
+    pendant un traitement de la nuit ;
+  - « Tester » le jeton hors réseau dit « portail injoignable » ; un jeton
+    collé est nettoyé (guillemets, espaces) puis contrôlé (32 caractères,
+    A à Z et 0 à 9) avant d'être enregistré ;
+  - Mes matériels : un N° non entier ou en double est refusé, avec la
+    ligne en cause ;
+  - « Retirer du registre » sur une ligne liée au portail, commentée ou à
+    colonne personnalisée propose d'archiver ;
+  - « Ouvrir les préférences ? » depuis Valider ou CSV nuits les ouvre ;
+  - l'ancien dossier `Ghosts/` n'est plus lu comme une nuit.
+- **Export de nuits** : le log Titley de la nuit part avec elle.
+- **Documentation** : tutoriel, README et page alignés sur le code
+  (validation, nettoyage et son aperçu en lot, reprise après fermeture,
+  bandeau « Analyse terminée », mode portable, FAQ 0.7.2 et WAV déjà en
+  TE×10, journal en mode portable, gain de l'extension Rust).
 - **Tests** : aucun test ne sort plus sur le réseau.
 - **Dépôt** : les consignes internes, la spécification de conception, les
   échantillons d'utilisateurs et les notes de version 0.6.0 à 0.8.5 ne

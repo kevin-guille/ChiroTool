@@ -60,7 +60,8 @@ entières** de manipulations répétitives, sujettes aux erreurs.
 **En résumé** : vous déposez vos dossiers de nuits, vous cliquez, et ChiroTool
 gère le renommage, l'expansion temporelle, l'envoi à Vigie-Chiro, l'analyse
 Tadarida, le nettoyage, le suivi, l’archivage et la synthèse de campagne.
-La validation scientifique des espèces se fait dans le logiciel externe.
+L'identification des espèces reste votre expertise : ChiroTool ne valide
+rien à votre place.
 
 C'est **gratuit, local et open-source**. Vos données restent chez vous (sauf les
 WAV envoyés à Vigie-Chiro, comme d'habitude).
@@ -91,8 +92,8 @@ WAV envoyés à Vigie-Chiro, comme d'habitude).
    avec niveaux d'activité, graphes, suivi de campagne
 ```
 
-**Trois boutons, dans l'ordre**, puis la validation dans le logiciel externe,
-qui fait appel à votre expertise. Depuis la v0.5, vos identifications
+**Trois boutons, dans l'ordre**, puis la validation, qui fait appel à votre
+expertise. Saisies dans 🔍 Valider (optionnel), vos identifications
 repartent vers le portail national en un clic.
 
 ---
@@ -130,8 +131,10 @@ administrateur requis.
 - **Mode installé** (par défaut) : la configuration est stockée dans votre profil
   Windows (`%APPDATA%\ChiroTool\`).
 - **Mode portable** : posez un fichier vide nommé `chirotool.cfg` à côté de
-  l'`.exe`. La configuration sera alors stockée à côté du logiciel (pratique pour
-  une clé USB qui passe d'un poste à l'autre).
+  l'`.exe`. La configuration sera alors stockée à côté du logiciel, dans
+  `ChiroTool_data\`. Le jeton, lui, reste propre à chaque poste (Gestionnaire
+  d'identifiants de Windows) : sur une clé USB qui passe d'un poste à
+  l'autre, il se saisit une fois sur chaque poste.
 
 **Caches** (exe 0.8.6) : en mode installé, le cache des tuiles de la carte
 (`map_cache.db`) et celui des tableurs déjà lus par l'onglet Activité
@@ -261,9 +264,10 @@ Deux bandeaux peuvent apparaître dans la fenêtre :
 
 - **Jeton expiré** : affiché dès l'ouverture, avec le bouton
   **« Renouveler le jeton »** (voir [§4](#4--premier-lancement--la-configuration-en-2-minutes)).
-- **Analyse terminée** : ChiroTool ouvert, les nuits en cours d'analyse
-  (participation connue, tableur absent) sont vérifiées une minute après
-  l'ouverture, puis toutes les 10 minutes, une requête par nuit. Le bandeau
+- **Analyse terminée** : ChiroTool ouvert et le dossier scanné, les nuits en
+  cours d'analyse (participation connue, tableur absent) sont vérifiées
+  toutes les 10 minutes (la première fois une minute après l'ouverture), une
+  requête par nuit. Le bandeau
   annonce les analyses terminées (relancez **« ☁ Upload »** sur la nuit pour
   télécharger le tableur) ou en erreur (avec la cause donnée par le portail).
   Une nuit nettoyée n'y figure pas. Une nuit dont le tableur est arrivé en
@@ -386,8 +390,11 @@ ChiroTool exécute alors :
    (nouveau timestamp toutes les 5 s). **Tout le son est conservé**, ce
    n'est pas un prélèvement des 5 premières secondes. Le protocole Point
    Fixe règle en général les SM4 sur 5 s : dans ce cas le nombre de
-   fichiers ne change pas. Si l'Historique affiche moins d'écrits que de
-   segments prévus, relancez Préparer (voir [§12](#12--questions-fréquentes--dépannage)).
+   fichiers ne change pas. Si l'expansion est coupée (ChiroTool fermé, PC
+   éteint), la nuit affiche « TE×10 interrompu » et l'Upload est refusé :
+   relancez Préparer, qui reprend l'expansion. Des WAV déjà en TE×10
+   (fréquence déjà divisée par 10) sont refusés, sans rien renommer ni écrire
+   (voir [§12](#12--questions-fréquentes--dépannage)).
 
 Une **barre de progression** vous indique l'avancement en temps réel.
 
@@ -533,9 +540,13 @@ Nettoyage) pour décider quels WAV garder :
   groupe (chiros, orthos, etc.).
 - Un **fichier WAV** est gardé dès qu'**au moins un** de ses contacts est conservé
   (règle « OR »).
-- Les contacts classés **« noise »** par Tadarida sont toujours supprimés.
-- Les **validations humaines** (si vous avez déjà validé via le logiciel externe) sont
-  **prioritaires** sur les seuils.
+- Les contacts classés **« noise »** par Tadarida sont supprimés, quel que
+  soit le seuil.
+- Une **identification saisie** (colonne observateur ou validateur, par
+  exemple dans 🔍 Valider) est **prioritaire** : elle n'est pas soumise au
+  seuil. Un « noise » corrigé en espèce est donc gardé.
+- Un WAV que le portail n'a **jamais reçu** (absent de la participation) est
+  gardé et compté à part : « absents du portail, gardés ».
 
 #### Rien n'est supprimé sans que vous l'ayez vu
 
@@ -546,7 +557,9 @@ Le nettoyage efface des WAV : c'est irréversible. ChiroTool procède donc
    supprimé, **sans rien toucher**.
 2. **Récapitulatif chiffré** : vous voyez exactement :
 
-   > *« 182 / 255 WAV seront supprimés (~712 Mo). Cette action est irréversible.
+   > *« Dossier nettoyé : …\Data_k · WAV retrouvés dans le tableur : 255 sur
+   > 255. Sur 255 fichiers WAV : 182 seront SUPPRIMÉS définitivement
+   > (~0.70 Go), 73 seront conservés. […] Suppression IRRÉVERSIBLE.
    > Continuer ? »*
 
    Le bouton par défaut est **Non** : une validation distraite ne supprime rien.
@@ -557,6 +570,17 @@ Le nettoyage efface des WAV : c'est irréversible. ChiroTool procède donc
 > (seuil mal réglé, mauvais tableur…), une **seconde confirmation** distincte est
 > demandée. C'est le cas légitime d'une nuit très bruitée, mais aussi le
 > symptôme classique d'une erreur de réglage.
+
+> 🛡️ **Tableur sans rapport avec le dossier** : si aucun WAV du dossier
+> nettoyé ne figure dans le tableur, ou si le tableur n'a aucun contact
+> (analyse en échec sur le portail), le nettoyage est refusé dès la
+> simulation, rien n'est supprimé.
+
+**En lot** (▶ Nettoyer avec ☐ Batch), chaque nuit est d'abord simulée, puis
+un aperçu chiffré s'affiche (WAV supprimés sur WAV présents et volume, par
+nuit et au total, nuits refusées ou déjà nettoyées), réponse **Non** par
+défaut. Une nuit qui supprimerait plus de 80 % de ses WAV n'est pas
+nettoyée par le lot : nettoyez-la seule, avec sa double confirmation.
 
 À la fin, un **récapitulatif visuel** s'affiche : volume avant/après, espace
 disque libéré, et la possibilité de supprimer aussi les WAV bruts d'origine
@@ -589,8 +613,10 @@ ChiroTool traite alors **toutes les nuits sélectionnées** :
   Chaque nuit terminée récupère son tableur dès qu'il est prêt.
 
 Vous pouvez **fermer l'application** pendant l'attente : les analyses continuent
-côté serveur. Au retour, relancez « Upload » sur les nuits concernées (ou utilisez
-« 🔄 Sync API » dans le Registre) pour récupérer les résultats.
+côté serveur. Au retour, relancez **▶ Upload** sur ces nuits (ou **☁ Upload**
+sur une seule) : une nuit déjà envoyée passe directement à l'attente puis au
+téléchargement de son tableur. « 🔄 Sync API » met à jour l'état des nuits
+dans le Registre, sans télécharger de tableur.
 
 Le batch **n'ouvre pas** l'assistant métadonnées. Il transmet les heures
 et la météo déjà enregistrées sur chaque nuit, sans lister les WAV
@@ -780,7 +806,7 @@ Le Registre affiche aussi, par nuit, ce qui reste à remonter.
 
 > ⚡ **Validation en lot** : sélectionnez **plusieurs lignes** (Ctrl+clic, ou
 > Maj+clic pour une plage), puis appliquez une espèce d'un coup (champ *Taxon* +
-> « Appliquer ») ou validez tout le lot avec `O`/`P`/`S` (chaque ligne reçoit
+> « Appliquer + suivant ») ou validez tout le lot avec `O`/`P`/`S` (chaque ligne reçoit
 > alors son propre taxon Tadarida). Idéal pour valider rapidement une nuit
 > entière d'une même espèce.
 
@@ -972,7 +998,8 @@ Vous pouvez :
 - Filtrer par année, contrat, état, ou rechercher
 - Éditer les commentaires (double-clic)
 - **« 🔄 Sync API »** : se synchroniser avec Vigie-Chiro pour récupérer l'état des
-  participations (et détecter les nuits faites par d'autres)
+  participations de votre compte (y compris les nuits envoyées depuis un
+  autre poste)
 - **« 🧹 Doublons »** : nettoyer d'éventuelles entrées en double (après un
   changement de PC, par exemple)
 
@@ -1002,7 +1029,7 @@ Ce que l'exe 0.8.6 change dans le Registre :
 ### Partager le suivi : l'export CSV
 
 Bouton **« 📤 Exporter »** → **CSV** : vous obtenez un fichier complet (38
-colonnes) avec toutes vos nuits. Chaque membre de l'équipe peut exporter le sien,
+colonnes) avec toutes vos nuits, hors nuits archivées. Chaque membre de l'équipe peut exporter le sien,
 et un responsable peut les fusionner pour avoir la **vue d'ensemble de la
 campagne** (qui a fait quoi, où, combien de nuits restent).
 
@@ -1149,11 +1176,12 @@ et joignez un exemple de nom à une [issue](https://github.com/kevin-guille/Chir
 **« Avec la 0.7.2, seuls les 5 premières secondes des Anabat longs partent. »**
 Oui : le moteur TE×10 (Rust) réutilisait le même nom pour chaque tranche
 d'un WAV de plus de 5 s. Seule la première était gardée. C'est corrigé
-dans la **v0.8.0** (et les suivantes). **Ne pas uploader** ce `Data_k`. Installez l'exe **0.8.1**,
-relancez **▶ Préparer** : les fichiers déjà écrits restent, les
-tranches manquantes s'ajoutent. Dans l'Historique, une ligne du type
-`402 sources → 470 segments · 402 écrits` signale le trou. Tant que
-Préparer n'a pas rattrapé, **Upload** reste grisé.
+dans la **v0.8.0** (et les suivantes). Dans l'Historique, une ligne du type
+`402 sources → 470 segments · 402 écrits` signale le trou. **N'envoyez pas**
+ce `Data_k` : ChiroTool tient la nuit pour préparée et ne grise pas Upload.
+Pour la refaire, supprimez le `Data_k` de cette nuit et son
+`_session_manifest.json` (les WAV bruts restent), puis relancez
+**▶ Préparer** : la nuit est entièrement réexpansée.
 
 **« Mes fichiers SM2 sont en .WAC (ou .w4v). »**
 ChiroTool **ne décompresse pas** les formats Wildlife **`.wac`** (SM2, parfois
@@ -1183,9 +1211,9 @@ se saisissent dans les métadonnées de la nuit (exe 0.8.5), ou dans
 l'assistant de participation pour un envoi unitaire.
 
 Si l'appareil enregistre déjà en **WAV trigger**, sautez Kaleidoscope.
-Si Kaleidoscope a **déjà** fait le TE×10, ne le refaites pas : ChiroTool
-détecte un sample rate ≤ 60 kHz et/ou un suffixe `_000` et considère le TE
-fait (rename + upload seulement).
+Si Kaleidoscope a **déjà** fait le TE×10, ChiroTool ne le refait pas :
+Préparer refuse des WAV dont la fréquence est déjà divisée par 10, sans
+rien renommer ni écrire. Partez des WAV d'origine de l'enregistreur.
 
 **« L'upload refuse, ou les dates de participation sont fausses. »**
 Si le `Summary.txt` ne correspond pas aux WAV du dossier, ChiroTool **prévient
@@ -1325,7 +1353,11 @@ dossier de travail. Un fichier `README.txt` y explique chaque fichier. **Ne le
 supprimez pas** (sinon ChiroTool devra tout re-scanner). Les caches (tuiles
 de la carte, tableurs déjà lus) sont dans `%LOCALAPPDATA%\ChiroTool\` en mode
 installé (exe 0.8.6), à côté de l'exe en mode portable. Voir
-[§3](#3--installation).
+[§3](#3--installation). Avant une fusion de registre (Importer un `.db`) ou
+un nettoyage des doublons, une copie de `registry.db` est faite dans
+`_chirotool/backups/`. Le tableur d'une nuit du portail (Registre, clic
+droit « Télécharger les observations ») est rangé dans `_Nuits_du_portail/`,
+que le scan ignore.
 
 **« Un bandeau me dit que mon jeton a expiré. »**
 Cliquez **« Renouveler le jeton »** : Préférences, onglet API s'ouvre.
@@ -1354,7 +1386,8 @@ de progression (Préparer, Upload, etc.). Elle revient au premier plan.
 Inutile de tuer le process dans le Gestionnaire des tâches.
 
 **« L'application s'est fermée toute seule. »**
-Un fichier de journal est créé dans `%APPDATA%\ChiroTool\chirotool.log`.
+Un fichier de journal est créé dans `%APPDATA%\ChiroTool\chirotool.log`
+(en mode portable : `ChiroTool_data\chirotool.log`, à côté de l'exe).
 Envoyez-le à votre référent ou via la page Issues du projet, cela aide à
 diagnostiquer.
 
@@ -1426,7 +1459,7 @@ ChiroTool couvre la grande majorité des cas, mais pas (encore) tout :
 |------|----------------|
 | **Synthèse** | **v0.8.0** : case **Interprétation _Vu** (relecture d'un fichier produit dans le logiciel externe, colonne Seuil _Vu, issue #7). `_Vu` lu s'il existe. Menu Nuit **seulement** s'il y a plusieurs soirs (v0.7.2 : une pose minuit = 1 nuit) |
 | **Activité** | Un `_Vu` remplace le tableur **pour cette nuit seulement** (`chirosurf/`, `Data_k/`, racine de session). Même case de relecture que la Synthèse. **v0.8.1** : cache mémoire, plus de rescan à chaque case, les autres carrés restent dans les filtres. **v0.8.2** : si les espèces cochées ne sont pas dans la nuit affichée, les plus présentes de cette nuit sont cochées |
-| **CSV nuits** | Optionnel : CSV pour ouvrir la nuit dans le logiciel externe. La validation se fait dans le logiciel externe, pas dans ChiroTool. Coupure **midi**. **v0.7.1** : CSV à côté des WAV ; `_Vu` `Nuit_1_…`. **v0.7.2** : boutons sous le libellé (écran classique) |
+| **CSV nuits** | Optionnel : CSV pour ouvrir la nuit dans le logiciel externe. Coupure **midi**. **v0.7.1** : CSV à côté des WAV ; `_Vu` `Nuit_1_…`. **v0.7.2** : boutons sous le libellé (écran classique) |
 | **Barre d'actions** | **v0.7.2** : une ligne, glissement horizontal si l'écran est étroit |
 | **Valider** | Tri des colonnes, filtres observateur / chiros, bilan `X / Y` (issue #4) |
 | **Valider / Nettoyer** | **Nettoyer** à droite de **Valider** (on identifie, puis on purge) |

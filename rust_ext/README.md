@@ -36,8 +36,8 @@ vitesse mécanique des têtes de lecture (~150 MB/s).
 
 - **Stockage transitoire terrain** (clé USB, T9, HDD externe) : le gain Rust
   est marginal voire négatif. Python fait très bien le job.
-- **Stockage bureau** (NVMe interne) : Rust donne un gain réel, ×3-10 selon
-  la machine. C'est là que ça vaut le coup.
+- **Stockage bureau** (NVMe interne) : Rust donne un gain réel, environ ×2
+  mesuré (×2,1 sur une nuit réelle). C'est là que ça vaut le coup.
 - **Pour de gros traitements batch** (350 nuits d'un coup) : copier depuis
   le disque terrain sur NVMe local, lancer Rust, renvoyer les résultats.
 

@@ -151,7 +151,7 @@ La **v0.7** sépare Synthèse et CSV nuits, lit les noms Titley, et reprend
 | | Nouveauté | Bénéfice terrain |
 |---|-----------|------------------|
 | 📊 | **Synthèse** (xlsx, `_Vu` si présent) | Récapitulatif ChiroTool. Une pose qui passe minuit = **1** nuit ; menu Nuit seulement s’il y a **plusieurs soirs** |
-| 🌊 | **CSV nuits** optionnel | CSV pour ouvrir la nuit **dans le logiciel externe**. La validation s'y fait. **v0.7.1** : CSV à côté des WAV ; `_Vu` `Nuit_1_…`. **v0.7.2** : barre d’actions glissable |
+| 🌊 | **CSV nuits** optionnel | CSV pour ouvrir la nuit **dans le logiciel externe**. **v0.7.1** : CSV à côté des WAV ; `_Vu` `Nuit_1_…`. **v0.7.2** : barre d’actions glissable |
 | 🏷️ | **Titley** Anabat Swift / Ranger | Noms usine lus (la découpe 5 s intégrale est en v0.8) |
 | 🔍 | **Valider** : tri, filtres, bilan `X / Y` | Lecture plus rapide d’une nuit |
 | 📂 | Plus de **scan auto** au démarrage | SSD EXFAT endormi ne fige plus l’UI |
@@ -254,7 +254,8 @@ Les fichiers compressés Wildlife **`.wac`** (SM2, parfois SM3) et **`.w4v`** ne
 3. Double-cliquez pour lancer.
 
 **Mode portable** : créez un fichier vide `chirotool.cfg` à côté de l’exe  
-→ config et préférences restent dans le même dossier.
+→ config et préférences restent dans le même dossier. Le jeton reste propre
+à chaque poste : il se saisit une fois sur chaque PC.
 
 **Mode installé** : sans ce marqueur, la config va dans `%APPDATA%\ChiroTool\`.
 Les caches (tuiles de la carte, tableurs déjà lus) vont dans
@@ -320,7 +321,8 @@ Le token est stocké via le **Gestionnaire d’identifiants Windows** (ou DPAPI 
 ### Accélération Rust (optionnelle)
 
 Pour de gros volumes sur disque local rapide, compilez l’extension
-`chirotool_fast` (gain typique ~×2 à ×10 selon le support).  
+`chirotool_fast` (environ ×2 mesuré sur disque NVMe local, aucun gain sur
+disque USB).  
 Sans elle, le TE×10 reste en **Python pur**, aucune action requise.
 
 Voir [`rust_ext/README.md`](rust_ext/README.md).
@@ -335,7 +337,7 @@ Le moteur est **indépendant de l’interface** : tout peut tourner en CLI / scr
 python scan.py [<racine>]                           # état des sessions
 python vigiechiro_api.py save-token                 # token (saisie masquée)
 python rename.py <session> --auto                   # renommage
-python te10.py <session-ou-Data>                    # expansion temporelle
+python te10.py <dossier-des-WAV> <session>/Data_k   # expansion temporelle
 python cleanup.py <session> --threshold-chiros 0.5  # nettoyage par seuils
 python pipeline.py <session> --advance --use-api    # pipeline complet (cloud)
 python vigiechiro_api.py resolve-carre <lat> <lon>  # carré STOC (lecture)

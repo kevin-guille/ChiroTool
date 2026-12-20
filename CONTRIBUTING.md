@@ -19,7 +19,8 @@ décrivant :
 
 - ce que vous faisiez et ce qui s'est passé (vs. attendu) ;
 - votre version de ChiroTool (visible dans la page **À propos**) et de Windows ;
-- si possible, le fichier de log : `%APPDATA%\ChiroTool\chirotool.log`.
+- si possible, le fichier de log : `%APPDATA%\ChiroTool\chirotool.log`
+  (mode portable : `ChiroTool_data\chirotool.log`, à côté de l'exe).
 
 ## ⚠️ Confidentialité : à lire avant de poster
 
