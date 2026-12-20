@@ -149,3 +149,65 @@ class TestRegistryExportXlsx:
                     == colors[s["etat_global"]], (n, col)
         assert ws.cell(row=1, column=1).fill.fill_type is None
         wb.close()
+
+
+# =========================================================================
+# Export : plan (estimation du volume)
+# =========================================================================
+
+def _walk_reference(root: Path):
+    """Parcours d'avant : os.walk, puis is_file, is_symlink et stat."""
+    import os
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for fn in filenames:
+            p = Path(dirpath) / fn
+            if p.is_file() and not p.is_symlink():
+                yield p, p.stat().st_size
+
+
+class TestPlanExportListing:
+
+    def _night(self, tmp_path):
+        night = tmp_path / "Contrat" / NIGHT
+        dk = night / "Data_k"
+        (dk / "sous" / "plus_bas").mkdir(parents=True)
+        (dk / ".cache").mkdir()
+        (dk / "dossier.wav").mkdir()
+        for i in range(5):
+            (dk / f"{_te(i)}.wav").write_bytes(b"x" * (10 + i))
+        (dk / "sous" / "a.wav").write_bytes(b"y" * 7)
+        (dk / "sous" / "plus_bas" / "b.txt").write_bytes(b"z" * 3)
+        (dk / ".cache" / "c.wav").write_bytes(b"c" * 50)
+        (dk / "dossier.wav" / "d.wav").write_bytes(b"d" * 4)
+        cs = night / "chirosurf"
+        cs.mkdir()
+        (cs / "nuit1_Vu.csv").write_bytes(b"a;b\n")
+        (night / "Data").mkdir()
+        (night / "Data" / "raw.wav").write_bytes(b"r" * 21)
+        (night / "_session_manifest.json").write_text("{}", encoding="utf-8")
+        return night
+
+    def test_same_files_order_and_sizes(self, tmp_path):
+        from export_sessions import ExportSessionSpec, plan_export
+
+        night = self._night(tmp_path)
+        plan = plan_export([ExportSessionSpec(session_path=night,
+                                              include_data=True,
+                                              include_data_k=True)],
+                           tmp_path / "dest", stamp="t")
+        rel = "Contrat/" + NIGHT
+        got = [(f.src, f.rel_dst, f.size) for f in plan.files
+               if f.kind == "data_k"]
+        dk = night.resolve() / "Data_k"
+        want = [(str(p), f"{rel}/Data_k/{p.relative_to(dk).as_posix()}", n)
+                for p, n in _walk_reference(dk)]
+        assert got == want
+        assert len(got) == 8      # 5 + a.wav + b.txt + d.wav, pas .cache
+        data = [(f.rel_dst, f.size) for f in plan.files if f.kind == "data"]
+        assert data == [(f"{rel}/Data/raw.wav", 21)]
+        cs = [(f.rel_dst, f.size) for f in plan.files if f.kind == "meta"
+              and "chirosurf" in f.rel_dst]
+        assert cs == [(f"{rel}/chirosurf/nuit1_Vu.csv", 4)]
+        assert plan.estimated_bytes == sum(f.size for f in plan.files)
+        assert plan.sessions[0]["n_files"] == len(plan.files)

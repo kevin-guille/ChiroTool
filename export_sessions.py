@@ -169,28 +169,65 @@ def _file_size(p: Path) -> int:
         return 0
 
 
-def _iter_files_under(root: Path) -> Iterator[Path]:
-    """Fichiers réguliers sous ``root`` (y compris root s'il est un fichier)."""
+def _iter_file_entries(root: Path) -> Iterator[tuple[Path, str, int | None]]:
+    """Fichiers réguliers sous ``root`` (y compris root s'il est un
+    fichier) : chemin, chemin relatif à ``root`` (« / »), taille.
+
+    Même parcours qu'``os.walk`` (haut en bas, sans suivre les liens,
+    dossiers cachés ignorés, même ordre). Type, lien et taille viennent de
+    l'entrée du dossier (``os.scandir``) : aucun appel disque par fichier
+    sous Windows, au lieu de quatre (is_file et is_symlink au parcours,
+    puis is_file et stat dans ``plan_export``). Taille inconnue (root
+    fichier, taille illisible) : None, ``plan_export`` refait alors les
+    contrôles par fichier. Le chemin relatif vaut
+    ``chemin.relative_to(root).as_posix()``, sans en payer le coût.
+    """
     import os
     root = Path(root)
     try:
         if root.is_file():
-            yield root
+            yield root, ".", None
             return
         if not root.is_dir():
             return
     except OSError:
         return
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        # Ignore dossiers techniques cachés (`.git`, etc.)
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        for fn in filenames:
-            p = Path(dirpath) / fn
+    stack = [(os.fspath(root), "")]
+    while stack:
+        top, rel_top = stack.pop()
+        try:
+            with os.scandir(top) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        dirs: list[str] = []
+        files: list[os.DirEntry] = []
+        for entry in entries:
             try:
-                if p.is_file() and not p.is_symlink():
-                    yield p
+                is_dir = entry.is_dir()
+            except OSError:
+                is_dir = False
+            if is_dir:
+                dirs.append(entry.name)
+            else:
+                files.append(entry)
+        for entry in files:
+            try:
+                if not entry.is_file() or entry.is_symlink():
+                    continue
             except OSError:
                 continue
+            try:
+                size: int | None = int(entry.stat().st_size)
+            except OSError:
+                size = None
+            yield Path(entry.path), rel_top + entry.name, size
+        # Ignore dossiers techniques cachés (`.git`, etc.)
+        dirs = [d for d in dirs if not d.startswith(".")]
+        for name in reversed(dirs):
+            new_path = os.path.join(top, name)
+            if not os.path.islink(new_path):
+                stack.append((new_path, f"{rel_top}{name}/"))
 
 
 def collect_metadata_files(session: Path) -> list[Path]:
@@ -390,17 +427,20 @@ def plan_export(
             "bytes": 0,
         }
 
-        def _add(src: Path, rel_under_session: str, kind: str) -> None:
+        def _add(src: Path, rel_under_session: str, kind: str,
+                 size: int | None = None) -> None:
             rel_dst = f"{rel_session}/{rel_under_session}".replace("\\", "/")
             if rel_dst in planned_dst:
                 return
-            try:
-                if not src.is_file():
+            if size is None:
+                # Taille inconnue : fichier pas encore vu dans un listing.
+                try:
+                    if not src.is_file():
+                        return
+                except OSError as e:
+                    plan.warnings.append(f"inaccessible {src}: {e}")
                     return
-            except OSError as e:
-                plan.warnings.append(f"inaccessible {src}: {e}")
-                return
-            size = _file_size(src)
+                size = _file_size(src)
             planned_dst.add(rel_dst)
             plan.files.append(PlannedFile(
                 src=str(src),
@@ -421,13 +461,10 @@ def plan_export(
 
         # --- dossiers toujours emportés (CSV par nuit) ----------------------
         for adir in collect_always_dirs(session):
-            for f in _iter_files_under(adir):
-                try:
-                    rel = f.relative_to(session).as_posix()
-                except ValueError:
-                    rel = f"{adir.name}/{f.name}"
+            for f, rel_inside, size in _iter_file_entries(adir):
+                rel = f"{adir.name}/{rel_inside}"
                 kind = "chirosurf" if adir.name == "ChiroSurf_nuits" else "meta"
-                _add(f, rel, kind)
+                _add(f, rel, kind, size)
 
         # --- Data_k -------------------------------------------------------
         if spec.include_data_k:
@@ -439,24 +476,16 @@ def plan_export(
             else:
                 # Normalise toujours vers <session>/Data_k/ dans l'export
                 # (même si source = sibling campagne/Data_k/<session>/)
-                for f in _iter_files_under(dk):
-                    try:
-                        rel_inside = f.relative_to(dk).as_posix()
-                    except ValueError:
-                        rel_inside = f.name
-                    _add(f, f"Data_k/{rel_inside}", "data_k")
+                for f, rel_inside, size in _iter_file_entries(dk):
+                    _add(f, f"Data_k/{rel_inside}", "data_k", size)
 
         # --- Data bruts ---------------------------------------------------
         if spec.include_data:
             data_dir = resolve_data_dir(session)
             if data_dir is not None:
-                for f in _iter_files_under(data_dir):
-                    try:
-                        rel_inside = f.relative_to(data_dir).as_posix()
-                    except ValueError:
-                        rel_inside = f.name
+                for f, rel_inside, size in _iter_file_entries(data_dir):
                     # Conserve le nom réel du sous-dossier (souvent Data)
-                    _add(f, f"{data_dir.name}/{rel_inside}", "data")
+                    _add(f, f"{data_dir.name}/{rel_inside}", "data", size)
             # WAV à la racine (layout sans sous-dossier Data/)
             for f in collect_root_audio(session):
                 _add(f, f.name, "data")
