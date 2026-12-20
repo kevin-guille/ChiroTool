@@ -1,18 +1,28 @@
 # ChiroTool : fichiers à ne pas versionner
 
-# Build PyInstaller
+# Build de l'exe (build_exe.ps1, ChiroTool.spec)
 build/
 dist/
-*.spec.bak
+*.exe
+.venv-build/
 # genere par ChiroTool.spec au build (resource VERSIONINFO)
 build_version_info.txt
+# Specs auto-générées parasites ; la recette officielle est versionnée.
+*.spec
+*.spec.bak
+!ChiroTool.spec
 
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
+.venv/
+venv/
 .pytest_cache/
 .mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
 
 # Extension Rust (artefacts de build)
 rust_ext/target/
@@ -31,6 +41,7 @@ _chirotool/
 registry.db
 registry.db-*
 *.backup_*
+*.log
 
 # Données sensibles
 credentials.json
@@ -39,26 +50,6 @@ chirotool_materiels_*.json
 *_export*.csv
 *_observations*.xlsx
 
-# OS
-.DS_Store
-Thumbs.db
-desktop.ini
-
-# Éditeurs
-.vscode/
-.idea/
-*.swp
-
-# Build distribuable
-*.exe
-# On ignore les specs auto-générées parasites, mais on VERSIONNE la recette
-# de build officielle (ChiroTool.spec), nécessaire pour un build reproductible.
-*.spec
-!ChiroTool.spec
-
-# Logs
-*.log
-
 # Artefacts temporaires de génération du tutoriel PDF
 docs/_tutoriel_render.html
 docs/_preview*.png
@@ -66,5 +57,10 @@ docs/_p1*.png
 docs/_chk.png
 docs/_v.png
 
-# Environnement de build (build_exe.ps1)
-.venv-build/
+# OS et éditeurs
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
