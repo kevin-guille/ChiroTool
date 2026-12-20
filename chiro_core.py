@@ -28,8 +28,9 @@ from pathlib import Path
 # avant le séparateur _yyyymmdd :
 #   Car300371-2025-Pass1-Z6-SMU03252_20250919_191542.wav
 #   Car340728-2014-Pass1-A1-VC4-1715-0_20200322_230545_354.wav
-# Après passage Kaleidoscope/TE10, un suffixe _NNN (numéro de segment) peut être ajouté
-# avant l'extension.
+# Le bloc _mmm de la FAQ, ce sont les millisecondes (AudioMoth). Sur un nom
+# sans millisecondes, TE×10 (comme Kaleidoscope) ajoute _000 à la même place :
+# un seul bloc de 3 chiffres dans les deux cas (te10.segment_stem).
 VIGIECHIRO_RE = re.compile(
     r"""^
     Car(?P<site>\d{6})              # 6 chiffres du carré (département = 2 premiers)
@@ -39,7 +40,7 @@ VIGIECHIRO_RE = re.compile(
     (?:-(?P<extra>.+?))?            # bloc optionnel (série, micro, n° boîtier) - non greedy
     _(?P<date>\d{8})                # yyyymmdd
     _(?P<time>\d{6})                # hhmmss
-    (?:_(?P<suffix>\d{3}))?         # suffixe segment optionnel (_000, _001, ...)
+    (?:_(?P<suffix>\d{3}))?         # millisecondes ou _000 de TE×10, optionnel
     \.(?P<ext>wav|w4v)$
     """,
     re.IGNORECASE | re.VERBOSE,
@@ -1375,7 +1376,7 @@ class SessionState:
     n_wav_vigiechiro: int = 0       # fichiers déjà préfixés Car...
     n_wav_raw: int = 0              # fichiers nommés SMUxxxxx_date_time.wav
     n_wav_unknown: int = 0
-    n_wav_with_000_suffix: int = 0  # sortis de Kaleidoscope (ou équivalent)
+    n_wav_with_000_suffix: int = 0  # bloc _NNN : tranche Kaleidoscope ou millisecondes
     total_bytes: int = 0
 
     # Détection TE
@@ -1830,8 +1831,13 @@ def analyze_session(folder: Path, sample_wav_for_sr: int = 3) -> SessionState:
     # pas la pastille si des tranches de 5 s manquent : une nuit nettoyée
     # ou préparée avec l'ancienne expansion ne doit pas ressortir
     # « Data_k incomplet », ni bloquer Upload, Vérifier / Réparer ou Valider.
+    # Un suffixe _NNN ne vaut expansion que si la fréquence n'a pas pu être
+    # lue : ce sont aussi les millisecondes d'un AudioMoth, et une nuit à
+    # 250 kHz seulement renommée ressortait « TE×10 fait » (issue #22).
     s.flag_renamed = s.n_wav > 0 and s.n_wav_vigiechiro >= s.n_wav_raw and s.n_wav_vigiechiro > 0
-    s.flag_te10_done = s.looks_time_expanded is True or s.has_data_k_mirror or s.n_wav_with_000_suffix > 0
+    s.flag_te10_done = (
+        s.looks_time_expanded is True or s.has_data_k_mirror
+        or (s.n_wav_with_000_suffix > 0 and s.looks_time_expanded is None))
     s.flag_analyzed = s.has_observations_xlsx
     s.flag_cleaned = s.has_stats_snapshot
     s.flag_uploaded_hint = s.flag_analyzed

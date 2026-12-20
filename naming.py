@@ -206,10 +206,11 @@ def extract_timestamp_from_name(name: str) -> tuple[datetime, int | None] | None
                 dt = datetime.strptime(date + time, "%Y%m%d%H%M%S")
             except ValueError:
                 continue
-            # On ne renvoie jamais de ms : le suffixe _NNN peut être soit des
-            # millisecondes soit un n° de segment Kaleidoscope (000), impossible
-            # à distinguer côté regex. Les noms Vigie-Chiro officiels n'en ont
-            # quasiment jamais et Kaleidoscope met systématiquement 000.
+            # On ne renvoie jamais de ms : le bloc _NNN est soit les
+            # millisecondes (AudioMoth, format de la FAQ Vigie-Chiro), soit le
+            # _000 ajouté par TE×10 ou Kaleidoscope à un nom qui n'en a pas.
+            # La regex ne les distingue pas ; compute_new_wav_name garde le
+            # bloc tel quel.
             return dt, None
     m = TITLEY_RE.match(name)
     if m:
