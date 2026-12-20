@@ -378,7 +378,7 @@ def _participation_window(date_debut, date_fin=None):
         return date_debut, date_fin
     if date_debut.hour == 0 and date_debut.minute == 0:
         date_debut = date_debut.replace(hour=20)
-    date_fin = date_debut.replace(hour=6, minute=0)
+    date_fin = date_debut.replace(hour=6, minute=0, second=0, microsecond=0)
     if date_fin <= date_debut:
         date_fin = date_fin + timedelta(days=1)
     return date_debut, date_fin

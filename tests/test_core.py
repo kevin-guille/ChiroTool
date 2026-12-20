@@ -385,6 +385,33 @@ class TestExportSessions:
         assert "data_k" not in kinds
         assert any("Data/raw1.wav" in f.rel_dst.replace("\\", "/") for f in plan.files)
 
+    @pytest.mark.parametrize("where", ["", "Data"])
+    @pytest.mark.parametrize("include_data", [False, True])
+    def test_plan_takes_the_titley_log(self, tmp_path, where, include_data):
+        """Le log Titley donne heures et températures à l'envoi : il part
+        avec la nuit, à sa place, une seule fois (audit 44)."""
+        import shutil
+        from export_sessions import ExportSessionSpec, plan_export
+        session = self._make_session(tmp_path, "sess_titley")
+        shutil.copyfile(_TITLEY_LOG, session / where / "log_2026-08-21.csv")
+        plan = plan_export(
+            [ExportSessionSpec(session_path=session,
+                               include_data=include_data)],
+            tmp_path / "out", stamp="t3",
+        )
+        rels = [f.rel_dst.replace("\\", "/") for f in plan.files]
+        expected = "/".join(p for p in (where, "log_2026-08-21.csv") if p)
+        assert sum(r.endswith("/" + expected) for r in rels) == 1
+        assert sum(r.endswith("log_2026-08-21.csv") for r in rels) == 1
+
+    def test_plan_ignores_a_csv_that_is_not_a_titley_log(self, tmp_path):
+        from export_sessions import ExportSessionSpec, plan_export
+        session = self._make_session(tmp_path, "sess_csv")
+        (session / "log_notes.csv").write_text("a;b\n1;2\n", encoding="utf-8")
+        plan = plan_export([ExportSessionSpec(session_path=session)],
+                           tmp_path / "out", stamp="t4")
+        assert not any(f.rel_dst.endswith("log_notes.csv") for f in plan.files)
+
     def test_plan_sibling_data_k_normalized(self, tmp_path):
         """Source campagne/Data_k/<session>/ → export .../<session>/Data_k/."""
         from export_sessions import ExportSessionSpec, plan_export
@@ -2187,6 +2214,13 @@ class TestParticipationWindow:
         assert d0 == dd
         assert d1 == datetime(2026, 6, 23, 6, 0)      # 06:00 le jour même > 02:00
         assert d1 > d0
+
+    def test_end_hour_has_no_seconds_of_the_first_wav(self):
+        """Premier WAV à 00:41:10 : fin à 06:00:00, pas 06:00:10."""
+        from pipeline import _participation_window
+        d0, d1 = _participation_window(datetime(2026, 6, 25, 0, 41, 10, 5))
+        assert d0 == datetime(2026, 6, 25, 0, 41, 10, 5)
+        assert d1 == datetime(2026, 6, 25, 6, 0)
 
     def test_none_date_debut(self):
         from pipeline import _participation_window

@@ -194,7 +194,9 @@ def _iter_files_under(root: Path) -> Iterator[Path]:
 
 
 def collect_metadata_files(session: Path) -> list[Path]:
-    """Fichiers de métadonnées toujours inclus (racine de session)."""
+    """Fichiers de métadonnées toujours inclus : racine de session, plus le
+    log Titley (racine ou ``Data/``), qui donne les heures et températures
+    de la nuit à l'envoi, comme le Summary."""
     session = Path(session)
     found: list[Path] = []
     if not session.is_dir():
@@ -244,6 +246,14 @@ def collect_metadata_files(session: Path) -> list[Path]:
                 found.append(summ)
         except Exception:
             pass
+
+    try:
+        from chiro_core import find_titley_log
+        log = find_titley_log(session)
+    except OSError:
+        log = None
+    if log is not None and log not in found:
+        found.append(log)
 
     return found
 
@@ -403,7 +413,11 @@ def plan_export(
 
         # --- Métadonnées (toujours) ---------------------------------------
         for mf in collect_metadata_files(session):
-            _add(mf, mf.name, "meta")
+            # Même place que dans la nuit (log Titley de Data/ compris) ;
+            # avec Data/ coché, le doublon est écarté par _add.
+            rel = (mf.relative_to(session).as_posix()
+                   if mf.is_relative_to(session) else mf.name)
+            _add(mf, rel, "meta")
 
         # --- dossiers toujours emportés (CSV par nuit) ----------------------
         for adir in collect_always_dirs(session):
