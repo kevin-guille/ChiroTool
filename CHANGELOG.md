@@ -196,6 +196,18 @@ Correctifs de l'audit du 2026-12-18 :
   cause, au lieu d'une autre date écrite par Rust. Rust lit les WAV 12 et
   20 bits octet par octet, comme Python ; au-delà de 4 octets par
   échantillon, la source est refusée.
+- **Performances** (mesurées sur 40 nuits synthétiques, 160 000 WAV) :
+  - Nettoyer écrit le tableur annoté en temps linéaire : 14 860 contacts,
+    101 s avant, 3,5 s après. Une nuit de 3 865 WAV se nettoie en 3,4 s
+    au lieu de 15 s ;
+  - scan : chaque dossier d'une nuit est listé une fois, 40 nuits en
+    1,1 s au lieu de 4,4 s ;
+  - Activité : chaque nom de fichier est analysé une fois, 2,5 s
+    devient 0,7 s par calcul sur 300 000 contacts ;
+  - estimation de l'export : 6 s devient 1,5 s ; export xlsx du
+    Registre : 1,5 s devient 0,45 s ;
+  - récapitulatif du Nettoyage, Vérifier et CSV par nuit : plus d'appel
+    disque par WAV, le gain se voit surtout sur disque USB.
 - **Chemin trop long (issue #21)** : sur un dossier profond (partage
   réseau), une fois la nuit renommée, les fichiers de `Data_k` dépassaient
   259 caractères et la préparation s'arrêtait en cours de route. Préparer
