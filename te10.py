@@ -138,11 +138,20 @@ def _reframe_timestamp(name_stem: str, offset_seconds: int) -> str:
     Ajoute `offset_seconds` au timestamp YYYYMMDD_HHMMSS encodé dans le stem.
     Exemple : ('Car..._20250919_200134', 5) -> 'Car..._20250919_200139'.
     Gère aussi les stems Titley ``YYYY-MM-DD HH-MM-SS``.
+
+    Horodatage impossible (30 février, 25 h, seconde 60, année 0, au-delà
+    de 9999) : ``ValueError``, la source est refusée. Le moteur Rust fait
+    de même ; il écrivait avant une autre date (2 mars pour 30 février).
     """
     m = TIMESTAMP_RE.match(name_stem)
     if m is not None:
-        dt = datetime.strptime(m.group("date") + m.group("time"), "%Y%m%d%H%M%S")
-        dt = dt + timedelta(seconds=offset_seconds)
+        try:
+            dt = datetime.strptime(m.group("date") + m.group("time"),
+                                   "%Y%m%d%H%M%S")
+            dt = dt + timedelta(seconds=offset_seconds)
+        except (ValueError, OverflowError):
+            raise ValueError("horodatage impossible dans le nom : "
+                             f'{m.group("date")}_{m.group("time")}') from None
         return f'{m.group("prefix")}{dt:%Y%m%d_%H%M%S}{m.group("rest")}'
     tm = _TITLEY_STEM_RE.match(name_stem)
     if tm is not None:
@@ -151,16 +160,17 @@ def _reframe_timestamp(name_stem: str, offset_seconds: int) -> str:
                 int(tm.group("y")), int(tm.group("m")), int(tm.group("d")),
                 int(tm.group("h")), int(tm.group("mi")), int(tm.group("s")),
             )
-        except ValueError:
-            dt = None
-        if dt is not None:
             dt = dt + timedelta(seconds=offset_seconds)
-            tsep = tm.group("tsep")
-            return (
-                f'{tm.group("prefix")}{dt:%Y}-{dt:%m}-{dt:%d}'
-                f'{tm.group("sep")}{dt:%H}{tsep}{dt:%M}{tsep}{dt:%S}'
-                f'{tm.group("rest")}'
-            )
+        except (ValueError, OverflowError):
+            raise ValueError(
+                "horodatage impossible dans le nom : "
+                f'{name_stem[tm.start("y"):tm.end("s")]}') from None
+        tsep = tm.group("tsep")
+        return (
+            f'{tm.group("prefix")}{dt:%Y}-{dt:%m}-{dt:%d}'
+            f'{tm.group("sep")}{dt:%H}{tsep}{dt:%M}{tsep}{dt:%S}'
+            f'{tm.group("rest")}'
+        )
     # Pas de timestamp détectable : on retourne tel quel + offset en suffixe
     return name_stem if offset_seconds == 0 else f"{name_stem}+{offset_seconds}s"
 
@@ -222,6 +232,11 @@ def plan_file(src: Path, out_dir: Path, factor: int, segment_s: float) -> list[S
         # WAV tronqué (chunk data annoncé plus grand que le fichier) : seuls
         # les échantillons présents sont découpés, comme dans le moteur Rust.
         present = max(0, os.fstat(f.fileno()).st_size - data_offset)
+    # ``wave`` lit plus de 4 octets par échantillon mais n'en écrit pas :
+    # une erreur par tranche. Refus de la source, comme le moteur Rust.
+    if sw > 4:
+        raise wave.Error(
+            f"échantillons de {sw} octets : 1 à 4 octets pris en charge")
     n_frames = min(n_frames, present // (nch * sw))
     if sr <= 0 or n_frames <= 0:
         return []

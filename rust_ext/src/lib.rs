@@ -40,6 +40,7 @@ struct WavHeader {
 }
 
 impl WavHeader {
+    /// `bits_per_sample` est déjà arrondi à l'octet par `parse_wav_header`.
     fn bytes_per_frame(&self) -> usize {
         (self.channels as usize) * (self.bits_per_sample as usize / 8)
     }
@@ -109,9 +110,18 @@ fn parse_wav_header(buf: &[u8]) -> Result<WavHeader, String> {
                 buf[data_start + 4], buf[data_start + 5],
                 buf[data_start + 6], buf[data_start + 7],
             ]);
-            header.bits_per_sample = u16::from_le_bytes([
-                buf[data_start + 14], buf[data_start + 15],
-            ]);
+            // Chaque échantillon occupe un nombre entier d'octets (12 bits
+            // dans 2, 20 dans 3), comme `wave` en Python, qui écrit ensuite
+            // l'en-tête en 16 ou 24 bits. `bits / 8` comptait 1 octet pour
+            // 12 bits : tranches de 2,5 s, échantillons décalés.
+            let bits = u16::from_le_bytes([buf[data_start + 14], buf[data_start + 15]]);
+            let width = (bits as u32 + 7) / 8;
+            // `wave` n'écrit que 1 à 4 octets par échantillon.
+            if width > 4 {
+                return Err(format!(
+                    "échantillons de {} octets : 1 à 4 octets pris en charge", width));
+            }
+            header.bits_per_sample = (width * 8) as u16;
             fmt_seen = true;
         } else if chunk_id == b"data" {
             header.data_offset = data_start;
@@ -157,7 +167,10 @@ fn build_riff_header(
 /// Ajoute `offset_seconds` au timestamp YYYYMMDD_HHMMSS dans le stem.
 /// Retourne le stem modifié. Sans timestamp : le stem, suivi de `+Ns`
 /// au-delà de la première tranche (comme `te10._reframe_timestamp`).
-fn reframe_timestamp(stem: &str, offset_seconds: i64) -> String {
+/// Horodatage impossible (30 février, 25 h, année 0, au-delà de 9999) :
+/// Err, la source est refusée comme en Python. Avant, la date était
+/// normalisée (30 février écrit 2 mars).
+fn reframe_timestamp(stem: &str, offset_seconds: i64) -> Result<String, String> {
     // Cherche la dernière occurrence de `_YYYYMMDD_HHMMSS` en fin de stem
     // (possiblement suivi de `_NNN` ou autre).
     let bytes = stem.as_bytes();
@@ -175,16 +188,17 @@ fn reframe_timestamp(stem: &str, offset_seconds: i64) -> String {
              slice[9..15].iter().all(|b| b.is_ascii_digit())) {
             continue;
         }
-        // Parse YYYYMMDD_HHMMSS
+        // Parse YYYYMMDD_HHMMSS : la plus à droite, comme la regex Python.
         let date_str = std::str::from_utf8(&slice[0..8]).unwrap();
         let time_str = std::str::from_utf8(&slice[9..15]).unwrap();
-        if let Some(new_ts) = shift_timestamp(date_str, time_str, offset_seconds) {
-            let mut out = String::with_capacity(stem.len());
-            out.push_str(&stem[..i + 1]);  // préfixe + '_'
-            out.push_str(&new_ts);
-            out.push_str(&stem[i + 16..]); // suffixe éventuel
-            return out;
-        }
+        let new_ts = shift_timestamp(date_str, time_str, offset_seconds).ok_or_else(|| {
+            format!("horodatage impossible dans le nom : {}_{}", date_str, time_str)
+        })?;
+        let mut out = String::with_capacity(stem.len());
+        out.push_str(&stem[..i + 1]);  // préfixe + '_'
+        out.push_str(&new_ts);
+        out.push_str(&stem[i + 16..]); // suffixe éventuel
+        return Ok(out);
     }
     // Titley Swift/Ranger : YYYY-MM-DD HH-MM-SS (espace ou underscore).
     // Sans ça, toutes les tranches d'un WAV > 5 s s'écrivent au même nom.
@@ -193,11 +207,11 @@ fn reframe_timestamp(stem: &str, offset_seconds: i64) -> String {
     }
     // Pas de timestamp : sans suffixe, toutes les tranches d'un WAV > 5 s
     // avaient le même nom et seule la première était écrite.
-    if offset_seconds == 0 {
+    Ok(if offset_seconds == 0 {
         stem.to_string()
     } else {
         format!("{}+{}s", stem, offset_seconds)
-    }
+    })
 }
 
 /// Vrai si le stem finit par `_AAAAMMJJ_HHMMSS_mmm` (millisecondes d'un
@@ -221,22 +235,24 @@ fn ends_with_ms_tail(stem: &str) -> bool {
 /// bloc de 3 chiffres après l'heure. Source terminée par des millisecondes
 /// (`_AAAAMMJJ_HHMMSS_mmm`) : heure décalée, `mmm` gardé, rien d'ajouté.
 /// Sinon `_000` ajouté, comme Kaleidoscope (issue #22).
-fn segment_stem(stem: &str, offset_seconds: i64) -> String {
-    let shifted = reframe_timestamp(stem, offset_seconds);
-    if ends_with_ms_tail(stem) {
+fn segment_stem(stem: &str, offset_seconds: i64) -> Result<String, String> {
+    let shifted = reframe_timestamp(stem, offset_seconds)?;
+    Ok(if ends_with_ms_tail(stem) {
         shifted
     } else {
         format!("{}_000", shifted)
-    }
+    })
 }
 
 /// `YYYY-MM-DD[ _]HH[-:]MM[-:]SS` n'importe où dans le stem (n° en tête OK).
-fn reframe_titley(stem: &str, offset_seconds: i64) -> Option<String> {
+/// None : pas d'horodatage Titley. Le premier depuis la gauche, comme la
+/// regex Python (préfixe non gourmand) ; Rust prenait le dernier.
+fn reframe_titley(stem: &str, offset_seconds: i64) -> Option<Result<String, String>> {
     let bytes = stem.as_bytes();
     if bytes.len() < 19 {
         return None;
     }
-    for i in (0..=bytes.len() - 19).rev() {
+    for i in 0..=bytes.len() - 19 {
         let slice = &bytes[i..i + 19];
         if slice[4] != b'-' || slice[7] != b'-' {
             continue;
@@ -271,7 +287,11 @@ fn reframe_titley(stem: &str, offset_seconds: i64) -> Option<String> {
             std::str::from_utf8(&slice[14..16]).ok()?,
             std::str::from_utf8(&slice[17..19]).ok()?
         );
-        let new_ts = shift_timestamp(&date, &time, offset_seconds)?;
+        let new_ts = match shift_timestamp(&date, &time, offset_seconds) {
+            Some(ts) => ts,
+            None => return Some(Err(format!(
+                "horodatage impossible dans le nom : {}", &stem[i..i + 19]))),
+        };
         // new_ts = YYYYMMDD_HHMMSS → reformater en Titley avec les mêmes séps.
         let reformatted = format!(
             "{}-{}-{}{}{}{}{}{}{}",
@@ -289,12 +309,14 @@ fn reframe_titley(stem: &str, offset_seconds: i64) -> Option<String> {
         out.push_str(&stem[..i]);
         out.push_str(&reformatted);
         out.push_str(&stem[i + 19..]);
-        return Some(out);
+        return Some(Ok(out));
     }
     None
 }
 
 /// Décale un timestamp `"20250919"` + `"200134"` de `offset` secondes.
+/// None si la date ou l'heure n'existe pas, ou si le résultat dépasse
+/// l'an 9999 : mêmes bornes que `datetime` en Python.
 fn shift_timestamp(date: &str, time: &str, offset: i64) -> Option<String> {
     let y: i64 = date[0..4].parse().ok()?;
     let mo: i64 = date[4..6].parse().ok()?;
@@ -302,6 +324,11 @@ fn shift_timestamp(date: &str, time: &str, offset: i64) -> Option<String> {
     let h: i64 = time[0..2].parse().ok()?;
     let mi: i64 = time[2..4].parse().ok()?;
     let s: i64 = time[4..6].parse().ok()?;
+    if y < 1 || !(1..=12).contains(&mo) || d < 1 || d > days_in_month(y, mo)
+        || h > 23 || mi > 59 || s > 59
+    {
+        return None;
+    }
 
     // Conversion en secondes epoch (sans fuseau, calcul local naïf)
     let epoch_secs = days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60 + s;
@@ -313,7 +340,20 @@ fn shift_timestamp(date: &str, time: &str, offset: i64) -> Option<String> {
     let nh = rem / 3600;
     let nmi = (rem % 3600) / 60;
     let ns = rem % 60;
+    if !(1..=9999).contains(&ny) {
+        return None;
+    }
     Some(format!("{:04}{:02}{:02}_{:02}{:02}{:02}", ny, nmo, nd, nh, nmi, ns))
+}
+
+/// Jours du mois, années bissextiles grégoriennes comprises.
+fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 // Howard Hinnant's date algorithms (efficient, well-tested)
@@ -391,7 +431,7 @@ fn plan_one_file(src: &Path, segment_s: f64) -> Result<FilePlan, String> {
         let take = frames_per_segment.min(n_frames - start_frame);
         let index = tranches.len();
         tranches.push(Tranche {
-            name: format!("{}.wav", segment_stem(&stem, index as i64 * segment_s_int)),
+            name: format!("{}.wav", segment_stem(&stem, index as i64 * segment_s_int)?),
             start_frame,
             n_frames: take,
             index,
@@ -713,45 +753,45 @@ mod timestamp_tests {
     #[test]
     fn milliseconds_are_the_only_three_digit_block() {
         let p = "Car212097-2026-Pass3-Z1-AM000001";
-        assert_eq!(segment_stem(&format!("{p}_20260831_220000_000"), 0),
+        assert_eq!(segment_stem(&format!("{p}_20260831_220000_000"), 0).unwrap(),
                    format!("{p}_20260831_220000_000"));
-        assert_eq!(segment_stem(&format!("{p}_20260831_220001_451"), 5),
+        assert_eq!(segment_stem(&format!("{p}_20260831_220001_451"), 5).unwrap(),
                    format!("{p}_20260831_220006_451"));
-        assert_eq!(segment_stem(&format!("{p}_20260831_235958_451"), 10),
+        assert_eq!(segment_stem(&format!("{p}_20260831_235958_451"), 10).unwrap(),
                    format!("{p}_20260901_000008_451"));
     }
 
     /// Wildlife, Titley, sans horodatage : `_000` toujours ajouté.
     #[test]
     fn other_names_get_000() {
-        assert_eq!(segment_stem("SMU03126_20250903_194608", 5), "SMU03126_20250903_194613_000");
-        assert_eq!(segment_stem("2026-08-30 20-29-05", 5), "2026-08-30 20-29-10_000");
-        assert_eq!(segment_stem("enregistrement", 5), "enregistrement+5s_000");
-        assert_eq!(segment_stem("SMU03126_20250903_194608_45", 0), "SMU03126_20250903_194608_45_000");
-        assert_eq!(segment_stem("20260831_220000_451", 0), "20260831_220000_451_000");
-        assert_eq!(segment_stem("", 0), "_000");
+        assert_eq!(segment_stem("SMU03126_20250903_194608", 5).unwrap(), "SMU03126_20250903_194613_000");
+        assert_eq!(segment_stem("2026-08-30 20-29-05", 5).unwrap(), "2026-08-30 20-29-10_000");
+        assert_eq!(segment_stem("enregistrement", 5).unwrap(), "enregistrement+5s_000");
+        assert_eq!(segment_stem("SMU03126_20250903_194608_45", 0).unwrap(), "SMU03126_20250903_194608_45_000");
+        assert_eq!(segment_stem("20260831_220000_451", 0).unwrap(), "20260831_220000_451_000");
+        assert_eq!(segment_stem("", 0).unwrap(), "_000");
     }
 
     #[test]
     fn vigie_timestamp_at_end() {
-        assert_eq!(reframe_timestamp("Car220505-2026-Pass2-Z2-669153_20260830_202905", 5),
+        assert_eq!(reframe_timestamp("Car220505-2026-Pass2-Z2-669153_20260830_202905", 5).unwrap(),
                    "Car220505-2026-Pass2-Z2-669153_20260830_202910");
     }
 
     #[test]
     fn titley_factory_timestamp() {
-        assert_eq!(reframe_timestamp("2026-08-30 20-29-05", 5), "2026-08-30 20-29-10");
+        assert_eq!(reframe_timestamp("2026-08-30 20-29-05", 5).unwrap(), "2026-08-30 20-29-10");
     }
 
     #[test]
     fn wildlife_timestamp_at_end() {
-        assert_eq!(reframe_timestamp("SMU03126_20250903_194608", 5), "SMU03126_20250903_194613");
+        assert_eq!(reframe_timestamp("SMU03126_20250903_194608", 5).unwrap(), "SMU03126_20250903_194613");
     }
 
     #[test]
     fn timestamp_preserves_suffix() {
         for suffix in ["_000", "_other"] {
-            assert_eq!(reframe_timestamp(&format!("SMU03126_20250903_194608{suffix}"), 5),
+            assert_eq!(reframe_timestamp(&format!("SMU03126_20250903_194608{suffix}"), 5).unwrap(),
                        format!("SMU03126_20250903_194613{suffix}"));
         }
     }
@@ -759,8 +799,8 @@ mod timestamp_tests {
     #[test]
     fn short_stems_do_not_panic() {
         for stem in ["", "a", "_"] {
-            assert_eq!(reframe_timestamp(stem, 0), stem);
-            assert_eq!(reframe_timestamp(stem, 5), format!("{stem}+5s"));
+            assert_eq!(reframe_timestamp(stem, 0).unwrap(), stem);
+            assert_eq!(reframe_timestamp(stem, 5).unwrap(), format!("{stem}+5s"));
         }
     }
 
@@ -768,9 +808,41 @@ mod timestamp_tests {
     /// sinon les tranches 2 et 3 d'un WAV de 12 s étaient « déjà là ».
     #[test]
     fn stem_without_timestamp_gets_offset_suffix() {
-        assert_eq!(reframe_timestamp("enregistrement", 0), "enregistrement");
-        assert_eq!(reframe_timestamp("enregistrement", 5), "enregistrement+5s");
-        assert_eq!(reframe_timestamp("enregistrement", 10), "enregistrement+10s");
+        assert_eq!(reframe_timestamp("enregistrement", 0).unwrap(), "enregistrement");
+        assert_eq!(reframe_timestamp("enregistrement", 5).unwrap(), "enregistrement+5s");
+        assert_eq!(reframe_timestamp("enregistrement", 10).unwrap(), "enregistrement+10s");
+    }
+
+    /// 41 : date ou heure impossible, refusée comme en Python. Avant, la
+    /// date était normalisée (30 février écrit 2 mars).
+    #[test]
+    fn impossible_timestamp_is_an_error() {
+        for (stem, stamp) in [
+            ("SMU00001_20260230_220000", "20260230_220000"),
+            ("SMU00001_20260229_220000", "20260229_220000"),
+            ("SMU00001_20261301_220000", "20261301_220000"),
+            ("SMU00001_20260831_250000", "20260831_250000"),
+            ("SMU00001_20260831_226000", "20260831_226000"),
+            ("SMU00001_20260831_225960", "20260831_225960"),
+            ("SMU00001_00000831_220000", "00000831_220000"),
+            ("2026-02-30 20-29-05", "2026-02-30 20-29-05"),
+        ] {
+            let err = reframe_timestamp(stem, 0).unwrap_err();
+            assert_eq!(err, format!("horodatage impossible dans le nom : {stamp}"));
+        }
+        assert!(reframe_timestamp("SMU00001_99991231_235958", 0).is_ok());
+        assert!(reframe_timestamp("SMU00001_99991231_235958", 5).is_err());
+        assert_eq!(reframe_timestamp("SMU00001_20240229_235958", 5).unwrap(),
+                   "SMU00001_20240301_000003");
+        assert_eq!(reframe_timestamp("SMU00001_20000229_220000", 0).unwrap(),
+                   "SMU00001_20000229_220000");
+    }
+
+    /// Deux horodatages Titley : le premier est décalé, comme en Python.
+    #[test]
+    fn titley_first_timestamp_is_shifted() {
+        assert_eq!(reframe_timestamp("2026-08-30 20-29-05 2026-09-01 01-00-00", 5).unwrap(),
+                   "2026-08-30 20-29-10 2026-09-01 01-00-00");
     }
 }
 
@@ -830,6 +902,18 @@ mod header_tests {
             let err = parse_wav_header(&wav).unwrap_err();
             assert!(err.contains("PCM"), "{err}");
         }
+    }
+
+    /// 41 : 12 bits dans 2 octets, 20 dans 3 (Python fait de même).
+    /// `bits / 8` comptait 1 octet pour 12 bits.
+    #[test]
+    fn bits_fill_whole_bytes() {
+        let h = parse_wav_header(&riff(1, 12, None, &[0u8; 64])).unwrap();
+        assert_eq!((h.bits_per_sample, h.n_frames()), (16, 32));
+        let h = parse_wav_header(&riff(1, 20, None, &[0u8; 60])).unwrap();
+        assert_eq!((h.bits_per_sample, h.n_frames()), (24, 20));
+        let err = parse_wav_header(&riff(1, 64, None, &[0u8; 64])).unwrap_err();
+        assert_eq!(err, "échantillons de 8 octets : 1 à 4 octets pris en charge");
     }
 
     /// Chunk data annoncé plus grand que le fichier : seuls les octets

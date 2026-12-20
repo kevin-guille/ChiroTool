@@ -56,9 +56,10 @@ def _samples(n_bytes: int, seed: int) -> bytes:
 
 
 def _riff(path: Path, data: bytes, *, sr=SR, nch=1, bits=16, tag=1,
-          sub=None, before_data=b"", data_size=None, riff_size=None):
+          sub=None, before_data=b"", data_size=None, riff_size=None,
+          block_align=None):
     """Écrit un RIFF/WAVE à la main (formats que ``wave`` n'écrit pas)."""
-    ba = nch * bits // 8
+    ba = nch * bits // 8 if block_align is None else block_align
     if sub is None:
         fmt = struct.pack("<HHIIHH", tag, nch, sr, sr * ba, ba, bits)
     else:
@@ -298,6 +299,101 @@ def test_name_without_timestamp_keeps_every_tranche(tmp_path, engine):
              "enregistrement+10s_000.wav"]
     assert sorted(p.name for p in out.glob("*")) == sorted(names)
     assert b"".join(_frames(out / n) for n in names) == _samples(12 * SR * 2, 1)
+
+
+# =========================================================================
+# 41 (d) : horodatage impossible dans le nom, refusé par les deux moteurs
+# =========================================================================
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("name, stamp", [
+    ("SMU00001_20260230_220000.wav", "20260230_220000"),   # 30 février
+    ("SMU00001_20260831_250000.wav", "20260831_250000"),   # 25 h
+    ("SMU00001_20260831_225960.wav", "20260831_225960"),   # seconde 60
+    ("SMU00001_00000831_220000.wav", "00000831_220000"),   # année 0
+    ("SMU00001_99991231_235958.wav", "99991231_235958"),   # après 9999
+    ("2026-02-30 20-29-05.wav", "2026-02-30 20-29-05"),    # Titley
+])
+def test_impossible_timestamp_is_refused_with_text(tmp_path, engine, name,
+                                                   stamp, capsys):
+    """Rust normalisait la date (30 février écrit 2 mars), Python refusait
+    sans dire pourquoi, ou (Titley) écrivait des noms en ``+5s``."""
+    src = tmp_path / "src"
+    _pcm(src / name, 7)
+    _pcm(src / "SMU00001_20260831_230000.wav", 1)
+    out = tmp_path / "out"
+    stats = _run(engine, src, out)
+    assert (stats["written"], stats["errors"]) == (1, 1)
+    assert sorted(p.name for p in out.iterdir()) == [
+        "SMU00001_20260831_230000_000.wav"]
+    err = capsys.readouterr().err
+    assert name in err
+    assert f"horodatage impossible dans le nom : {stamp}" in err
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_titley_first_timestamp_is_the_one_shifted(tmp_path, engine):
+    src = tmp_path / "src"
+    _pcm(src / "2026-08-30 20-29-05 2026-09-01 01-00-00.wav", 7)
+    out = tmp_path / "out"
+    _run(engine, src, out)
+    assert sorted(p.name for p in out.iterdir()) == [
+        "2026-08-30 20-29-05 2026-09-01 01-00-00_000.wav",
+        "2026-08-30 20-29-10 2026-09-01 01-00-00_000.wav"]
+
+
+# =========================================================================
+# 41 (e) : échantillons de 12 ou 20 bits, plus de 4 octets
+# =========================================================================
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("bits, nch", [(12, 1), (20, 2)])
+def test_bits_not_multiple_of_8_fill_whole_bytes(tmp_path, engine, bits, nch):
+    """La norme range chaque échantillon dans un nombre entier d'octets
+    (12 bits dans 2, 20 dans 3). Rust comptait bits / 8 octets : tranches
+    de 2,5 s pour 12 bits, échantillons décalés pour 20 bits."""
+    width = (bits + 7) // 8
+    src = tmp_path / "src"
+    data = _samples(7 * SR * nch * width, 1)
+    _riff(src / f"{STEM}.wav", data, nch=nch, bits=bits,
+          block_align=nch * width)
+    out = tmp_path / "out"
+    stats = _run(engine, src, out)
+    assert (stats["written"], stats["errors"]) == (2, 0)
+    outs = sorted(out.glob("*.wav"))
+    for p in outs:
+        with wave.open(str(p), "rb") as w:
+            assert (w.getsampwidth(), w.getnchannels()) == (width, nch)
+            assert w.getframerate() == SR // 10
+    assert b"".join(_frames(p) for p in outs) == data
+
+
+@RUST
+@pytest.mark.parametrize("bits, nch", [(12, 1), (20, 2)])
+def test_bits_not_multiple_of_8_same_bytes(tmp_path, bits, nch):
+    width = (bits + 7) // 8
+    src = tmp_path / "src"
+    _riff(src / f"{STEM}.wav", _samples(7 * SR * nch * width, 1), nch=nch,
+          bits=bits, block_align=nch * width)
+    _run("python", src, tmp_path / "py")
+    _run("rust", src, tmp_path / "rs")
+    assert _outputs(tmp_path / "py") == _outputs(tmp_path / "rs")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_samples_wider_than_4_bytes_are_refused(tmp_path, engine, capsys):
+    """Python ne sait écrire que 1 à 4 octets : une erreur par tranche.
+    Rust écrivait les tranches. Les deux refusent la source."""
+    src = tmp_path / "src"
+    _riff(src / f"{STEM}.wav", _samples(7 * SR * 8, 1), bits=64)
+    _pcm(src / "SMU00001_20260831_230000.wav", 1)
+    out = tmp_path / "out"
+    stats = _run(engine, src, out)
+    assert (stats["written"], stats["errors"]) == (1, 1)
+    assert sorted(p.name for p in out.iterdir()) == [
+        "SMU00001_20260831_230000_000.wav"]
+    err = capsys.readouterr().err
+    assert f"{STEM}.wav" in err and "échantillons de 8 octets" in err
 
 
 # =========================================================================

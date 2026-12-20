@@ -263,6 +263,19 @@ def test_coverage_names_the_source_without_slice(tmp_path):
     assert any(f"{PREFIX}_20260831_220001_451.wav" in c for c in r.checks)
 
 
+def test_coverage_survives_an_impossible_date(tmp_path):
+    """TE×10 refuse la source (30 février) : la vérification la compte
+    sans tranche, sans planter."""
+    from verify import verify_te10
+    nuit = _night(tmp_path, [f"{PREFIX}_20260831_220000_000",
+                             f"{PREFIX}_20260230_220000_000"])
+    te10.process_folder(nuit, nuit / "Data_k", force_python=True)
+    r = verify_te10(nuit)
+    assert r.verdict == "FAIL"
+    assert r.stats["sources_sans_segment"] == 1
+    assert any(f"{PREFIX}_20260230_220000_000.wav" in c for c in r.checks)
+
+
 def test_name_check_reads_every_name(tmp_path):
     """Le seul nom non conforme est le 251e : il était hors des 200 lus."""
     from verify import verify_te10
